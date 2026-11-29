@@ -353,6 +353,61 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   offload checks; AS split with `check_s2.py`; the SES² share 14%; the cost of centring S²; the
   recorded decisions T1 and T3 reopen; stale noise numbers; `oracle()`'s hard-coded coefficients;
   the deck's EDA numbers checked against the figure script.
+- **A0.1 (2026-11-29, Opus 5.5).** Four scripts, `.mlflow-check/realism/a0_t1.py` … `a0_t4.py`,
+  outputs `a0_t1.out` … `a0_t4.out`; measures only.
+  - T1 (200,000 neighborhoods; 50,188 buildings): R² on SES: median age 0.37, household size 0.43
+    (0.57 with S², 0.76 with S² and median age), daycares 0.04, school dummies at most 0.013,
+    `n_apartments` 0.04, room shares 0.10 / 0.00 / 0.07 / 0.05. Correlations: SES–age +0.61,
+    SES–household −0.65, age–household −0.74.
+  - T2: variance of household size: linear SES path 43.5%, SES² 14.5%, median-age noise 19.0%, own
+    noise 23.7%. Mean by SES bin 4.87 → 2.77 (lowest at S = 1.14) → 3.01. Mean 3.176 against the
+    reference 3.0; 42% of neighborhoods below 3.0.
+  - T3: mean rooms of the tilt examples 3.79–4.31. SD of the 4-room share at 30 / 90 apartments:
+    0.125 / 0.102 at concentration 30, 0.090 / 0.052 with no Dirichlet layer (the layer is 48% / 74%
+    of the variance). R² of the 3-room share on the neighborhood features: 0.06 (10), 0.105 (30),
+    0.16 (100), 0.19 (none).
+  - T4 (1,000 neighborhoods, 10,050 buildings): the features explain 70.7% of the building total's
+    variance. Of the noise: building effect 48%, neighborhood effect 30%, the NB2 draw 20%. Noise
+    per building 0.40 of the expected count (0.23 with the effects known); cohorts 0.59 / 0.48 /
+    0.52. Observed over expected: texture 0.990, tower 0.986.
+- **A0.2 (2026-11-29, Fable 5.2).** Four verdict tables (question, measured, Israel from memory with
+  confidence, effect on the benchmark, decisions reopened, verdict). The recommendation was keep on
+  all four; the user decided otherwise in three rounds of the dialog:
+  - **T1:** one observed building column, **project type** (urban renewal or new area), drawn from
+    median age, the planned school and a hidden neighborhood plan, with no SES term. Renewal keeps
+    the texture and holds fewer, older children; a new area has more towers and young families.
+    Drawn in step 6, effects in step 7. Reopens R12, R13, R14, R18, R30. Not taken: decoupling
+    daycares and towers from SES (the relations make sense; both are 96% independent already),
+    building age (all the buildings are new), neighborhood age (related to SES), price-capped share,
+    distance to school, parks. The column also enters the modeling side (preprocessing, notebooks
+    01–04, tests, docs): 6.0 scopes it.
+  - **T2:** the household-size reference becomes the mean, 3.18. Step 5. Reopens R8, R19, R24, R26
+    and the school reference shares. 5.0 decides between an exact re-solve (data unchanged, round
+    values lost) and round values with a recalibration.
+  - **T3:** step 6 reduces the random layer of the room mix: 6.0 measures Dirichlet off against a
+    higher concentration and removes the layer unless it proves essential.
+  - **T4:** step 7 lowers the noise: smaller hidden effects and the project-type terms; φ stays
+    (the overdispersion is 6% of the noise). Target: features explain 80–85% of the building
+    total's variance. Reopens R18, R24.
+  - **Steps:** 5 the reference (`feat/realistic-reference`, plan §14), 6 project type and the room
+    mix (§15), 7 children and noise (§16).
+- **5.0 (2026-11-29, Fable 5.2).** Step 5's plan is `docs/SIMULATOR_REALISM_PLAN.md` §14, decisions
+  R31–R35; its record is 14.10. No simulator change.
+  - **The generator:** baseline 3.18 with the squared SES term centred on `ses_mean`² + `ses_sd`²
+    from the config; computed level first, household size is bit-identical and R8 holds.
+  - **Every use of 3.0** (daycares, school shares, the room tilt, the count's log term, crowding,
+    the cohort score, the two transforms, the cross-check) is in 14.1 with its exact re-solve; the
+    modeling side and the notebooks hold none.
+  - **The user's choices** (two dialogs): the rounded re-solve (intercept −0.74, room effects
+    0.43 / 0.76 / 0.89, daycare 1.07, school shares 0.585 / 0.185 / 0.230); cohort shares
+    0.222 / 0.384 / 0.394; room base shares unchanged.
+  - **Measured** (`.mlflow-check/realism/s5_resolve.py`, `s5_rounded.py`): the exact re-solve
+    equals today's data on 4 draws; rounded, the 31-seed mean is 0.874 (today 0.879), the split
+    26.9 / 38.2 / 34.9, each seed a new population.
+  - **The Fable consult:** algebra, identity and figures confirmed; eight findings taken (two
+    anchor tests with the old literals, a paired check before the level in 5.2 with no automatic
+    re-centring, the cohort shares, missed test locations, the sub-task order).
+  - Next: 5.1 (Opus 5.5).
 
 ## 10. Verification
 
