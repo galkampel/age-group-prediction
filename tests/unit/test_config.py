@@ -20,14 +20,14 @@ def test_load_simulation_config_returns_typed_settings() -> None:
 
     assert isinstance(config, Config)
     assert config.neighborhood.school_status_reference_shares == {
-        "existing": 0.55,
-        "planned": 0.20,
-        "none": 0.25,
+        "existing": 0.585,
+        "planned": 0.185,
+        "none": 0.230,
     }
     room_mix = config.building.room_mix
     assert room_mix.supported_rooms == (3, 4, 5, 6)
     assert set(room_mix.base_shares) == {3, 4, 5, 6}
-    assert config.transforms.household_size_reference == 3.0
+    assert config.transforms.household_size_reference == 3.18
     assert config.transforms.room_reference == 4.0
     assert config.total_children.nb_dispersion_phi > 0
 
@@ -79,7 +79,8 @@ def test_missing_key_reports_full_path(tmp_path: Path) -> None:
 
 def test_invalid_probability_sum_fails(tmp_path: Path) -> None:
     raw_text = _config_path().read_text()
-    text = raw_text.replace("none: 0.25", "none: 0.20")
+    text = raw_text.replace("none: 0.230", "none: 0.180")
+    assert text != raw_text
     cfg_path = tmp_path / "bad_probs.yml"
     cfg_path.write_text(text)
 

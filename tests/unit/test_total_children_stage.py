@@ -30,7 +30,7 @@ def _state_for_log_mu_checks() -> tuple[Config, dict[str, pd.DataFrame]]:
         {
             "neighborhood_id": ["N_001", "N_002"],
             "ses": [0.0, 1.0],
-            "avg_household_size": [3.0, 3.1],
+            "avg_household_size": [3.18, 3.1],
             "median_age": [31.0, 47.0],
             "n_daycares_500m": [0, 3],
             "school_status": ["none", "existing"],
@@ -131,7 +131,7 @@ def test_room_effect_log_mean_differences_match_coefficients() -> None:
         {
             "neighborhood_id": ["N_001"],
             "ses": [0.0],
-            "avg_household_size": [3.0],
+            "avg_household_size": [3.18],
             "median_age": [31.0],
             "n_daycares_500m": [0],
             "school_status": ["none"],
@@ -166,8 +166,8 @@ def test_room_effect_log_mean_differences_match_coefficients() -> None:
 
 
 def test_household_size_main_effect_positive_for_supported_rooms() -> None:
-    # The slope of log mu in x = log((H - 1.7) / 1.3), room by room: from
-    # H = 3.0 (x = 0) to H = 4.3 (x = log 2). 12.1: 1.0 - 0.15 * (rooms - 4).
+    # The slope of log mu in x = log((H - 1.7) / 1.48), room by room: from
+    # H = 3.18 (x = 0) to H = 4.66 (x = log 2). 12.1: 1.0 - 0.15 * (rooms - 4).
     cfg = load_simulation_config(_config_path())
     simulator = make_total_children_simulator(cfg)
     rooms = [3, 4, 5, 6]
@@ -176,19 +176,35 @@ def test_household_size_main_effect_positive_for_supported_rooms() -> None:
         household_size: simulator.compute_log_mu(
             _one_neighborhood_context(household_size, rooms), *effects
         )
-        for household_size in (3.0, 4.3)
+        for household_size in (3.18, 4.66)
     }
 
-    slope = (log_mu[4.3] - log_mu[3.0]) / np.log(2.0)
+    slope = (log_mu[4.66] - log_mu[3.18]) / np.log(2.0)
 
     assert (slope > 0).all()
     assert np.allclose(slope, [1.15, 1.0, 0.85, 0.70])
 
 
+def test_the_three_person_household_keeps_its_count_model() -> None:
+    # Step 5 moved the reference to the mean household size (3.18). At H = 3.0,
+    # age 31, with no daycare or school and zero effects, the log mean keeps
+    # the earlier steps' model: -0.89 for 3 rooms and gaps of 0.45 / 0.80 /
+    # 0.95 (their literals), within the rounding of the re-solved values.
+    cfg = load_simulation_config(_config_path())
+    log_mu = make_total_children_simulator(cfg).compute_log_mu(
+        _one_neighborhood_context(3.0, [3, 4, 5, 6]),
+        pd.Series([0.0], index=["B_001"]),
+        pd.Series([0.0], index=["N_001"]),
+    )
+
+    assert log_mu[0] == pytest.approx(-0.89, abs=0.005)
+    np.testing.assert_allclose(log_mu[1:] - log_mu[0], [0.45, 0.80, 0.95], atol=0.005)
+
+
 def _one_neighborhood_context(
     household_size: float, rooms: list[int]
 ) -> pd.DataFrame:
-    """One reference neighborhood (SES 0, age 31, no daycare or school)."""
+    """One neighborhood at SES 0 and age 31, with no daycare or school."""
     neighborhoods = pd.DataFrame(
         {
             "neighborhood_id": ["N_001"],
@@ -262,7 +278,7 @@ def test_counts_are_the_replayed_draw_clipped_at_the_cap() -> None:
     )
     tcfg = cfg.total_children
     simulator = make_total_children_simulator(cfg)
-    context = _one_neighborhood_context(3.0, [3, 4, 5, 6] * 100)
+    context = _one_neighborhood_context(3.18, [3, 4, 5, 6] * 100)
 
     out, effects = simulator.sample_total_children(
         context, rng=np.random.default_rng(31)
@@ -293,7 +309,7 @@ def test_a_very_large_intercept_puts_every_count_at_the_cap() -> None:
     cfg = with_overrides(
         load_simulation_config(_config_path()), total_children={"intercept": 8.0}
     )
-    context = _one_neighborhood_context(3.0, [3, 4, 5, 6] * 25)
+    context = _one_neighborhood_context(3.18, [3, 4, 5, 6] * 25)
 
     out, _ = make_total_children_simulator(cfg).sample_total_children(
         context, rng=np.random.default_rng(8)
@@ -341,7 +357,7 @@ def test_shared_effects_constant_for_same_owner_descendants() -> None:
         {
             "neighborhood_id": ["N_001", "N_002"],
             "ses": [0.0, 0.0],
-            "avg_household_size": [3.0, 3.0],
+            "avg_household_size": [3.18, 3.18],
             "median_age": [31.0, 31.0],
             "n_daycares_500m": [0, 0],
             "school_status": ["none", "none"],

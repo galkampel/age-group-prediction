@@ -25,7 +25,8 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 
 > **Step 5 (2026-11-29):** the household-size reference becomes the mean, 3.18, planned in §14 on
 > `feat/realistic-reference`; decisions R31–R35. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T2).
-> 5.0 done (the plan and the consult); next 5.1. The record is 14.10.
+> 5.0 done (the plan and the consult); 5.1 done (the identity, the centred draw, the rounded
+> config, the tests), awaiting the user's commit; next 5.2. The record is 14.10.
 
 ## 1. Decisions
 
@@ -2328,7 +2329,7 @@ does); 5.3 regenerates and measures them. They are red after 5.1 and 5.2.
 | # | Sub-task | Model | Review | Done |
 |---|---|---|---|---|
 | 5.0 | This plan and the design consult | Fable 5.2 | the consult | x |
-| 5.1 | The identity with the exact values (R34); then the centred draw, the rounded config, the unit and config tests and the mean test (14.4, 14.5) | Opus 5.5 | a review subagent | |
+| 5.1 | The identity with the exact values (R34); then the centred draw, the rounded config, the unit and config tests and the mean test (14.4, 14.5) | Opus 5.5 | a review subagent | x |
 | 5.2 | The paired check and the level on 31 seeds (14.3); the validation statistics tests | Opus 5.5 | no | |
 | 5.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs that state the moved values | Sonnet 5.5 | no | |
 | 5.4 | An independent review of the whole step against §14, with a mutation check (K3's form), then the PR text | Opus 5.5 | is the review | |
@@ -2338,15 +2339,15 @@ is exact. 5.2 has a fixed rule and a script in C3's form. 5.3 is mechanical and 
 scripts. 5.4 is the one read not anchored on the implementation.
 
 **5.1. Done when:**
-- [ ] `.mlflow-check/realism/s5_identity.py`: the changed `_sample_household_size` with the exact
+- [x] `.mlflow-check/realism/s5_identity.py`: the changed `_sample_household_size` with the exact
       values as overrides (`s5_common.exact_overrides`) gives frames whose hashes equal
       `s5_resolve.out`'s on the 4 draws, and equal `main`'s code in `s5_main/` run in the same
       script. This runs **before** the config takes the rounded values.
-- [ ] `configs/simulation.yml` and the comments follow 14.4; no field or validation changes.
-- [ ] The four new or changed tests of 14.5's table pass; the moved tests pass.
-- [ ] ruff and mypy as on `main`; the unit tests and `test_neighborhood_statistics.py` pass.
+- [x] `configs/simulation.yml` and the comments follow 14.4; no field or validation changes.
+- [x] The four new or changed tests of 14.5's table pass; the moved tests pass.
+- [x] ruff and mypy as on `main`; the unit tests and `test_neighborhood_statistics.py` pass.
       Expected red until 5.3: the EDA fixture and the three notebook pins (not run here).
-- [ ] Review findings reproduced and fixed.
+- [x] Review findings reproduced and fixed.
 
 **5.2. Done when:**
 - [ ] `s5_level.py` prints 14.3's paired check, then the 31-seed table and the canonical config's
@@ -2420,3 +2421,77 @@ here as §15.
      mutation list written out.
 - **Not run:** the code change itself; the paired check as a script (the consult's numbers are in
   14.2; 5.2 writes it); the test suite; the EDA fixture; the benchmark fits.
+
+#### 5.1 (2026-11-29, Opus 5.5; review Opus 5.5)
+- **Order kept (R34):**
+  1. `_sample_household_size` was changed first. It computes the SES-0 level as
+     `baseline − quadratic_coef × (ses_mean² + ses_sd²)`, then today's terms in today's order. The
+     noise is still drawn first.
+  2. Then `.mlflow-check/realism/s5_identity.py` ran once (`s5_identity.out`).
+  3. Only then did the config change.
+- **The identity script:**
+  - It runs the changed method unpatched (`s5_common.run(..., centred=False)`) with
+    `exact_overrides()`, against two references:
+    - the literals of `s5_resolve.out`;
+    - `main`'s code and config (`s5_main/`), run in a subprocess of the same script. An assert
+      checks each side's package path.
+  - On the 4 draws (seed 42 at 60 neighborhoods and rate 3; seeds 42, 7 and 11 at 150 and rate 9)
+    it compares neighborhoods, buildings, the apartment columns and an all-columns apartment hash.
+    Result: **16 of 16 equal, IDENTITY: PASS.**
+- **Config (14.4):**
+  - The values: 3.18 / 3.18, daycare 1.07, school shares 0.585 / 0.185 / 0.230, intercept −0.74,
+    room effects 0.43 / 0.76 / 0.89, cohort shares 0.222 / 0.384 / 0.394. The room base shares are
+    unchanged, no field was added or removed and no validation changed.
+  - Comments follow 14.4 with one change of wording. The old reverse-J comment stays above the
+    linear slope, and the quadratic coefficient's comment reads "The squared term acts on S^2
+    minus its mean (ses_mean^2 + ses_sd^2)." This avoids two reverse-J lines in a row.
+  - The `NeighborhoodSettings` docstring and the method's docstring say that the baseline is the
+    mean.
+- **Tests (14.5):**
+  - New: the SES-0 neighborhood (`test_neighborhood.py`) and the count anchor at H = 3.0
+    (`test_total_children_stage.py`), each with the earlier steps' literals. The mean test
+    (`test_neighborhood_statistics.py`) now asserts 3.15–3.21.
+  - Moved: the draw replica (R32's order); `test_config` (the shares, 3.18);
+    `test_total_children_stage` (3.18 / 4.66 and the reference rows); `test_design`;
+    `test_cohort_aggregation_stage` (3.93, the shares literal); `test_building` (3.18).
+  - **One location 14.5 missed:** `test_config.py::test_invalid_probability_sum_fails` replaced the
+    text `none: 0.25`, which is no longer in the config. The replace did nothing and the valid
+    config did not raise. It now replaces `none: 0.230` with `none: 0.180` and asserts that the
+    text changed.
+- **Results:**
+  - `tests/unit` + `test_neighborhood_statistics.py`: 1432 passed, 1 failed (the test above),
+    1 skipped, 1 xfailed (`s5_1_pytest_output.txt`).
+  - After the fix, `test_config.py`: 45 passed (`s5_1_pytest_config_fix.txt`).
+  - `tests/characterization` was not run (expected red until 5.3).
+- **Static checks** (`s5_1_static_checks.txt`, against `main`'s versions of the 9 files): no new
+  findings.
+  - ruff: 6 pre-existing findings (import sorting in `config.py`, `test_building.py` and
+    `test_cohort_aggregation_stage.py`; `typing.Mapping`; two unused imports).
+  - Format: the same 7 of 9 files would be reformatted on `main`, and no hunk touches a new line.
+  - mypy: the same 4 errors in `config.py`.
+- **Review** (independent, Opus 5.5; copies in `s5_1_review/`): no bugs and no gaps.
+  - It reran the identity on a copy (PASS) and ran a negative control: with the centring removed,
+    the neighborhoods hash differs.
+  - Mutations, on 7 test files:
+
+    | Mutation | Fails |
+    |---|---|
+    | Centring removed | the SES-0 test, the mean test, the replica |
+    | Centring hard-coded 1 | the no-spread test |
+    | Daycare 1.02 | the SES-0 test |
+    | School shares 0.55 / 0.20 / 0.25 | the SES-0 test and `test_config` |
+    | Intercept −0.89 | the count anchor |
+    | Room effects 0.45 / 0.80 / 0.95 | the count anchor |
+    | Cohort shares 0.225 / 0.385 / 0.390 | only the literal test (as expected) |
+    | Both references 3.0 | 9 tests, among them the mean test |
+    | One reference 3.0 | the cross-check |
+
+  - Three nits, each reproduced, then fixed or decided:
+    1. `s5_identity.py` re-solved from the working tree's config, so a rerun after the config
+       change failed: 16 of 16 unequal (`s5_1_repro/identity_rerun_before_fix.out`). It now
+       re-solves from `s5_main/configs/simulation.yml`, and the rerun passes, 16 of 16
+       (`s5_identity_after_review.out`).
+    2. The comment wording above: kept, as recorded.
+    3. The method's docstring now says what the draw is exact against.
+- **Not run:** the paired check and the 31-seed level (5.2), the other validation tests (5.2),
+  the EDA fixture and the notebook pins (5.3).

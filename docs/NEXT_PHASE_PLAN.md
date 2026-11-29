@@ -408,6 +408,16 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     anchor tests with the old literals, a paired check before the level in 5.2 with no automatic
     re-centring, the cohort shares, missed test locations, the sub-task order).
   - Next: 5.1 (Opus 5.5).
+- **5.1 (2026-11-29, Opus 5.5).** The centred draw (R32's order) with the exact values reproduces
+  `main`'s data on 4 draws: 16 of 16 hashes, against `s5_resolve.out` and `main`'s code
+  (`s5_identity.py`). Then the rounded config (14.4), the two anchor tests, the mean test
+  3.15–3.21 and the moved tests.
+  - Results: the unit suite and `test_neighborhood_statistics.py` gave 1432 passed and 1 failed.
+    The failure was a test 14.5 missed: it replaced the text `none: 0.25`, which is gone. After
+    the fix, `test_config.py` gave 45 passed.
+  - No new static findings.
+  - The review (mutations on copies) found no bugs; its three nits are fixed or recorded.
+  - Next: 5.2 (Opus 5.5). Record: realism plan 14.10.
 
 ## 10. Verification
 
