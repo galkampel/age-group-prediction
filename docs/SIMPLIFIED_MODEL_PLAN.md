@@ -317,8 +317,7 @@ $$
 +0.43\mathbb{1}\{R_i=4\}
 +0.76\mathbb{1}\{R_i=5\}
 +0.89\mathbb{1}\{R_i=6\}\\
-&+0.05SES_j^2
-+1.0\,x_j
+&+1.0\,x_j
 +0.12S(D_j)\\
 &+0.10Existing_j+0.04Planned_j
 -0.06Age_{10,j}\\
@@ -341,7 +340,7 @@ fixed, a coefficient $\beta$ multiplies expected children by $e^\beta$.
 | 4 rooms | 0.43 | Multiplies the 3-room expectation by 1.54, a 54% increase |
 | 5 rooms | 0.76 | Multiplies it by 2.14, a 114% increase |
 | 6 rooms | 0.89 | Multiplies it by 2.44, a 144% increase; the gain flattens after 5 rooms |
-| SES squared | 0.05 | Creates a mild symmetric U-shape: SES $\pm2$ adds 0.20 to log mean, or about 22% more expected children than SES 0 |
+| SES squared | 0 | No direct term: SES bends the count through household size, which is a reverse-J in SES (steep at the bottom, a small rise at the top); a direct term would count it twice |
 | Household size | 1.0 | On $x_j$: expected children are proportional to $H_j-1.7$, the household members beyond the adults, so doubling $H_j-1.7$ doubles them |
 | Daycare saturation | 0.12 | Moving from no daycares toward full saturation can raise the expectation by at most 13% |
 | Daycare saturation scale | 3 facilities | The first few facilities matter most; at 3 facilities the saturation function has reached 63% of its maximum |

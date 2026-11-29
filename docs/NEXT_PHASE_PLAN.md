@@ -68,7 +68,11 @@ Many files are iCloud-offloaded, including 32 under `src/age_group_prediction` a
   level on 31 seeds (R24), the validation statistics tests → `x.3` fixtures, pins, full suite, docs
   → `x.4` independent review with a mutation check, PR text. A later step's `x.0` re-measures its
   topic on the simulator as it then stands.
-- **AS1, AS2**: the summary update (Q4), after the last step, before B.
+- **AS1, AS2**: the summary update (Q4), after the last step, before B. Before that, `main` is
+  merged into `docs/project-summary` after each step's PR (`PROJECT_SUMMARY_PLAN.md` P13). AS1
+  starts from each step's list of the summary text it moved ("Docs that wait for the summary
+  update": realism plan 14.10, and 15's and 16's records), then rereads sections 2 and 3 of
+  `docs/PROJECT_SUMMARY.md` against the config.
 
 Files a step changes (as steps 2–4): `configs/simulation.yml`,
 `src/student_simulator/{config,neighborhood,building,features,outcomes}.py`, the component's unit
@@ -282,7 +286,7 @@ cohort, over- or under-estimation · 12 what drives a prediction · 13 limits an
 | x.2 | Calibration on 31 seeds, validation statistics tests | Opus 5.5 | same | the calibration table |
 | x.3 | Fixtures, pins, full suite, docs | Sonnet 5.5 | same | suite result |
 | x.4 | Independent review with a mutation check; PR text | Opus 5.5 | same | findings; the PR |
-| AS1 | Summary section 2 + `check_s1c.py` entries | Opus 5.5 | `docs/project-summary` | `check_s1c.py` green |
+| AS1 | Summary section 2 + `check_s1c.py` entries, from each step's list of the summary text it moved (§3.1) | Opus 5.5 | `docs/project-summary` | `check_s1c.py` green |
 | AS2 | Sections 1 and 3 numbers + `check_s2.py` | Sonnet 5.5 | same | `check_s2.py` green |
 | B1 | The candidate in 02/03/04; review by an Opus subagent | Opus 5.5 | `feat/rerun-candidate` | the diff; pin tests pass |
 | B2 | The run and its checks; PR-B | user clicks; Sonnet 5.5 | same | `check_store.py` 0 failures; scores |
@@ -435,6 +439,20 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   `SIMPLIFIED_MODEL_PLAN.md` and `docs/README.md` follow step 5; the docs that wait for the
   reruns and the summary are listed in realism plan 14.10.
   - Next: 5.4 (Opus 5.5).
+- **5.4 (2026-11-29, Opus 5.5).** The independent review found no defect in the model, the
+  config or the tests. 14.1's exact values and 14.5's quoted numbers recompute.
+  - Mutation check (`s5_review_check.py`, 117 tests per copy): every mutation of 14.8's list
+    fails at least one test. The cohort shares fail only the literal test, as expected.
+  - Fixed: the formatting of two new test lines; the draw's docstring; this plan's status
+    header.
+  - Also fixed: `SIMPLIFIED_MODEL_PLAN.md` Step 4 had a direct SES² term of 0.05, stale since
+    step 1. The non-linear SES effect comes through household size (children per apartment by
+    SES bin 1.71 → 0.70 → 0.86), as the summary says.
+  - §3.1 and AS1's row now say that `main` is merged into `docs/project-summary` after each step
+    (P13), and that AS1 starts from each step's list of the summary text it moved (the user).
+  - The PR text is printed in the chat. Next: merge step 5, then merge `main` into
+    `docs/project-summary`, then 6.0 (Fable 5.2) on `feat/realistic-project-type`. Record:
+    realism plan 14.10.
 
 ## 10. Verification
 

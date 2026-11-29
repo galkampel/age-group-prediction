@@ -135,9 +135,9 @@ class NeighborhoodSimulator:
 
         The squared SES term is centred on its mean, ``ses_mean**2 + ses_sd**2``,
         so the baseline is the mean household size at the baseline age (for
-        ``ses_mean`` = 0). The SES-0 level is computed first, then the terms are
-        added in their original order, so the draw equals the uncentred form at
-        that level to the last bit.
+        ``ses_mean`` = 0). The SES-0 level is computed first and the terms are
+        then added in the order used before the centring, so a config re-solved
+        at the new baseline draws exactly the earlier household sizes.
         """
         ncfg = self._settings
         hh_noise = rng.normal(

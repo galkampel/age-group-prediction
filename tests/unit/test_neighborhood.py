@@ -134,8 +134,9 @@ def test_sample_neighborhoods_follows_the_documented_draws_and_rng_order() -> No
     )
     age_offset = age - ncfg.median_age_baseline
     # R32: the SES-0 level first, the squared term centred on its mean.
-    ses_zero_level = ncfg.household_size_baseline - ncfg.household_size_ses_quadratic_coef * (
-        ncfg.ses_mean**2 + ncfg.ses_sd**2
+    ses_zero_level = (
+        ncfg.household_size_baseline
+        - ncfg.household_size_ses_quadratic_coef * (ncfg.ses_mean**2 + ncfg.ses_sd**2)
     )
     household_size = np.clip(
         ses_zero_level
@@ -255,5 +256,6 @@ def test_the_ses_zero_neighborhood_keeps_its_model() -> None:
         np.exp(1.02), abs=0.04
     )
     shares = neighborhoods["school_status"].value_counts(normalize=True)
-    for label, earlier_share in {"existing": 0.55, "planned": 0.20, "none": 0.25}.items():
+    earlier_shares = {"existing": 0.55, "planned": 0.20, "none": 0.25}
+    for label, earlier_share in earlier_shares.items():
         assert shares[label] == pytest.approx(earlier_share, abs=0.01)
