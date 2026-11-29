@@ -105,7 +105,7 @@ def expected_room_probabilities(
     ses: np.ndarray | Iterable[float],
     log_relative_building_size: np.ndarray | Iterable[float],
 ) -> np.ndarray:
-    """Compute room probabilities before Dirichlet/multinomial draws.
+    """Compute room probabilities before the multinomial draw.
 
     A positive tilt moves weight toward larger apartments.
     """

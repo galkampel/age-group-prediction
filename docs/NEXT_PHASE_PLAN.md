@@ -474,6 +474,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     which the user decided otherwise.
   - Reopened: R12, R13, R14 (reworded). R18 and R30 wait for step 7.
   - Next: 6.1 (Opus 5.5).
+- **6.1 (2026-11-29, Opus 5.5; review Fable 5.2).** The project type, the tower odds on SES and the
+  project type, and the plain multinomial are in the code. The config and the unit and config tests
+  follow 15.4 and 15.5. The simulator reproduces 15.2's observable rows exactly; the building
+  counts at seeds 42 and 7 equal `main`'s. The one-type test's bound stays at 30% (18.4% with no
+  plan). `tests/unit`: 1427 passed. The review found no bugs; its findings are fixed or recorded.
+  - Next: 6.2 (Opus 5.5). Record: realism plan 15.10.
 
 ## 10. Verification
 

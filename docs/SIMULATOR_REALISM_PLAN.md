@@ -2933,7 +2933,7 @@ draw; shapes and signs, with what a mutation gave in the consult's draw).
 | Most buildings are urban renewal | the share is in 55–75% (64.9) | |
 | Renewal rises with median age | across the median-age terciles (58.3 / 65.2 / 71.2) | a flipped slope falls; a dropped one is flat |
 | A planned school marks a new area | inside the middle age tercile, renewal is at least 10 points lower with a planned school (48.9 against 69.2) | a dropped term: about 1 point |
-| Neighborhoods are mostly one type | of the neighborhoods with 8+ buildings, at least 30% hold one type (43.9) | a plan SD near zero: about 13% at a 30% share; 6.1 measures it at 65% and sets the bound |
+| Neighborhoods are mostly one type | of the neighborhoods with 8+ buildings, at least 30% hold one type (43.3 at the test's seed; 43.9 at 2026) | a plan SD near zero: 18.4% at the test's seed (18.5 at 2026; 6.1, `s6_1_building_check.out`); the bound 30% sits 13 points from both |
 | A new area has more towers | inside each SES tercile, the tower-sized share is higher in new areas (14.2 / 8.0; 22.7 / 12.8; 35.0 / 19.6) | a flipped term reverses it. A plain comparison is not enough: with the term dropped, renewal still differs through SES and median age |
 
 **Existing tests that change.**
@@ -3003,7 +3003,7 @@ notebook pins are measured; the row counts should hold (the building counts do).
 | # | Sub-task | Model | Review | Done |
 |---|---|---|---|---|
 | 6.0 | This plan and the design consult | Fable 5.2 | the consult | x |
-| 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent | |
+| 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent (Fable 5.2) | x |
 | 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | |
 | 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | |
 | 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | |
@@ -3015,13 +3015,13 @@ edits three notebooks whose cells are pinned against each other, so a missed lin
 is the one read not anchored on the implementation.
 
 **6.1. Done when:**
-- [ ] `configs/simulation.yml` and `BuildingSettings` / `RoomMixSettings` follow 15.4.
-- [ ] `BuildingSimulator` draws 15.1 in its RNG order; the building counts at seeds 42 and 7
+- [x] `configs/simulation.yml` and `BuildingSettings` / `RoomMixSettings` follow 15.4.
+- [x] `BuildingSimulator` draws 15.1 in its RNG order; the building counts at seeds 42 and 7
       (150 neighborhoods, rate 9) equal `main`'s.
-- [ ] The unit and config tests of 15.5 pass; ruff and mypy as on `main`.
-- [ ] `.mlflow-check/realism/s6_1_building_check.py` prints 15.2's project-type and tower tables
+- [x] The unit and config tests of 15.5 pass; ruff and mypy as on `main`.
+- [x] `.mlflow-check/realism/s6_1_building_check.py` prints 15.2's project-type and tower tables
       from the simulator itself, beside 15.2's numbers, and sets the bound of the one-type test.
-- [ ] Review findings reproduced and fixed. Expected red until 6.2 and 6.3: the validation
+- [x] Review findings reproduced and fixed. Expected red until 6.2 and 6.3: the validation
       tests that change, the EDA fixture, the notebook pins (not run here).
 
 **6.2. Done when:**
@@ -3130,3 +3130,45 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
   - section 4.4's placeholder is Model 3's Dirichlet-multinomial, unrelated: it stays.
 - **Not run:** the code change; the test suite; the EDA fixture; the canonical config at seed 42
   under the decided model (6.2); the one-type test's bound at 65% (6.1); the benchmark fits (R9).
+
+#### 6.1 (2026-11-29, Opus 5.5; review Fable 5.2)
+- **Code:** `configs/simulation.yml` and `BuildingSettings` / `RoomMixSettings` follow 15.4 (the
+  three fields removed, `urban_renewal_plan_sd` above 0). `building.py`: `_sample_project_type`
+  before `_sample_apartment_totals`, which takes `is_urban_renewal` for the tower odds; the column
+  `project_type` after `neighborhood_id`; the room counts as one `rng.multinomial` call. RNG order
+  as 15.1 and `s6_common.py`'s patch. `pipeline.py`: `building_columns`, one docstring;
+  `features.py`: one docstring.
+- **Tests:** 15.5's unit and config tests. The project-type and tower formula tests, the replay
+  in 15.1's order with the column, the contract and pipeline column pins. The column under the
+  override is two assertions in `test_building_exact_overrides_are_respected`, not a new test.
+  The tower test makes the project type a fair coin (its three terms at 0), so each kind × type
+  cell holds about 5,000 buildings. Config: the three removed fields rejected, a zero plan SD
+  rejected.
+- **Check** (`.mlflow-check/realism/s6_1_building_check.py`, run once, `.out`; the simulator
+  itself, no patch; 20,000 neighborhoods, 199,189 buildings, seed 2026):
+  - every observable row of 15.2's two tables equals 15.2. The one exception is the middle
+    median-age tercile, 65.3 against 65.2 (the boundary values are left out; 6.0 used `pd.qcut`);
+  - the tower type is hidden, so the tower shares are the mean of the simulator's own tower
+    probabilities: 14.7% (15.2: 14.6), new area / renewal 21.3 / 11.1, by SES band
+    4.8 / 8.3 / 13.7 / 20.8 / 30.6, planned school / not 16.7 / 14.2; no tower among 10, expected
+    38% (39). All within 0.3 points;
+  - the building counts at seeds 42 and 7 (150 neighborhoods, rate 9) equal `main`'s code
+    (`git archive main` in `s6_main/`, a subprocess): 1523 and 1561, per neighborhood;
+  - neighborhoods of 8+ buildings holding one type: 43.9% / 43.3% (seed 2026 / the validation
+    seed 20,261,125) at plan SD 3.0; 18.5% / 18.4% at SD 1e-9. The 6.2 test's bound stays at 30%
+    (15.5).
+- **Static checks:** ruff check: no new findings; ruff format: two new findings fixed (the
+  remaining ones are `main`'s, on lines the change does not touch). mypy (`--cache-dir` in
+  `.mlflow-check/realism/`): 4 errors in `config.py`, all on lines the change does not touch.
+- **Tests:** `tests/unit` once: 1427 passed, 1 skipped, 1 xfailed
+  (`s6_1_pytest_output.txt`). After the review fixes, `tests/unit/test_building.py`: 7 passed
+  (`s6_1_pytest_after_review.txt`). Not run: `tests/validation/` (6.2), the EDA fixture and the
+  notebook pins (6.3).
+- **Review** (Fable 5.2 at the user's request, independent, 14 mutations on a copy in
+  `.mlflow-check/realism/s6_1_review/fable/`): no bugs; every 15.5 mutation is caught except an
+  SES term of 0.1 in the project type (0.3 is caught). Fixed: the project-type test runs at
+  intercept 0, where the logistic slope is 0.25 rather than 0.12; a comment restored on the
+  `np.repeat` alignment in `_sample_apartment_totals`; the replay uses `_logistic`; one docstring
+  re-wrapped; one test comment clarified. Not changed: the override assertion (4 buildings; the
+  replay covers the values); the replay's 3 neighborhoods (the formula tests guard the dropped
+  terms). For 6.3a: `docs/SIMPLIFIED_MODEL_PLAN.md:61-62` still lists the two tower fields.
