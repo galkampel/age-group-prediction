@@ -208,7 +208,7 @@ def test_the_reference_apartment_gets_the_reference_shares(school_status: str) -
     simulator = make_cohort_simulator(load_simulation_config(_config_path()))
     context, zero_effect = one_apartment_per_neighborhood(
         rooms=[4],
-        avg_household_size=[3.0],
+        avg_household_size=[3.18],
         median_age=[31.0],
         n_daycares_500m=[0],
         school_status=[school_status],
@@ -217,7 +217,7 @@ def test_the_reference_apartment_gets_the_reference_shares(school_status: str) -
     theta = simulator.compute_theta(context, zero_effect)
 
     assert np.allclose(theta, [0.0])
-    assert np.allclose(simulator.cohort_probabilities(theta), [[0.225, 0.385, 0.390]])
+    assert np.allclose(simulator.cohort_probabilities(theta), [[0.222, 0.384, 0.394]])
 
 
 def test_each_score_term_follows_the_plan() -> None:
@@ -225,7 +225,7 @@ def test_each_score_term_follows_the_plan() -> None:
     simulator = make_cohort_simulator(load_simulation_config(_config_path()))
     context, zero_effect = one_apartment_per_neighborhood(
         rooms=[4, 6, 4, 4, 4, 4],
-        avg_household_size=[3.0, 3.0, 3.0, 3.0, 3.75, 3.0],
+        avg_household_size=[3.18, 3.18, 3.18, 3.18, 3.93, 3.18],
         median_age=[31.0, 31.0, 31.0, 41.0, 31.0, 31.0],
         n_daycares_500m=[0, 0, 3, 0, 0, 0],
         school_status=["none", "none", "none", "none", "none", "planned"],
@@ -234,7 +234,7 @@ def test_each_score_term_follows_the_plan() -> None:
     theta = simulator.compute_theta(context, zero_effect)
 
     # 13.1: 0.20 (r - 4) - 0.20 (1 - exp(-D / 3)) + 0.25 (M - 31) / 10
-    #       + 0.05 (H - 3.0) / 0.75 - 0.25 P
+    #       + 0.05 (H - 3.18) / 0.75 - 0.25 P
     expected = [0.0, 0.40, -0.20 * (1 - np.exp(-1.0)), 0.25, 0.05, -0.25]
     assert np.allclose(theta, expected)
 

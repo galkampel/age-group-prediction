@@ -19,8 +19,8 @@ def _sample_tables() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         {
             "neighborhood_id": ["N_001", "N_002"],
             "ses": [0.3, -0.8],
-            # Row 0 sits at the reference neighborhood (H 3.0, age 31).
-            "avg_household_size": [3.0, 3.1],
+            # Row 0 sits at the reference neighborhood (H 3.18, age 31).
+            "avg_household_size": [3.18, 3.1],
             "median_age": [31.0, 42.0],
             "n_daycares_500m": [0, 5],
             "school_status": ["existing", "planned"],

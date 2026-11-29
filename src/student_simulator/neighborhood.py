@@ -131,15 +131,27 @@ class NeighborhoodSimulator:
         median_age: np.ndarray,
         rng: np.random.Generator,
     ) -> np.ndarray:
-        """Draw age- and SES-dependent household sizes within configured bounds."""
+        """Draw age- and SES-dependent household sizes within configured bounds.
+
+        The squared SES term is centred on its mean, ``ses_mean**2 + ses_sd**2``,
+        so the baseline is the mean household size at the baseline age (for
+        ``ses_mean`` = 0). The SES-0 level is computed first and the terms are
+        then added in the order used before the centring, so a config re-solved
+        at the new baseline draws exactly the earlier household sizes.
+        """
         ncfg = self._settings
         hh_noise = rng.normal(
             loc=0.0,
             scale=ncfg.household_size_noise_sd,
             size=len(median_age),
         )
-        return np.clip(
+        ses_zero_level = (
             ncfg.household_size_baseline
+            - ncfg.household_size_ses_quadratic_coef
+            * (ncfg.ses_mean**2 + ncfg.ses_sd**2)
+        )
+        return np.clip(
+            ses_zero_level
             + ncfg.household_size_age_slope
             * (median_age - ncfg.median_age_baseline)
             + ncfg.household_size_ses_slope * ses

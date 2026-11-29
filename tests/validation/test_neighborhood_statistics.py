@@ -77,7 +77,8 @@ def test_household_size_is_a_reverse_j_in_ses(neighborhoods: pd.DataFrame) -> No
 
     assert lowest > middle > minimum
     assert top > minimum
-    assert 3.0 <= household_size.mean() <= 3.4
+    # The baseline is the mean household size (3.18; the clipped SES gives 3.17).
+    assert 3.15 <= household_size.mean() <= 3.21
 
 
 def test_daycares_follow_demand_purchasing_power_and_young_areas(

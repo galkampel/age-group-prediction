@@ -48,7 +48,9 @@ class NeighborhoodSettings(_Settings):
     """Neighborhood context distribution parameters.
 
     Age is centered at ``median_age_baseline`` and household size at
-    ``household_size_baseline`` in every draw that uses them.
+    ``household_size_baseline`` in every draw that uses them. The household-size
+    baseline is the mean household size at the baseline age (for ``ses_mean`` = 0):
+    the squared SES term is centred on ``ses_mean**2 + ses_sd**2``.
     """
 
     ses_mean: float
