@@ -453,6 +453,27 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - The PR text is printed in the chat. Next: merge step 5, then merge `main` into
     `docs/project-summary`, then 6.0 (Fable 5.2) on `feat/realistic-project-type`. Record:
     realism plan 14.10.
+- **6.0 (2026-11-29, Fable 5.2).** Step 6's plan is `docs/SIMULATOR_REALISM_PLAN.md` §15, decisions
+  R36–R42; its record is 15.10. No simulator change. Step 5 is marked merged (PR #34, `575ba0e`).
+  - **The project type:** an observed building column, `urban_renewal` or `new_area`, drawn per
+    building from median age (+1.0 per decade), a planned school (−2.0) and a hidden neighborhood
+    plan (SD 3.0), with no SES term. 65% urban renewal; SES explains 0.5% of it.
+  - **The tower odds** read SES and the project type (−1.0 for renewal); the median-age and
+    planned-school terms go. Towers 21% in new areas, 11% in renewal, 14.6% overall.
+  - **The room mix:** the Dirichlet layer is removed. Measured: not essential (the level and the
+    split do not move; the shares stay far from a function of the neighborhood).
+  - **The user's choices** (two dialogs): most buildings are renewal, 65%; the mild age slope; no
+    planned-school hint in the tower odds; the intercept stays −0.74 and step 7 re-centres; the
+    notebooks follow in step 6 (6.3b), the old `ModelingSchema` stack is not extended.
+  - **Measured** (`.mlflow-check/realism/s6_room_mix.py`, `s6_project_type.py`, `s6_level.py`):
+    the 31-seed mean is 0.881 (step 5: 0.874; paired +0.007, SE 0.005), the split
+    27.0 / 38.1 / 35.0, the building counts equal on every seed.
+  - **The modeling side:** `FeatureTransformer` drops an undeclared column silently, so notebooks
+    02–04 need a second one-hot plan in each of 12 feature variants; `src` needs nothing.
+  - **The Fable consult:** ten findings; all taken except its 30% share and steeper age slope,
+    which the user decided otherwise.
+  - Reopened: R12, R13, R14 (reworded). R18 and R30 wait for step 7.
+  - Next: 6.1 (Opus 5.5).
 
 ## 10. Verification
 

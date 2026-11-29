@@ -25,10 +25,14 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 
 > **Step 5 (2026-11-29):** the household-size reference becomes the mean, 3.18, planned in §14 on
 > `feat/realistic-reference`; decisions R31–R35. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T2).
-> 5.0–5.3 committed (`e781217`, `12b07ed`, `f345c5c`, `e587ec1`); **5.4 done** (the review, the
-> mutation check and the PR text), awaiting the user's commit and the PR. Next: merge `main` into
-> `docs/project-summary`, then step 6 (6.0, Fable 5.2) on `feat/realistic-project-type`, planned
-> as §15. The record is 14.10.
+> 5.0–5.4 done. **Complete and merged (PR #34, `575ba0e`)**; `main` merged into
+> `docs/project-summary` (`a74682c`). The record is 14.10.
+
+> **Step 6 (2026-11-29):** the observed building column `project_type` (urban renewal or new
+> area), the tower odds on SES and project type, and the room mix without its Dirichlet layer,
+> planned in §15 on `feat/realistic-project-type`; decisions R36–R42. Ordered by
+> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). **6.0 done** (the plan and the consult), awaiting
+> the user's commit. Next: 6.1 (Opus 5.5). The record is 15.10.
 
 ## 1. Decisions
 
@@ -45,9 +49,9 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 | R9 | One PR per step, from `main`: step 1 on `feat/realistic-neighborhoods`. The runs (notebooks 03 and 04, the MLflow store) are redone only after the documentation is written (summary P12). |
 | R10 | The real-world targets come from memory (Fable's), not from a lookup; each carries a confidence. The tests assert shapes and signs, not exact numbers. |
 | R11 | Step 2, building size: the typical size stays about 40 apartments (user, 2026-11-24), so the targets keep their scale. It reads as newer, larger residential buildings, not the whole national stock. |
-| R12 | Step 2: two building types (user). A **texture** building keeps the neighborhood's texture (6–10 floors); a **tower** is higher. The type is hidden in step 2: it shapes `n_apartments` and the room mix and is not a dataset column. It becomes a column only if step 3's analysis finds that the type should affect the children directly. |
-| R13 | Step 2: the chance of a tower rises with SES, with an older median age and with a planned school (user's suggestion, adjusted). The daycares are left out: they follow the population and mostly repeat SES. |
-| R14 | Step 2: a hidden neighborhood effect on the tower log-odds, so towers cluster within neighborhoods, and a hidden neighborhood texture in the size, so buildings of one neighborhood are alike. |
+| R12 | Step 2: two building types (user). A **texture** building keeps the neighborhood's texture (6–10 floors); a **tower** is higher. The type is hidden in step 2: it shapes `n_apartments` and the room mix and is not a dataset column. It becomes a column only if step 3's analysis finds that the type should affect the children directly. **Step 6 (R36):** the type stays hidden; the project type is a separate, observed column. |
+| R13 | Step 2: the chance of a tower rises with SES, with an older median age and with a planned school (user's suggestion, adjusted). The daycares are left out: they follow the population and mostly repeat SES. **Step 6 (R38) replaces this:** the chance rises with SES and is lower in urban renewal; median age and the planned school act only through the project type. |
+| R14 | Step 2: a hidden neighborhood effect on the tower log-odds, so towers cluster within neighborhoods, and a hidden neighborhood texture in the size, so buildings of one neighborhood are alike. **Step 6 (R37):** a third hidden neighborhood value, the plan, clusters the project type. |
 | R15 | Step 2: larger buildings hold smaller apartments (user): the room tilt gets a term in the building's own size. |
 | R16 | Step 2, room mix: apartment size rises with SES and depends only weakly on household size, so large poor households are crowded. The room categories stay 3–6 (no new dataset column), with a lower 6-room share (user). |
 | R17 | Step 2 changes downstream only the children intercept (R6). The fall of the children count in large-household neighborhoods is left to step 3 (user). |
@@ -69,6 +73,13 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 | R33 | Step 5 is a move of the reference, not a model change: every constant stated "at the reference" is re-solved so that the model is the same, then **rounded to its field's precision** (user, 2026-11-29). Slopes, scales and the childless size 1.7 do not change. |
 | R34 | Step 5: 5.1 first proves that the exact re-solve reproduces `main`'s data bit for bit; only then does the config take the rounded values. The identity is the check that no use of 3.0 was missed. |
 | R35 | Step 5, the rounded values (user, 2026-11-29): intercept −0.74, room effects 0.43 / 0.76 / 0.89, daycare intercept 1.07, school shares 0.585 / 0.185 / 0.230, cohort reference shares 0.222 / 0.384 / 0.394. The room base shares stay 0.30 / 0.41 / 0.24 / 0.05, their re-solved values at two decimals. They stand if the rounded model stays within 0.5% (mean) and 0.5 points (split) of the exact one on the same populations and the 31-seed mean stays in 0.865–0.885 (R24); on a failure the step stops, with no automatic re-centring. |
+| R36 | Step 6 (user, A0.2): one new **observed building column, `project_type`**, with the values `urban_renewal` and `new_area`. It is drawn per building. In step 6 it has no term in the children count or the cohort split; those effects are step 7's (renewal: fewer, older children; a new area: young families). |
+| R37 | Step 6 (user, 2026-11-29): $P(\text{urban renewal}) = \mathrm{logistic}(1.8 + 1.0\,\tilde M - 2.0\,\mathbb 1\lbrace\text{planned school}\rbrace + p_j)$, with a hidden neighborhood plan $p_j \sim \mathcal N(0, 3.0^2)$ and **no SES term**. Most new buildings are urban renewal (65%). Renewal sits in older neighborhoods (a mild slope); a planned school marks a new area. Renewal in low-SES areas is not modelled: it needs a direct SES term, and the age slope alone gives a small positive relation (+0.07). |
+| R38 | Step 6 (user, 2026-11-29; replaces R13's terms): $P(\text{tower}) = \mathrm{logistic}(-1.6 + 0.7\,S - 1.0\,\mathbb 1\lbrace\text{urban renewal}\rbrace + r_j)$, $r_j \sim \mathcal N(0, 1.0^2)$ as before. The median-age and planned-school terms are removed: both stood in for what the project type now states. Renewal keeps the texture; a new area has more towers. The tower share stays about 15%. |
+| R39 | Step 6 (user, A0.2 T3): the room mix's **Dirichlet layer is removed**. The room counts are one multinomial draw around the expected shares. The layer was measured and is not essential (15.2). |
+| R40 | Step 6 (user, 2026-11-29): the children intercept stays **−0.74**. 6.2 measures the level and the paired difference against step 5 and records them; step 7 changes the children model and re-centres (R24). R35 and step 5's anchor tests stand. |
+| R41 | Step 6 (user, 2026-11-29): the column is declared on the modeling side in this step (notebooks 01–04, their pin tests, the feature docs), as its own sub-task. The old `ModelingSchema` stack, which only tests use, is not extended: it ignores the column. |
+| R42 | Step 6: the project type has no term in the room mix and none in the building's size; it acts on size only through the tower odds. A direct room-mix term is a lead (15.7). |
 
 ## 2. Step 1: the neighborhood model
 
@@ -2692,3 +2703,430 @@ Opus 5.5 before the review.
   `main`'s versions too); no new ones.
 - **Tests:** only `test_neighborhood.py` was rerun (its formatting changed). The docstring and
   docs fixes change no behaviour. 5.3's full suite stands: 1548 passed, 1 skipped, 1 xfailed.
+
+## 15. Step 6: the project type, and the room mix without its random layer
+
+Decided on 2026-11-29 in `docs/NEXT_PHASE_PLAN.md` (A0.2, topics T1 and T3) and in 6.0's two
+dialogs. Two changes to the building step:
+
+- **The project type.** A new observed building column, urban renewal or a new area. It is the
+  first driver that is not SES: SES explains 0.5% of it.
+- **The room mix.** The Dirichlet layer between the expected shares and the room counts is
+  removed.
+
+Decisions R36–R42 (§1). The step rewords R12, R13 and R14. R18 and R30 (no building-type term in
+the children count or the cohort split) are reopened by step 7, which gives the project type its
+effects on the children; step 6 leaves them. §11's sentence "the Dirichlet concentration is kept"
+is superseded by R39.
+
+### 15.1 The model
+
+In draw order. $j$ is a neighborhood, $b$ a building; $S$, $M$, $Z$ are SES, median age and school
+status; $\tilde M = (M - 31)/10$. Rows 2, 3, 5 and 8 change; the rest are step 2's and step 3's.
+
+| # | Variable | Formula | Why |
+|---|---|---|---|
+| 1 | Buildings per neighborhood | $1 + \mathrm{Poisson}(\text{rate})$ (unchanged, drawn first) | |
+| 2 | The plan (hidden) | $p_j \sim \mathcal N(0, 3.0^2)$ | a neighborhood is being renewed or is a new area, mostly as a whole |
+| 3 | **Project type (observed)** | $P(\text{urban renewal}) = \mathrm{logistic}(1.8 + 1.0\,\tilde M_j - 2.0\,\mathbb 1\lbrace Z_j = \text{planned}\rbrace + p_j)$; otherwise a new area | most new buildings are renewal; renewal sits in older neighborhoods; a planned school marks a new area. No SES term (R37) |
+| 4 | Tower propensity, texture (hidden) | $r_j \sim \mathcal N(0, 1.0^2)$, $t_j \sim \mathcal N(0, 0.25^2)$ (unchanged) | |
+| 5 | Building type (hidden) | $P(\text{tower}) = \mathrm{logistic}(-1.6 + 0.7\,S_j - 1.0\,\mathbb 1\lbrace\text{urban renewal}_b\rbrace + r_j)$ | towers need high land value; renewal keeps the texture, a new area has more towers (R38) |
+| 6 | Apartments | $A_b = \mathrm{clip}(\mathrm{round}(m\,e^{t_j + e_b}),\ 8,\ 160)$, $e_b \sim \mathcal N(0, 0.15^2)$, $m = 30$ or $90$ (unchanged) | |
+| 7 | Room tilt and expected shares $\boldsymbol\omega_b$ | unchanged (SES, household size, the building's size) | |
+| 8 | Room counts | $(A_{b3}, \dots, A_{b6}) \sim \mathrm{Multinomial}(A_b,\ \boldsymbol\omega_b)$ | the Dirichlet layer is gone (R39) |
+
+- **RNG order:** the building counts; $p_j$ (one normal per neighborhood); one uniform per
+  building for the project type; $r_j$, then $t_j$; one uniform per building for the tower; one
+  normal per building for $e_b$; one multinomial call for all the buildings.
+- **The building counts do not change** for a given seed (drawn first; equal on all 31 seeds,
+  `s6_level.out`). Every later draw does, so each seed gives a new population.
+- **In code** (`building.py`):
+  - a new `_sample_project_type(context, buildings_per_neighborhood, rng)`, called before
+    `_sample_apartment_totals`, returns the boolean "is urban renewal";
+  - `_sample_apartment_totals` takes it as an argument for the tower odds;
+  - `sample_buildings` writes the column `project_type` right after `neighborhood_id`, as the
+    strings `urban_renewal` and `new_area`;
+  - `_sample_room_counts` ends with `rng.multinomial(apartment_totals, expected_probs)`; the
+    per-building loop goes.
+- **The override** `apartments_per_building` still replaces only the type and size draws. The
+  project type is drawn before it, so the column always exists.
+- **One indicator,** $\mathbb 1\lbrace\text{urban renewal}\rbrace$, in both formulas. The new area
+  is the reference of the tower odds only in the sense that its term is zero: the intercept −1.6
+  is the log-odds of a new-area building at SES 0.
+- **The outcome stages cannot read the column.** `ApartmentSimulator.join_context` carries only
+  the two ids from the building frame. Step 7 widens it; step 6 does not.
+- **`aggregate_to_buildings`** passes every building column through. The column lands between the
+  neighborhood columns and the room counts; only the variable name `rooms_and_n_apartments` and
+  two docstrings follow.
+- **The hidden type, $p_j$, $r_j$ and $t_j$ are not returned** (R12).
+
+### 15.2 Calibration
+
+Scripts `.mlflow-check/realism/s6_project_type.py`, `s6_room_mix.py`, `s6_level.py` (shared code
+`s6_common.py`), each run once; outputs `s6_*.out`. They patch the two building draws in memory.
+The real-world targets are from memory (R10).
+
+**The project type** (20,000 neighborhoods, 199,189 buildings, rate 9, seed 2026).
+
+| Quantity | Value | Target (confidence) |
+|---|---|---|
+| Urban renewal share | 64.9% | most new buildings (the user). In Israel renewal is about a quarter to a third of recent housing starts (medium); the simulated stock leans further to renewal by decision |
+| By median age (under 24 to over 40, six bands) | 55.0 / 59.5 / 64.4 / 68.4 / 70.9 / 76.0% | renewal in older neighborhoods, a mild slope (the user) |
+| By SES band (five) | 58.8 / 61.7 / 64.9 / 68.1 / 71.5% | no SES term; the rise is median age's (correlation with SES +0.07) |
+| With a planned school / without | 46.4 / 69.1% | a planned school marks a new area (medium) |
+| Neighborhoods of 8+ buildings: all new / mixed / all renewal | 10.9 / 56.1 / 33.0% | a greenfield area is all new, an old core mostly renewal (low to medium) |
+| Intraclass correlation of the column | 0.56 | |
+| R² on SES; on median age and the planned school; on all neighborhood features; with log size added | 0.005; 0.047; 0.047; 0.062 | a driver of its own |
+| Correlation with median age / household size / size | +0.12 / −0.09 / −0.12 | |
+| The exact intercepts for 65% and 15% | +1.77 and −1.57 | rounded to 1.8 and −1.6 |
+
+**Towers and size** (the same draw; step 2's 11.2 in brackets, which predates step 3's size SDs).
+
+| Quantity | Value |
+|---|---|
+| Tower share | 14.6% [15.3] |
+| Tower share, new area / urban renewal | 21.2 / 11.0% |
+| Tower share by SES band | 5.0 / 8.2 / 13.7 / 20.5 / 30.6% [3.6 / 7.8 / 13.8 / 22.9 / 35.4] |
+| Tower share by median age | 8.5 / 11.4 / 13.5 / 16.0 / 20.3 / 22.1% [6.7 / 10.0 / 13.8 / 17.8 / 22.6 / 29.4] |
+| Tower share with a planned school / without | 16.5 / 14.1% [21.4 / 13.9] |
+| Tower-sized (52+) inside each SES tercile, new area / urban renewal | 14.2 / 8.0; 22.7 / 12.8; 35.0 / 19.6% |
+| Tower-sized inside the middle SES tercile, by median-age tercile | 16.4 / 16.0 / 16.5% (flat: the age term is gone) |
+| Neighborhoods with no tower among 10 buildings | 39% [38] |
+| Size: mean, SD, median | 40.5, 25.6, 32 [40.7, 26.1, 32] |
+| Mean size, new area / urban renewal | 44.7 / 38.1 |
+| Clipped at 160 | 0.34% |
+| Intraclass correlation of log size (the test's estimator) | 0.37 (the test asks for more than 0.30) |
+| Correlation of size with SES / median age / household size | +0.16 / +0.09 / −0.09 [+0.19 / +0.14 / −0.13] |
+| Mean rooms, all / new area / urban renewal | 4.001 / 3.982 / 4.014 |
+| People per room where $H > 4.5$ | 1.27 [1.26] |
+| 6-room share | 4.6% |
+
+**The room mix's layer** (5,000 neighborhoods, 50,209 buildings, seed 42, today's type and size
+draws).
+
+| Quantity | Concentration 30 (today) | 100 | 300 | No layer |
+|---|---|---|---|---|
+| SD of the 4-room share | 0.123 | 0.100 | 0.091 | 0.087 |
+| The same, buildings of 70+ apartments | 0.100 | 0.071 | 0.058 | 0.050 |
+| R² of the 3-room share on the neighborhood features | 0.112 | 0.158 | 0.184 | 0.197 |
+| The same, with log size | 0.152 | 0.210 | 0.243 | 0.262 |
+| SD of a building's mean rooms | 0.242 | 0.208 | 0.197 | 0.189 |
+| Buildings with no 6-room apartment | 33.4% | 25.3% | 22.7% | 20.9% |
+| Mean rooms; 6-room share (apartment-weighted) | 4.001; 4.6% | the same | the same | the same |
+| Children per apartment, 31 seeds | 0.8739 | | | 0.8746 (paired +0.0006, SE 0.0053) |
+| Cohort split, 31 seeds | 26.9 / 38.2 / 34.9 | | | 26.9 / 38.1 / 35.0 |
+
+**Is the layer essential? No.**
+- *Realism:* real buildings probably vary more than a multinomial around the neighborhood's
+  expected mix (one developer picks one mix), but the confidence is low, and the size term and the
+  multinomial still leave a share SD of 0.05–0.09.
+- *The benchmark:* without the layer the shares are still far from a function of the neighborhood
+  (R² at most 0.26). They carry the same information per unit, with less spread.
+- *The level:* the count is linear in the room counts and the mix stays unbiased, so the mean and
+  the split do not move.
+- *A higher concentration* (100, 300) sits between the two and keeps a parameter nobody can
+  calibrate. Not taken.
+
+**The level under the whole step** (`s6_level.out`; 31 seeds, 150 neighborhoods, rate 9; the
+intercept at −0.74).
+
+| Quantity | Step 5 | Step 6 |
+|---|---|---|
+| Children per apartment | 0.8739 (SD 0.041, 0.810–0.985) | 0.8811 (SD 0.042, 0.811–0.996) |
+| Paired difference | | +0.0071 (SE 0.0049) |
+| Seeds 42 / 7 / 11 | 0.849 / 0.912 / 0.865 | 0.858 / 0.908 / 0.857 |
+| Zero share | 0.513 | 0.510 |
+| Cohort split | 26.93 / 38.17 / 34.90 | 26.96 / 38.06 / 34.98 |
+| Buildings per seed | 1498.1 | 1498.1, equal on every seed |
+| Canonical config (60 neighborhoods, rate 3), 31 seeds: mean; zero share | 0.763–0.974; 0.484–0.557 | 0.744–1.009; 0.473–0.558 |
+
+- The rise comes from the tower odds, not from the room mix: without the age term, towers (three
+  times the apartments) stand more often in younger neighborhoods, which hold more children.
+- On the canonical config two seeds of 31 (16 and 24) leave 0.75–1.00. The calibration test runs
+  on the config's own seed, 42; 6.2 measures it.
+
+**Candidates not taken** (`s6_project_type.out`, the last table; intercepts solved per candidate).
+
+| Candidate | What it gives | Why not |
+|---|---|---|
+| 30% renewal, age slope 2.0 (the consult's pick) | by age 13 → 53%; 40% of neighborhoods all new | the user: most buildings are renewal |
+| 35% renewal, age 1.5, school −1.5, plan SD 2.0 (the first draft) | 69% of neighborhoods mixed | the same; too mixed |
+| 60% / 70% renewal | all-renewal neighborhoods 27.5 / 38.2% | 65% chosen: a clear majority, new areas still frequent |
+| Age slope 0.5 | by age 60 → 70%, correlation with SES +0.04 | "an old neighborhood" barely visible |
+| Age slope 2.0 | by age 45 → 85%, correlation with SES +0.14 | renewal clearly richer, against the user's note |
+| A direct negative SES term | renewal in low-SES areas | the user: no SES term |
+| A planned-school hint in the tower odds, +0.4 / +0.7 | towers with a planned school 20.7 / 23.7% against 13.6 / 12.9% | the hint already arrives through the project type (16.5 against 14.1%); the user chose the plain form |
+| Tower term −1.5 | towers 25.3 / 9.4% by project type | the sign's confidence is low for Israel (pinui-binui builds towers) |
+| Hidden tower effect SD 0.5 | intraclass correlation of log size 0.32 | too close to the test's 0.30; R14 stays |
+| Today's tower terms kept, the project-type term added | the age term (+0.3) contradicts "renewal keeps the texture" | two terms would keep doing the column's job |
+
+### 15.3 Downstream consistency
+
+- **The intercept stays −0.74 (R40).** 6.2 measures, with the code, the 31-seed level and the
+  paired difference against step 5 (`s5_level.out`'s per-seed values) and records them beside
+  15.2. It does not re-centre. Step 7 changes the children model and re-centres on 31 seeds (R24).
+- **6.2 stops and shows the evidence** if the 31-seed mean leaves 0.86–0.90, if the split is more
+  than 1 point from 27 / 38 / 35, or if the canonical config at seed 42 fails a calibration range
+  (0.75–1.00, 0.45–0.60, tolerance 0.20). A level that far off means a wrong draw, not this
+  step's design.
+- Both invariants of §5 stay. Step 5's anchor tests are untouched: they read the count at fixed
+  inputs.
+- Nothing in the children count or the cohort split reads the project type (15.1).
+
+### 15.4 The config schema (`building` section)
+
+```yaml
+building:
+  # Urban-renewal log-odds at the reference median age, without a planned school: about 65%
+  # of new buildings are urban renewal.
+  urban_renewal_log_odds_intercept: 1.8       # new
+  # Renewal sits in older neighborhoods: per scaled decade of median age.
+  urban_renewal_median_age_coef: 1.0          # new
+  # A planned school marks a new area.
+  urban_renewal_planned_school_coef: -2.0     # new
+  # Hidden neighborhood plan: a neighborhood is mostly renewed or mostly new.
+  urban_renewal_plan_sd: 3.0                  # new
+  # Tower log-odds of a new-area building at SES 0.
+  tower_log_odds_intercept: -1.6              # was -2.35
+  tower_ses_coef: 0.7
+  # Urban renewal keeps the texture; a new area has more towers.
+  tower_urban_renewal_coef: -1.0              # new
+  tower_propensity_sd: 1.0
+  room_mix:
+    supported_rooms: [3, 4, 5, 6]
+    household_size_tilt: 0.10
+    ses_tilt: 0.35
+    building_size_tilt: -0.32
+    room_distance_divisor: 2.0
+    # Expected apartment shares before the tilts; the counts are one multinomial draw.
+    base_shares: {"3": 0.30, "4": 0.41, "5": 0.24, "6": 0.05}
+```
+
+- **Removed:** `tower_median_age_coef`, `tower_planned_school_coef`,
+  `room_mix.dirichlet_concentration`.
+- **Validation added:** `urban_renewal_plan_sd` above 0. No sign constraints (11.4): the signs
+  belong to the statistical tests.
+- **The median age is scaled** with `features.median_age_reference` and `median_age_scale`, as
+  the tower odds did.
+- The other `building` fields do not change. `BuildingSimulator` still needs the transforms (the
+  median age, and household size in the room tilt).
+
+### 15.5 The tests
+
+**New unit tests** (`tests/unit/test_building.py`).
+
+| Test | Assertion | Fails when |
+|---|---|---|
+| The project type follows its formula | with the plan SD at 1e-9, the renewal share of four kinds of neighborhood (the reference, a planned school, median age +10, SES +1) matches the logistic formula; the SES +1 kind equals the reference | a slope is flipped or dropped; an SES term is added |
+| The tower odds follow their formula (replaces the four kinds of today's test) | with the hidden effects and the size noise near zero, the tower share by project type at SES 0 and SES +1 matches the formula; median age +10 and a planned school give the same share as the reference inside a project type | the renewal term is flipped or dropped; an old term is left in |
+| The replay oracle (exists; updated) | 15.1's draw order replayed with numpy equals the simulator exactly, the column included | the order, the plain multinomial or the column changes |
+| The column under the override | with `apartments_per_building` set, `project_type` exists and holds only the two values | the draw sits inside the overridden branch |
+
+**Config tests** (`tests/unit/test_config.py`): each of the three removed fields is rejected; a
+zero plan SD is rejected.
+
+**New validation tests** (`tests/validation/test_building_statistics.py`, the existing large
+draw; shapes and signs, with what a mutation gave in the consult's draw).
+
+| Test | Assertion | A mutation gives |
+|---|---|---|
+| Most buildings are urban renewal | the share is in 55–75% (64.9) | |
+| Renewal rises with median age | across the median-age terciles (58.3 / 65.2 / 71.2) | a flipped slope falls; a dropped one is flat |
+| A planned school marks a new area | inside the middle age tercile, renewal is at least 10 points lower with a planned school (48.9 against 69.2) | a dropped term: about 1 point |
+| Neighborhoods are mostly one type | of the neighborhoods with 8+ buildings, at least 30% hold one type (43.9) | a plan SD near zero: about 13% at a 30% share; 6.1 measures it at 65% and sets the bound |
+| A new area has more towers | inside each SES tercile, the tower-sized share is higher in new areas (14.2 / 8.0; 22.7 / 12.8; 35.0 / 19.6) | a flipped term reverses it. A plain comparison is not enough: with the term dropped, renewal still differs through SES and median age |
+
+**Existing tests that change.**
+- `test_towers_rise_with_age_at_fixed_ses`: deleted (the relation is gone: 16.4 / 16.0 / 16.5).
+- `test_a_planned_school_raises_the_tower_share`: replaced by "a new area has more towers". It
+  would still pass (16.5 against 14.1), but it no longer tests a term.
+- `test_the_tower_probability_follows_its_logistic_formula`: its four kinds (the table above).
+- The exact column pins: `tests/unit/test_pipeline.py:41-57`, `tests/unit/test_building.py:47-55`.
+- `tests/unit/test_building.py:127-210`: the replay (the new order; no Dirichlet at `:187`).
+
+**Unchanged and still required:** the size tests (bounds, skew, mean 36–45, median 28–36, the
+intraclass correlation above 0.30, the tower-sized share 8–22%), the tower share across the SES
+terciles, the room-mix tests (mean rooms across the SES quintiles, people per room above 1.15,
+the 6-room share under 8%, fewer rooms in tower-sized buildings inside each SES tercile), the
+calibration ranges and the invariants.
+
+**Characterization** (6.3a): the EDA fixture (`final_dataframe.columns`, `dtypes`, `shape`
+16 → 17 columns, every hash) and `tests/characterization/eda_baseline.py` (`STRING_COLUMNS`
+takes `project_type`; the column stays out of the neighborhood-constant check). The three
+notebook pins are measured; the row counts should hold (the building counts do). Red after 6.1.
+
+### 15.6 Effects on the benchmark, and the modeling side
+
+- **A tenth feature, almost independent of the other nine** (R² 0.06). In step 6 it tells the
+  models little about the children directly: it shifts the tower odds, so it relates to size
+  (correlation −0.12). Its marginal relation to the children is real all the same, because
+  renewal sits in older neighborhoods without a planned school. Notebook 01's text says that the
+  direct effect arrives with step 7, and step 7's tests condition on the features.
+- **`n_apartments`** depends a little less on SES and median age (+0.16 and +0.09, from +0.19 and
+  +0.14).
+- **Room shares** vary less between buildings (the 4-room share's SD 0.123 → 0.087) and follow
+  the neighborhood more (R² 0.11 → 0.20). They remain the realized shares of the building.
+- **Every seed's population changes;** the distributions of the children do not (15.2).
+- **The stored results go stale:** a new config hash, so a new study folder; notebook 04's guard
+  refuses the old store. Expected: the rerun is part B (`NEXT_PHASE_PLAN.md` §4), and nothing is
+  rerun in this step (R9).
+
+**The modeling side (R41), sub-task 6.3b.** Measured by an exploration of the tree:
+
+| Where | What changes |
+|---|---|
+| Notebooks 02, 03, 04 | `X` already takes the column (the frame minus ids and targets). But `FeatureTransformer` drops every column no plan names (`remainder="drop"`), silently. So: a second `OneHot` plan for (`urban_renewal`, `new_area`) in the plans cell (`02:388-424`, `03:476-512`, `04:540-576`), and that plan added to each of the 12 feature variants of the next cell (36 lines; the school plan cannot be reused, its categories are fixed and plan names are unique). 03's and 04's cells must stay equal as text, and 02 must declare the same transformers as 03 (the pin tests) |
+| Notebook 01 | the feature lists (`:173-186`), a count plot and a target summary beside school status's (`:466-490`, `:550-580`), the dummies (`:1064-1075`), the handoff list and table (`:2372-2447`), one sentence on step 7 |
+| `src/age_group_prediction` | nothing. SHAP and permutation importance work per raw column and show the project type as one feature. Exact SHAP goes from 512 to 1,024 evaluations per row |
+| The old stack | `ModelingSchema` (`modeling_config.py:740-779`) keeps its nine features; `build_modeling_table` drops the new column. Not extended (R41): about nine test files with hand-built tables would change for a stack only tests use |
+| `checks/check_store.py` | nothing: its counts are per model and cohort |
+| Docs | `FEATURE_TRANSFORMATIONS.md` (the feature tables and §8's code), `MODEL_INSPECTION.md` ("nine columns: 512", the timing), `HYPERPARAMETER_TUNING.md:133` |
+| A check for 6.3b | with an intraclass correlation of 0.56 a small fold can hold one project type only; 6.3b fits one GLM variant on such a fold and records what happens |
+
+### 15.7 Leads, not in this step
+
+- **A project-type term in the room mix** (renewal apartments smaller, or the earlier idea that
+  renewal moves families into larger ones): low confidence either way (A0.2). Today renewal has
+  slightly more rooms (4.014 against 3.982), through its smaller buildings.
+- **Renewal in low-SES areas** (the user's note): needs a direct SES term (R37).
+- **Pinui-binui towers:** in Israel much of today's renewal is tower-heavy; the −1.0 is a mild
+  form of "renewal keeps the texture". If step 7's analysis wants it, a third project type would
+  be the honest form, not a sign change.
+- **The young population of a new area is not the neighborhood's own** (the user): the median age
+  describes the people already there. Step 7 gives new-area buildings their young families
+  directly, in the count and the cohort split.
+- **The planned-school term of the tower odds:** dropped; it returns only if the project type
+  proves too weak a carrier.
+
+### 15.8 Step 6 sub-tasks
+
+| # | Sub-task | Model | Review | Done |
+|---|---|---|---|---|
+| 6.0 | This plan and the design consult | Fable 5.2 | the consult | x |
+| 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent | |
+| 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | |
+| 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | |
+| 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | |
+| 6.4 | An independent review of the whole step against §15, with a mutation check, then the PR text | Opus 5.5 | is the review | |
+
+Why these models: 6.1 changes the draw order, the config and the oracle together. 6.2 has fixed
+rules and a script in `s5_level.py`'s form. 6.3a is mechanical and follows 5.3's scripts. 6.3b
+edits three notebooks whose cells are pinned against each other, so a missed line is silent. 6.4
+is the one read not anchored on the implementation.
+
+**6.1. Done when:**
+- [ ] `configs/simulation.yml` and `BuildingSettings` / `RoomMixSettings` follow 15.4.
+- [ ] `BuildingSimulator` draws 15.1 in its RNG order; the building counts at seeds 42 and 7
+      (150 neighborhoods, rate 9) equal `main`'s.
+- [ ] The unit and config tests of 15.5 pass; ruff and mypy as on `main`.
+- [ ] `.mlflow-check/realism/s6_1_building_check.py` prints 15.2's project-type and tower tables
+      from the simulator itself, beside 15.2's numbers, and sets the bound of the one-type test.
+- [ ] Review findings reproduced and fixed. Expected red until 6.2 and 6.3: the validation
+      tests that change, the EDA fixture, the notebook pins (not run here).
+
+**6.2. Done when:**
+- [ ] `s6_2_level.py` prints the 31-seed level beside 15.2 and the paired difference against
+      `s5_level.out`, then the canonical config at seed 42 and on the 31 seeds.
+- [ ] 15.3's stop rules hold, or the sub-task stopped with the evidence. No re-centring.
+- [ ] The validation tests of 15.5 are written and `tests/validation/` passes (output shown).
+
+**6.3a. Done when:**
+- [ ] The EDA fixture is regenerated and each diff explained in 15.10; the pins are measured.
+- [ ] The full test suite passes except the notebook tests that wait for 6.3b, which are named.
+- [ ] `docs/SIMPLIFIED_MODEL_PLAN.md` and `docs/PARAMETER_REFERENCE.md` follow 15.1 and 15.4; a
+      grep of `docs/` (not `docs/archive/`) for the removed fields is recorded.
+
+**6.3b. Done when:**
+- [ ] Notebooks 02, 03 and 04 declare the project-type plan in every feature variant; 01 shows
+      the column (15.6). No notebook is run with a click and nothing is logged.
+- [ ] The notebook pin tests and the full suite pass (output shown).
+- [ ] The three docs follow; the one-type fold check is recorded.
+
+**6.4. Done when:**
+- [ ] The step is reviewed against 15.1–15.6 as a new reader, and for simplicity; each finding is
+      reproduced, then fixed.
+- [ ] Each mutation fails a test, or the gap is recorded: the age slope flipped; the
+      planned-school term dropped; an SES term added to the project type; the plan SD near zero;
+      the tower's renewal term flipped; the same dropped; an old tower term (median age, the
+      planned school) left in; the Dirichlet left in; the column missing under the override; the
+      project-type plan missing from one feature variant of one notebook.
+- [ ] The PR title, body, squash text, branch deletion and the commands for step 7's branch are
+      printed in the chat.
+
+### 15.9 Session prompts
+
+**The opening** is `docs/NEXT_PHASE_PLAN.md` §8's, joined with the sub-task's text into one block.
+
+| Sub-task | Text after the opening |
+|---|---|
+| 6.1 (Opus 5.5) | `Sub-task 6.1 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R12-R14, R36-R42) and §15 (15.1 the model, 15.4 the config, 15.5 the tests, 15.8 your done-when list, 15.10 the record), src/student_simulator/building.py and config.py, tests/unit/test_building.py, and .mlflow-check/realism/s6_common.py (the decided draws as an in-memory patch) with s6_project_type.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Implement: the config schema (15.4); _sample_project_type before _sample_apartment_totals, the tower odds on SES and project type, the column project_type after neighborhood_id, the room counts as one multinomial call (15.1, its RNG order); the unit and config tests of 15.5. Write and run once .mlflow-check/realism/s6_1_building_check.py: 15.2's project-type and tower tables from the simulator, beside 15.2's numbers, the building counts at seeds 42 and 7 against main's, and the one-type share with the plan SD near zero. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run tests/unit once (the validation tests that change, the EDA fixture and the notebook pins are red until 6.2 and 6.3: do not run or fix them). Run an independent review subagent before the stop. Tick 6.1's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.2 (Opus 5.5) | `Sub-task 6.2 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.2, 15.3, 15.5's validation tests, 15.8, 15.10), .mlflow-check/realism/s5_level.py as the form, s5_level.out and s6_level.out. Write and run once .mlflow-check/realism/s6_2_level.py: the 31-seed benchmark level beside 15.2, the paired difference against step 5's per-seed values, then the canonical config at seed 42 and on the 31 seeds. Apply 15.3's stop rules; no re-centring (R40). Then write the validation tests of 15.5 in tests/validation/test_building_statistics.py (delete and replace the two that 15.5 names) and run tests/validation/ once. Tick 6.2's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.3a (Sonnet 5.5) | `Sub-task 6.3a (Sonnet 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.5 characterization, 15.6, 15.8, 15.10) and 14.10's 5.3 entry, with .mlflow-check/realism/s5_regenerate_eda_fixture.py and s5_measure_pins.py as the form. Add project_type to STRING_COLUMNS in tests/characterization/eda_baseline.py; regenerate the EDA fixture and measure the three notebook pins with s6_ copies of those scripts; explain each diff; run the full test suite once and name the notebook tests that wait for 6.3b; update docs/SIMPLIFIED_MODEL_PLAN.md and docs/PARAMETER_REFERENCE.md, and record a grep of docs/ (not docs/archive/) for the three removed fields. Keep the s6_ scripts as short and plain as step 5's. Tick 6.3a's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.3b (Opus 5.5) | `Sub-task 6.3b (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.6's modeling-side table, 15.8, 15.10), the plans cell and the feature-variants cell of notebooks/02_objective_eda.py, 03_hyperparameter_tuning.py and 04_model_inspection.py, tests/characterization/test_hyperparameter_tuning_notebook.py and test_model_inspection_notebook.py (the cross-notebook pins), and notebooks/01_eda.py where it handles school_status. Declare a second OneHot plan for project_type (urban_renewal, new_area) and add it to every feature variant, identically in 02, 03 and 04; show the column in 01 beside school status, with one sentence that its direct effect on the children arrives in step 7. Do not extend ModelingSchema (R41). Do not click any notebook button and log nothing. Write and run once .mlflow-check/realism/s6_3b_one_type_fold.py: one GLM variant fitted on a fold that holds one project type only; record what happens. Static checks, then the notebook pin tests and the full suite once. Update FEATURE_TRANSFORMATIONS.md, MODEL_INSPECTION.md and HYPERPARAMETER_TUNING.md. Tick 6.3b's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.4 (Opus 5.5) | `Sub-task 6.4 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R36-R42) and §15 as a new reader, and 14.10's 5.4 entry with .mlflow-check/realism/s5_review_check.py as the form. Review the whole step (git diff main) against 15.1-15.6, and also for overcomplication and readability; reproduce each finding before fixing it. Run the mutation check of 15.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 7 on its branch. Tick 6.4's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+
+After the PR is merged: merge `main` into `docs/project-summary`, then step 7
+(`docs/NEXT_PHASE_PLAN.md` §3.1, sub-task 7.0, Fable 5.2), planned here as §16.
+
+### 15.10 Record
+
+#### Planning, 6.0 (2026-11-29, Fable 5.2)
+- **Source:** `docs/NEXT_PHASE_PLAN.md` §9, A0.2 (T1, T3), `.mlflow-check/realism/a0_t1.out` and
+  `a0_t3.out`.
+- **Runs:** in memory first (plan mode), then saved and run once: `s6_room_mix.py`,
+  `s6_project_type.py`, `s6_level.py` with `s6_common.py`; outputs `s6_*.out`. The saved runs
+  agree with the in-memory ones. No simulator file changed.
+- **The user's choices** (two dialogs, with the measurements):
+  - *Round 1.* The tower odds: SES and the project type, with or without a planned-school hint
+    (left open). The project type: most buildings are urban renewal; a new area attracts a young
+    population that is not the neighborhood's own; renewal is the old, perhaps low-SES
+    neighborhood; no SES relation if possible. The intercept stays, step 7 re-centres. The
+    notebooks in step 6, the old stack untouched.
+  - *Round 2.* 65% renewal (against 60 and 70); the age slope 1.0 (against 0.5, 2.0 and a
+    negative SES term); the tower odds without the hint (against +0.4 and +0.7).
+- **The modeling-side cost** (an exploration of the tree): 15.6's table.
+- **The Fable consult** (independent, its own computation in memory; it worked at a 30% renewal
+  share, before the user's round 1). Its findings:
+  1. The room-mix numbers reproduce; the layer is not essential; the vectorized multinomial is
+     the right code. Taken (R39).
+  2. Removing the layer alone needs no re-centring (0.8746 against 0.8739). Confirmed by
+     `s6_room_mix.out`.
+  3. The tower change, not the room mix, lifts the level (0.885 at its 30% design). At the
+     decided 65% design the level is 0.881, inside the band; the user keeps −0.74 (R40).
+  4. A building-level draw with a strong neighborhood effect, plan SD 3.0: taken. A
+     neighborhood-level column would compete with the hidden neighborhood effect on 150 units; a
+     column that varies inside neighborhoods can explain part of the building effect in step 7.
+     Its share (30%) and slope (2.0) were not taken: the user decided otherwise.
+  5. The tower odds on SES and the project type alone, the term −1.0 and not −1.5 (the sign's
+     confidence is low for Israel), the hidden effect kept at SD 1.0: taken (R38).
+  6. No room-mix and no size term for the project type: taken (R42).
+  7. The draw order, `_sample_project_type` before the totals, the field names: taken (15.1,
+     15.4).
+  8. The tests, and that a plain new-against-renewal tower comparison does not see a dropped
+     term: taken (15.5).
+  9. The column is not marginally uninformative; the notebooks' one-hot plan is hard-coded; a
+     small fold can hold one type: taken (15.6).
+  10. The decisions reopened and 11.2's rows that must be rewritten: taken (§1, 15.2).
+- **Differences recorded:**
+  - The first in-memory run printed an intraclass correlation of log size of 0.45 for today; that
+    was the plain between-over-total ratio. The test's ANOVA estimator gives 0.37–0.38, as the
+    consult found.
+  - The consult's level of 0.885 belongs to its 30% design.
+- **Summary text this step moves, for AS1** (`docs/PROJECT_SUMMARY.md` on
+  `docs/project-summary`, line numbers at `a74682c`):
+  - the overview of section 2 (`:35`): a building's form, now after its project type;
+  - 2.2's hidden neighborhood values (`:145-147`): a third one, the plan; the tower propensity's
+    wording ("towers come with renewal or new-construction plans");
+  - 2.2's building type (`:158-176`): the tower odds, their reference neighborhood and the three
+    multipliers ($e^{0.3}$ per ten years and $e^{0.7}$ with a planned school go; the renewal
+    term comes); a new paragraph for the project type and its formula;
+  - 2.2's room tilt (`:215-217`): unchanged formula; the sentence on towers and SES still holds;
+  - 2.2's room draw (`:235-242`): the Dirichlet paragraph and formula become one multinomial;
+  - 2.3's last sentence on a building-size term (`:389`: "new towers draw young families, while
+    renewal towers bring older owners"): now stated by a column; step 7 rewrites it;
+  - 2.5's column table (`:441-458`): the new column, 16 → 17 columns;
+  - section 3: a "Project type" entry in 3.2 beside "School status" (`:529`); the feature count
+    wherever it says nine;
+  - section 4.4's placeholder is Model 3's Dirichlet-multinomial, unrelated: it stays.
+- **Not run:** the code change; the test suite; the EDA fixture; the canonical config at seed 42
+  under the decided model (6.2); the one-type test's bound at 65% (6.1); the benchmark fits (R9).
