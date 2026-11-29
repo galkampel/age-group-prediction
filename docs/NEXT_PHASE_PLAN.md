@@ -68,7 +68,11 @@ Many files are iCloud-offloaded, including 32 under `src/age_group_prediction` a
   level on 31 seeds (R24), the validation statistics tests → `x.3` fixtures, pins, full suite, docs
   → `x.4` independent review with a mutation check, PR text. A later step's `x.0` re-measures its
   topic on the simulator as it then stands.
-- **AS1, AS2**: the summary update (Q4), after the last step, before B.
+- **AS1, AS2**: the summary update (Q4), after the last step, before B. Before that, `main` is
+  merged into `docs/project-summary` after each step's PR (`PROJECT_SUMMARY_PLAN.md` P13). AS1
+  starts from each step's list of the summary text it moved ("Docs that wait for the summary
+  update": realism plan 14.10, and 15's and 16's records), then rereads sections 2 and 3 of
+  `docs/PROJECT_SUMMARY.md` against the config.
 
 Files a step changes (as steps 2–4): `configs/simulation.yml`,
 `src/student_simulator/{config,neighborhood,building,features,outcomes}.py`, the component's unit
@@ -282,7 +286,7 @@ cohort, over- or under-estimation · 12 what drives a prediction · 13 limits an
 | x.2 | Calibration on 31 seeds, validation statistics tests | Opus 5.5 | same | the calibration table |
 | x.3 | Fixtures, pins, full suite, docs | Sonnet 5.5 | same | suite result |
 | x.4 | Independent review with a mutation check; PR text | Opus 5.5 | same | findings; the PR |
-| AS1 | Summary section 2 + `check_s1c.py` entries | Opus 5.5 | `docs/project-summary` | `check_s1c.py` green |
+| AS1 | Summary section 2 + `check_s1c.py` entries, from each step's list of the summary text it moved (§3.1) | Opus 5.5 | `docs/project-summary` | `check_s1c.py` green |
 | AS2 | Sections 1 and 3 numbers + `check_s2.py` | Sonnet 5.5 | same | `check_s2.py` green |
 | B1 | The candidate in 02/03/04; review by an Opus subagent | Opus 5.5 | `feat/rerun-candidate` | the diff; pin tests pass |
 | B2 | The run and its checks; PR-B | user clicks; Sonnet 5.5 | same | `check_store.py` 0 failures; scores |
@@ -321,7 +325,9 @@ tell me and wait. Rules: run only inside the project, scripts and outputs in git
 runs; each check runs once; do not commit or push: give me the commit message in a code block with
 no Co-Authored-By line; every choice for me goes in the question dialog, recommendation first. Do
 exactly one sub-task, add its entry to the record, then stop and print the next sub-task's prompt
-in one code block with its model.
+in one code block with its model. Follow best practices and do not overcomplicate: the simplest
+code that does the job, a flow and code that are easy to read and follow (clear names, short
+functions, no clever tricks, no unneeded layers or options).
 ```
 
 A0.1 (Opus 5.5):
@@ -353,6 +359,100 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   offload checks; AS split with `check_s2.py`; the SES² share 14%; the cost of centring S²; the
   recorded decisions T1 and T3 reopen; stale noise numbers; `oracle()`'s hard-coded coefficients;
   the deck's EDA numbers checked against the figure script.
+- **A0.1 (2026-11-29, Opus 5.5).** Four scripts, `.mlflow-check/realism/a0_t1.py` … `a0_t4.py`,
+  outputs `a0_t1.out` … `a0_t4.out`; measures only.
+  - T1 (200,000 neighborhoods; 50,188 buildings): R² on SES: median age 0.37, household size 0.43
+    (0.57 with S², 0.76 with S² and median age), daycares 0.04, school dummies at most 0.013,
+    `n_apartments` 0.04, room shares 0.10 / 0.00 / 0.07 / 0.05. Correlations: SES–age +0.61,
+    SES–household −0.65, age–household −0.74.
+  - T2: variance of household size: linear SES path 43.5%, SES² 14.5%, median-age noise 19.0%, own
+    noise 23.7%. Mean by SES bin 4.87 → 2.77 (lowest at S = 1.14) → 3.01. Mean 3.176 against the
+    reference 3.0; 42% of neighborhoods below 3.0.
+  - T3: mean rooms of the tilt examples 3.79–4.31. SD of the 4-room share at 30 / 90 apartments:
+    0.125 / 0.102 at concentration 30, 0.090 / 0.052 with no Dirichlet layer (the layer is 48% / 74%
+    of the variance). R² of the 3-room share on the neighborhood features: 0.06 (10), 0.105 (30),
+    0.16 (100), 0.19 (none).
+  - T4 (1,000 neighborhoods, 10,050 buildings): the features explain 70.7% of the building total's
+    variance. Of the noise: building effect 48%, neighborhood effect 30%, the NB2 draw 20%. Noise
+    per building 0.40 of the expected count (0.23 with the effects known); cohorts 0.59 / 0.48 /
+    0.52. Observed over expected: texture 0.990, tower 0.986.
+- **A0.2 (2026-11-29, Fable 5.2).** Four verdict tables (question, measured, Israel from memory with
+  confidence, effect on the benchmark, decisions reopened, verdict). The recommendation was keep on
+  all four; the user decided otherwise in three rounds of the dialog:
+  - **T1:** one observed building column, **project type** (urban renewal or new area), drawn from
+    median age, the planned school and a hidden neighborhood plan, with no SES term. Renewal keeps
+    the texture and holds fewer, older children; a new area has more towers and young families.
+    Drawn in step 6, effects in step 7. Reopens R12, R13, R14, R18, R30. Not taken: decoupling
+    daycares and towers from SES (the relations make sense; both are 96% independent already),
+    building age (all the buildings are new), neighborhood age (related to SES), price-capped share,
+    distance to school, parks. The column also enters the modeling side (preprocessing, notebooks
+    01–04, tests, docs): 6.0 scopes it.
+  - **T2:** the household-size reference becomes the mean, 3.18. Step 5. Reopens R8, R19, R24, R26
+    and the school reference shares. 5.0 decides between an exact re-solve (data unchanged, round
+    values lost) and round values with a recalibration.
+  - **T3:** step 6 reduces the random layer of the room mix: 6.0 measures Dirichlet off against a
+    higher concentration and removes the layer unless it proves essential.
+  - **T4:** step 7 lowers the noise: smaller hidden effects and the project-type terms; φ stays
+    (the overdispersion is 6% of the noise). Target: features explain 80–85% of the building
+    total's variance. Reopens R18, R24.
+  - **Steps:** 5 the reference (`feat/realistic-reference`, plan §14), 6 project type and the room
+    mix (§15), 7 children and noise (§16).
+- **5.0 (2026-11-29, Fable 5.2).** Step 5's plan is `docs/SIMULATOR_REALISM_PLAN.md` §14, decisions
+  R31–R35; its record is 14.10. No simulator change.
+  - **The generator:** baseline 3.18 with the squared SES term centred on `ses_mean`² + `ses_sd`²
+    from the config; computed level first, household size is bit-identical and R8 holds.
+  - **Every use of 3.0** (daycares, school shares, the room tilt, the count's log term, crowding,
+    the cohort score, the two transforms, the cross-check) is in 14.1 with its exact re-solve; the
+    modeling side and the notebooks hold none.
+  - **The user's choices** (two dialogs): the rounded re-solve (intercept −0.74, room effects
+    0.43 / 0.76 / 0.89, daycare 1.07, school shares 0.585 / 0.185 / 0.230); cohort shares
+    0.222 / 0.384 / 0.394; room base shares unchanged.
+  - **Measured** (`.mlflow-check/realism/s5_resolve.py`, `s5_rounded.py`): the exact re-solve
+    equals today's data on 4 draws; rounded, the 31-seed mean is 0.874 (today 0.879), the split
+    26.9 / 38.2 / 34.9, each seed a new population.
+  - **The Fable consult:** algebra, identity and figures confirmed; eight findings taken (two
+    anchor tests with the old literals, a paired check before the level in 5.2 with no automatic
+    re-centring, the cohort shares, missed test locations, the sub-task order).
+  - Next: 5.1 (Opus 5.5).
+- **5.1 (2026-11-29, Opus 5.5).** The centred draw (R32's order) with the exact values reproduces
+  `main`'s data on 4 draws: 16 of 16 hashes, against `s5_resolve.out` and `main`'s code
+  (`s5_identity.py`). Then the rounded config (14.4), the two anchor tests, the mean test
+  3.15–3.21 and the moved tests.
+  - Results: the unit suite and `test_neighborhood_statistics.py` gave 1432 passed and 1 failed.
+    The failure was a test 14.5 missed: it replaced the text `none: 0.25`, which is gone. After
+    the fix, `test_config.py` gave 45 passed.
+  - No new static findings.
+  - The review (mutations on copies) found no bugs; its three nits are fixed or recorded.
+  - Next: 5.2 (Opus 5.5). Record: realism plan 14.10.
+- **5.2 (2026-11-29, Opus 5.5; design check Fable 5.2).** All of 14.3's rules pass
+  (`s5_level.py`).
+  - Paired, rounded against exact: mean −0.27%, split +0.08 / 0.00 / −0.08 points on seeds
+    42 / 7 / 11. The daycare rate (−0.40%) and the school probabilities are printed as evidence.
+  - 31 seeds: mean 0.874, split 26.9 / 38.2 / 34.9, which reproduce `s5_rounded.out` exactly.
+  - The canonical ranges equal 14.2's.
+  - `tests/validation/`: 57 passed.
+  - The opening above now asks for simple, easy-to-follow code and flow (the user).
+  - Next: 5.3 (Sonnet 5.5).
+- **5.3 (2026-11-29, Sonnet 5.5).** The EDA fixture is regenerated (5 fields changed, all
+  explained; `main`'s code reproduces the old one). One notebook pin moved: rows at seed 7,
+  1564 → 1561. Full suite: 1548 passed, 1 skipped, 1 xfailed.
+  `SIMPLIFIED_MODEL_PLAN.md` and `docs/README.md` follow step 5; the docs that wait for the
+  reruns and the summary are listed in realism plan 14.10.
+  - Next: 5.4 (Opus 5.5).
+- **5.4 (2026-11-29, Opus 5.5).** The independent review found no defect in the model, the
+  config or the tests. 14.1's exact values and 14.5's quoted numbers recompute.
+  - Mutation check (`s5_review_check.py`, 117 tests per copy): every mutation of 14.8's list
+    fails at least one test. The cohort shares fail only the literal test, as expected.
+  - Fixed: the formatting of two new test lines; the draw's docstring; this plan's status
+    header.
+  - Also fixed: `SIMPLIFIED_MODEL_PLAN.md` Step 4 had a direct SES² term of 0.05, stale since
+    step 1. The non-linear SES effect comes through household size (children per apartment by
+    SES bin 1.71 → 0.70 → 0.86), as the summary says.
+  - §3.1 and AS1's row now say that `main` is merged into `docs/project-summary` after each step
+    (P13), and that AS1 starts from each step's list of the summary text it moved (the user).
+  - The PR text is printed in the chat. Next: merge step 5, then merge `main` into
+    `docs/project-summary`, then 6.0 (Fable 5.2) on `feat/realistic-project-type`. Record:
+    realism plan 14.10.
 
 ## 10. Verification
 

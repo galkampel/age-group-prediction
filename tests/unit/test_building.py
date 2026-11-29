@@ -214,7 +214,8 @@ def test_the_tower_probability_follows_its_logistic_formula() -> None:
     # With the hidden effects and the size noise near zero (the config requires
     # SDs above 0), a building's size is exactly its type's median, so the type
     # can be read from the size. Four kinds of neighborhood: the reference, with
-    # a planned school, one SES unit higher, ten years older.
+    # a planned school, one SES unit higher, ten years older. The tower odds
+    # ignore household size; it is held at the reference, 3.18.
     kinds = [
         (0.0, 31.0, "none"),
         (0.0, 31.0, "planned"),
@@ -227,7 +228,7 @@ def test_the_tower_probability_follows_its_logistic_formula() -> None:
             {
                 "neighborhood_id": f"N_{kind_index}_{index:05d}",
                 "ses": ses,
-                "avg_household_size": 3.0,
+                "avg_household_size": 3.18,
                 "median_age": median_age,
                 "school_status": school_status,
             }

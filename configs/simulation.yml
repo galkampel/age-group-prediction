@@ -6,8 +6,8 @@ simulation:
 
 # Shared centering/scaling used by both apartment outcome models.
 features:
-  # Reference neighborhood household size; must equal neighborhood.household_size_baseline.
-  household_size_reference: 3.0
+  # The mean household size; must equal neighborhood.household_size_baseline.
+  household_size_reference: 3.18
   # A one-unit feature change means 0.75 people.
   household_size_scale: 0.75
   # Reference neighborhood median age in years; must equal neighborhood.median_age_baseline.
@@ -31,29 +31,31 @@ neighborhood:
   median_age_noise_sd: 4.5
   median_age_min: 16.0
   median_age_max: 50.0
-  # Household size at SES 0 and the baseline age.
-  household_size_baseline: 3.0
+  # The mean household size: at the baseline age, averaged over SES (for ses_mean = 0).
+  # An SES-0 neighborhood at that age has baseline - quadratic_coef * (ses_mean^2 + ses_sd^2) = 3.0.
+  household_size_baseline: 3.18
   # Persons per year: older areas are empty nesters.
   household_size_age_slope: -0.06
   # Reverse-J in SES: large households at the bottom, a small rise at the top.
   household_size_ses_slope: -0.20
+  # The squared term acts on S^2 minus its mean (ses_mean^2 + ses_sd^2).
   household_size_ses_quadratic_coef: 0.18
   household_size_noise_sd: 0.30
   household_size_min: 1.8
   household_size_max: 6.5
-  # Poisson log-rate at the reference neighborhood: exp(1.02) ~= 2.8.
-  daycare_log_intercept: 1.02
+  # Poisson log-rate at the reference neighborhood: exp(1.07) ~= 2.9.
+  daycare_log_intercept: 1.07
   # Demand: per person of household size.
   daycare_household_size_coef: 0.30
   # Purchasing power: per SES SD.
   daycare_ses_coef: 0.35
   # Young areas have more daycares: per year.
   daycare_age_coef: -0.03
-  # Exact school-status shares at the reference neighborhood (H = 3.0, age 31).
+  # Exact school-status shares at the reference neighborhood (H = 3.18, age 31).
   school_status_reference_shares:
-    existing: 0.55
-    planned: 0.20
-    none: 0.25
+    existing: 0.585
+    planned: 0.185
+    none: 0.230
   # Log-odds of existing vs none, per person of household size.
   school_existing_household_size_coef: 0.8
   # Log-odds of planned vs none, per year of median age.
@@ -113,12 +115,12 @@ apartment: {}
 # NB2 log-mean model for total children per apartment.
 total_children:
   # Reference 3-room apartment log expected count.
-  intercept: -0.89
+  intercept: -0.74
   # The SES U-shape comes through household size; a direct term would double count it.
   ses_quadratic_coef: 0.0
   # Household size with no children aged 3-18; must be below neighborhood.household_size_min.
   childless_household_size: 1.7
-  # On log((H - 1.7) / (3.0 - 1.7)): expected children proportional to H - 1.7.
+  # On log((H - 1.7) / (3.18 - 1.7)): expected children proportional to H - 1.7.
   household_size_coef: 1.0
   # Positive but diminishing daycare association.
   daycare_saturation_coef: 0.12
@@ -141,9 +143,9 @@ total_children:
   max_children: 10
   # Multipliers relative to 3 rooms are exp(coefficient).
   room_log_mean_effects:
-    "4": 0.45
-    "5": 0.80
-    "6": 0.95
+    "4": 0.43
+    "5": 0.76
+    "6": 0.89
 
 # Lifecycle index: positive values shift children toward older cohorts.
 cohort:
@@ -164,8 +166,8 @@ cohort:
   # High-school weight rises with lifecycle.
   highschool_lifecycle_slope: 1.1
   # The reference apartment's probabilities (theta = 0: 4 rooms, no daycares, median age 31,
-  # household size 3.0, no planned school). The population's split is about 27 / 38 / 35%.
+  # household size 3.18, no planned school). The population's split is about 27 / 38 / 35%.
   reference_shares:
-    kindergarten: 0.225
-    elementary: 0.385
-    highschool: 0.390
+    kindergarten: 0.222
+    elementary: 0.384
+    highschool: 0.394

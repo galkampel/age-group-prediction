@@ -133,8 +133,13 @@ def test_sample_neighborhoods_follows_the_documented_draws_and_rng_order() -> No
         ncfg.median_age_max,
     )
     age_offset = age - ncfg.median_age_baseline
-    household_size = np.clip(
+    # R32: the SES-0 level first, the squared term centred on its mean.
+    ses_zero_level = (
         ncfg.household_size_baseline
+        - ncfg.household_size_ses_quadratic_coef * (ncfg.ses_mean**2 + ncfg.ses_sd**2)
+    )
+    household_size = np.clip(
+        ses_zero_level
         + ncfg.household_size_age_slope * age_offset
         + ncfg.household_size_ses_slope * ses
         + ncfg.household_size_ses_quadratic_coef * ses**2
@@ -224,3 +229,33 @@ def test_reference_neighborhood_gets_the_reference_shares_and_rate() -> None:
     assert neighborhoods["n_daycares_500m"].mean() == pytest.approx(
         np.exp(ncfg.daycare_log_intercept), abs=0.03
     )
+
+
+def test_the_ses_zero_neighborhood_keeps_its_model() -> None:
+    # Step 5 moved the reference to the mean household size (3.18). The SES-0,
+    # age-31 neighborhood keeps the earlier steps' model: household size 3.0, a
+    # daycare rate of exp(1.02) and school shares 0.55 / 0.20 / 0.25 (the
+    # literals of the earlier steps). SES is fixed at 0 by its bounds, since an
+    # ses_sd near zero would also remove the centring.
+    cfg = with_overrides(
+        _config(),
+        neighborhood={
+            "ses_min": 0.0,
+            "ses_max": 0.0,
+            "median_age_noise_sd": 1e-9,
+            "household_size_noise_sd": 1e-9,
+        },
+    )
+    neighborhoods = make_neighborhood_simulator(cfg).sample_neighborhoods(
+        40_000, rng=np.random.default_rng(5)
+    )
+
+    np.testing.assert_allclose(neighborhoods["ses"], 0.0, atol=0)
+    np.testing.assert_allclose(neighborhoods["avg_household_size"], 3.0, atol=1e-6)
+    assert neighborhoods["n_daycares_500m"].mean() == pytest.approx(
+        np.exp(1.02), abs=0.04
+    )
+    shares = neighborhoods["school_status"].value_counts(normalize=True)
+    earlier_shares = {"existing": 0.55, "planned": 0.20, "none": 0.25}
+    for label, earlier_share in earlier_shares.items():
+        assert shares[label] == pytest.approx(earlier_share, abs=0.01)

@@ -68,7 +68,7 @@ unnecessarily large.
 | `apartments_per_building_min` | `8` | Avoids unrealistically tiny buildings |
 | `apartments_per_building_max` | `160` | Prevents rare draws from creating implausibly large towers |
 | `nb_dispersion_phi` | `3.0` | Allows household child counts to vary more than a Poisson model |
-| `target_cohort_shares` | `(0.225, 0.385, 0.390)` | Reference apartment's shares for kindergarten, elementary, and high school; the population's split is about 27 / 38 / 35% |
+| `target_cohort_shares` | `(0.222, 0.384, 0.394)` | Reference apartment's shares for kindergarten, elementary, and high school; the population's split is about 27 / 38 / 35% |
 
 The optional `buildings_per_neighborhood` list contains one exact count per
 neighborhood. The optional `apartments_per_building` list contains one exact
@@ -232,7 +232,7 @@ For room counts $k\in\{3,4,5,6\}$, start from:
 
 $$\boldsymbol\pi^0=(0.30,0.41,0.24,0.05)$$
 
-Define the building tilt, with $\tilde H_j=(HH_j-3.0)/0.75$ the scaled household size:
+Define the building tilt, with $\tilde H_j=(HH_j-3.18)/0.75$ the scaled household size:
 
 $$q_b=0.35\,SES_j+0.10\,\tilde H_j-0.32\log(A_b/30)$$
 
@@ -285,8 +285,9 @@ The neighborhood section and the definitions of $HH_{0.5}$ and $Age_{10}$ in §5
 the earlier simulator (before the realistic-simulator steps, 2026-11-24); they are stale until
 the reruns. The building and room-mix model above follows `docs/SIMULATOR_REALISM_PLAN.md` 11.1,
 11.4 and 12.4, Step 4's total-children model follows 12.1 and 12.4, and Step 5's cohort
-composition follows 13.1 and 13.4; Step 5 states its own centring (median age 31, household size
-3.0 per 0.75).
+composition follows 13.1 and 13.4; the household-size reference and the constants solved at it
+follow 14.1 and 14.4. Step 5 states its own centring (median age 31, household size 3.18 per
+0.75).
 
 Increasing concentration makes buildings more alike; decreasing it creates
 more specialized buildings. The multinomial guarantees that room counts sum
@@ -295,9 +296,9 @@ exactly to the configured apartment total.
 ### Step 4: Total children per apartment
 
 Let $R_i$ be the room count for apartment $i$ and $Room_{c,i}=R_i-4$. Let
-$x_j=\log\dfrac{H_j-1.7}{3.0-1.7}$ be the household-size term of neighborhood $j$, where
+$x_j=\log\dfrac{H_j-1.7}{3.18-1.7}$ be the household-size term of neighborhood $j$, where
 $H_j$ is its average household size, 1.7 is the household size of an area with no children
-aged 3-18, and 3.0 is the reference neighborhood (where $x_j=0$).
+aged 3-18, and 3.18, the mean household size, is the reference (where $x_j=0$).
 
 Daycare saturation is:
 
@@ -312,12 +313,11 @@ The expected total count is:
 
 $$
 \begin{aligned}
-\log\mu_i={}&-0.89
-+0.45\mathbb{1}\{R_i=4\}
-+0.80\mathbb{1}\{R_i=5\}
-+0.95\mathbb{1}\{R_i=6\}\\
-&+0.05SES_j^2
-+1.0\,x_j
+\log\mu_i={}&-0.74
++0.43\mathbb{1}\{R_i=4\}
++0.76\mathbb{1}\{R_i=5\}
++0.89\mathbb{1}\{R_i=6\}\\
+&+1.0\,x_j
 +0.12S(D_j)\\
 &+0.10Existing_j+0.04Planned_j
 -0.06Age_{10,j}\\
@@ -336,11 +336,11 @@ fixed, a coefficient $\beta$ multiplies expected children by $e^\beta$.
 
 | Term | $\beta$ | Practical interpretation |
 |---|---:|---|
-| Intercept | -0.89 | A reference 3-room apartment in the reference neighborhood has $e^{-0.89}=0.41$ expected children before school, daycare, and random effects |
-| 4 rooms | 0.45 | Multiplies the 3-room expectation by 1.57, a 57% increase |
-| 5 rooms | 0.80 | Multiplies it by 2.23, a 123% increase |
-| 6 rooms | 0.95 | Multiplies it by 2.59, a 159% increase; the gain flattens after 5 rooms |
-| SES squared | 0.05 | Creates a mild symmetric U-shape: SES $\pm2$ adds 0.20 to log mean, or about 22% more expected children than SES 0 |
+| Intercept | -0.74 | A reference 3-room apartment in the reference neighborhood has $e^{-0.74}=0.48$ expected children before school, daycare, and random effects |
+| 4 rooms | 0.43 | Multiplies the 3-room expectation by 1.54, a 54% increase |
+| 5 rooms | 0.76 | Multiplies it by 2.14, a 114% increase |
+| 6 rooms | 0.89 | Multiplies it by 2.44, a 144% increase; the gain flattens after 5 rooms |
+| SES squared | 0 | No direct term: SES bends the count through household size, which is a reverse-J in SES (steep at the bottom, a small rise at the top); a direct term would count it twice |
 | Household size | 1.0 | On $x_j$: expected children are proportional to $H_j-1.7$, the household members beyond the adults, so doubling $H_j-1.7$ doubles them |
 | Daycare saturation | 0.12 | Moving from no daycares toward full saturation can raise the expectation by at most 13% |
 | Daycare saturation scale | 3 facilities | The first few facilities matter most; at 3 facilities the saturation function has reached 63% of its maximum |
@@ -400,16 +400,16 @@ $$
 +v_b
 $$
 
-where $Room_c=R-4$, $Age_{10}=(Age-31)/10$, $HH_{0.75}=(HH-3.0)/0.75$ and $P_j=1$ where the
+where $Room_c=R-4$, $Age_{10}=(Age-31)/10$, $HH_{0.75}=(HH-3.18)/0.75$ and $P_j=1$ where the
 neighborhood's school is planned, else 0.
 
 Start from the configured reference cohort shares and apply the lifecycle index:
 
-$$a_{kg,i}=0.225\exp(-1.0\theta_i)$$
+$$a_{kg,i}=0.222\exp(-1.0\theta_i)$$
 
-$$a_{el,i}=0.385$$
+$$a_{el,i}=0.384$$
 
-$$a_{hs,i}=0.390\exp(1.1\theta_i)$$
+$$a_{hs,i}=0.394\exp(1.1\theta_i)$$
 
 $$
 p_{k,i}=\frac{a_{k,i}}{a_{kg,i}+a_{el,i}+a_{hs,i}}
@@ -420,10 +420,10 @@ $$
 \sim\operatorname{Multinomial}(N_i,\mathbf p_i)
 $$
 
-When $\theta=0$, probabilities are exactly 22.5%, 38.5%, and 39.0%. Positive
+When $\theta=0$, probabilities are exactly 22.2%, 38.4%, and 39.4%. Positive
 $\theta$ means an older family lifecycle: it lowers kindergarten and raises
 high school while elementary stays between them. The reference apartment has 4 rooms, no
-daycares, median age 31, household size 3.0 and no planned school. The population's split is about
+daycares, median age 31, household size 3.18 and no planned school. The population's split is about
 27% / 38% / 35%, because the average neighborhood has daycares (about $-0.12$ on $\theta$) and a
 fifth have a planned school (about $-0.05$).
 
@@ -451,7 +451,7 @@ plain multinomial is sufficient for this first version; add a
 Dirichlet-multinomial only if composition remains overdispersed after accounting
 for $v_b$.
 
-The 22.5%/38.5%/39.0% values are **reference shares**, not a requirement that the
+The 22.2%/38.4%/39.4% values are **reference shares**, not a requirement that the
 whole generated sample have exactly those shares. The sample average can differ
 because its apartments and neighborhoods do not all have $\theta=0$. This
 removes the need for a separate, hard-to-interpret intercept-calibration loop.
@@ -516,7 +516,7 @@ private implementation state.
 | Mean children per apartment | 0.40-0.60 |
 | Apartments with zero children | 60-75% |
 | Apartment variance/mean | Clearly above 1 |
-| Reference composition | At $\theta=0$, exactly 22.5%/38.5%/39.0% |
+| Reference composition | At $\theta=0$, exactly 22.2%/38.4%/39.4% |
 | Simulated mean composition | Report and monitor; do not force it to equal the reference shares |
 | Mean children rises from 3 to 5 rooms | Required; 6-room increment may flatten |
 | Building variance/mean | Clearly above 1 |

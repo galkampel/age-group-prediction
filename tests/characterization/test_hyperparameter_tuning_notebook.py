@@ -194,7 +194,7 @@ def test_a_dropped_position_mapping_in_the_split_is_caught(
 def test_a_seed_override_not_reaching_the_simulator_is_caught(tmp_path: Path) -> None:
     # The default keeps the config's seed, so only a run with the override set
     # shows whether it is wired: the printed seed and the config hash must
-    # change, and so must the population (1564 rows at seed 7, measured), which
+    # change, and so must the population (1561 rows at seed 7, measured), which
     # the hash alone cannot show.
     source = NOTEBOOK_PATH.read_text(encoding="utf-8")
     assert source.count("simulation_seed = None") == 1
@@ -206,7 +206,7 @@ def test_a_seed_override_not_reaching_the_simulator_is_caught(tmp_path: Path) ->
     assert _printed(result.stdout, "data_settings")["simulation_seed"] == "7"
     printed = _printed(result.stdout, "data")
     assert printed["config_hash"] != _canonical_hash()
-    assert printed["rows"] == "1564"
+    assert printed["rows"] == "1561"
 
 
 def test_a_tuning_cell_outside_a_run_button_is_caught() -> None:

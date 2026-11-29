@@ -23,6 +23,13 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > merged (PR #32, `81c8cc5`)**, and `main` is merged into `docs/project-summary`. Next: the
 > summary's S1c.4. The record is 13.10.
 
+> **Step 5 (2026-11-29):** the household-size reference becomes the mean, 3.18, planned in §14 on
+> `feat/realistic-reference`; decisions R31–R35. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T2).
+> 5.0–5.3 committed (`e781217`, `12b07ed`, `f345c5c`, `e587ec1`); **5.4 done** (the review, the
+> mutation check and the PR text), awaiting the user's commit and the PR. Next: merge `main` into
+> `docs/project-summary`, then step 6 (6.0, Fable 5.2) on `feat/realistic-project-type`, planned
+> as §15. The record is 14.10.
+
 ## 1. Decisions
 
 | # | Decision |
@@ -57,6 +64,11 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 | R28 | Step 4: the rooms × age bonus is removed (negligible), with its config field and the two positive-part helpers, which nothing else uses. |
 | R29 | Step 4: the household-size coefficient becomes **+0.05** (from +0.15) and the room coefficient **+0.20** (from +0.30) (user, after the consult). |
 | R30 | Step 4: unchanged: the building effect's SD (0.20), the daycare term (−0.20), the median-age term (+0.25) and the two slopes (−1.0, 1.1). No building-size term and no existing-school term (the consult found no clear case for either). |
+| R31 | Step 5 (user, A0.2): the household-size reference is the **population mean, 3.18**, not the household size of the SES-0 neighborhood (3.0). The reference neighborhood is now the average one in both demographics: median age 31, household size 3.18. |
+| R32 | Step 5: the generator centres the squared SES term on its mean: $H = 3.18 - 0.06\,(M - 31) - 0.20\,S + 0.18\,(S^2 - 1) + \varepsilon$. The 1 is `ses_mean`² + `ses_sd`² from the config (no new field), and the code computes the SES-0 level first (baseline − 0.18 × that), then today's terms, so household size is unchanged to the last bit. The baseline equals the reference (R8 holds) and is the mean while `ses_mean` is 0; the SES-0, age-31 neighborhood keeps 3.00, and that level moves if `ses_sd` is changed. |
+| R33 | Step 5 is a move of the reference, not a model change: every constant stated "at the reference" is re-solved so that the model is the same, then **rounded to its field's precision** (user, 2026-11-29). Slopes, scales and the childless size 1.7 do not change. |
+| R34 | Step 5: 5.1 first proves that the exact re-solve reproduces `main`'s data bit for bit; only then does the config take the rounded values. The identity is the check that no use of 3.0 was missed. |
+| R35 | Step 5, the rounded values (user, 2026-11-29): intercept −0.74, room effects 0.43 / 0.76 / 0.89, daycare intercept 1.07, school shares 0.585 / 0.185 / 0.230, cohort reference shares 0.222 / 0.384 / 0.394. The room base shares stay 0.30 / 0.41 / 0.24 / 0.05, their re-solved values at two decimals. They stand if the rounded model stays within 0.5% (mean) and 0.5 points (split) of the exact one on the same populations and the 31-seed mean stays in 0.865–0.885 (R24); on a failure the step stops, with no automatic re-centring. |
 
 ## 2. Step 1: the neighborhood model
 
@@ -270,7 +282,8 @@ leads.
 | 2 | Buildings and room mix | Large-household, low-SES areas get larger apartments (mean rooms 4.39 against 4.04); in Israel they are crowded. Building size may depend on the area. |
 | 3 | Children per apartment (**planned in §12**) | The NB tail: a maximum of 37 children in one apartment (needs a cap or a larger $\phi$). Zero share 0.52 against about 0.60 real. Too flat at small households (0.45 children at $H = 2.2$; real about 0.1–0.3). |
 | 4 | The cohort split (**planned in §13**) | Reference shares 0.40/0.35/0.25 against a real 27/38/35% for ages 3–6/7–12/13–18. The household-size coefficient (+0.15) cancels the median-age term in large-household areas, so the split is flat over household size; Israel has a mild tilt to the young there. A planned school has no effect on the split. |
-| 5–7 | More realism steps, then the reruns | Ordered by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): four topics are analyzed and decided together (exogenous drivers, household size, room mix, apartments); the decided changes become steps 5–7 (neighborhood, building, apartment), planned here as §14–§16. The reruns of notebooks 03 and 04 on a fresh MLflow store follow the last step (R9, summary P15), then the failure analysis that replaces the summary's S5a onward. |
+| 5 | The household-size reference (**planned in §14**) | The reference 3.0 is the SES-0 neighborhood's household size, not the mean (3.18); decided in `docs/NEXT_PHASE_PLAN.md` A0.2 (T2). |
+| 6–7 | More realism steps, then the reruns | Ordered by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): four topics are analyzed and decided together (exogenous drivers, household size, room mix, apartments); the decided changes are steps 5–7 (the reference; project type and the room mix; children and noise), planned here as §14–§16. The reruns of notebooks 03 and 04 on a fresh MLflow store follow the last step (R9, summary P15), then the failure analysis that replaces the summary's S5a onward. |
 
 ## 8. Step 1 sub-tasks
 
@@ -2098,3 +2111,589 @@ The whole step (`git diff main...HEAD`, 15 files) read against 13.1–13.5.
 - **Tests:** none rerun: K3 changed no source, config or test body, and K2's run gave 1546
   passed, 1 skipped, 1 xfailed. The unmutated copy of the tree gives 64 passed on the three unit
   files (the script's first row).
+
+## 14. Step 5: the household-size reference
+
+Decided on 2026-11-29 in `docs/NEXT_PHASE_PLAN.md` (A0.2, topic T2): the reference of household
+size becomes its mean, 3.18. Until now it was 3.0, the household size of the SES-0, age-31
+neighborhood; the mean is higher because the squared SES term adds $0.18\,E[S^2]$. Decisions
+R31–R35 (§1). The step reopens R8, R19, R24 and R26 only in their numbers: each rule stays.
+
+### 14.1 The model
+
+One reference moves. Every constant that is stated "at the reference" is re-solved so that the
+model is the same (R33), then rounded to its field's precision (R35).
+
+| # | Where the reference acts | Today (3.0) | New (3.18) | Exact re-solve |
+|---|---|---|---|---|
+| 1 | Household size (`neighborhood.py`) | $3.0 - 0.06\,(M - 31) - 0.20\,S + 0.18\,S^2 + \varepsilon$ | $3.18 - 0.06\,(M - 31) - 0.20\,S + 0.18\,(S^2 - 1) + \varepsilon$ | the same values, bit for bit |
+| 2 | Daycare log-rate, $+0.30\,(H - \text{ref})$ | intercept 1.02 | **1.07** | 1.0740 |
+| 3 | School shares at the reference (existing / planned / none); the existing weight is $\times\, e^{0.8\,(H - \text{ref})}$ | 0.55 / 0.20 / 0.25 | **0.585 / 0.185 / 0.230** | 0.5853 / 0.1843 / 0.2304 |
+| 4 | Room tilt, $0.10\,(H - \text{ref})/0.75$ | base shares 0.30 / 0.41 / 0.24 / 0.05 | the same | 0.2963 / 0.4098 / 0.2428 / 0.0512 |
+| 5 | The count, $1.0 \cdot \log\dfrac{H - 1.7}{\text{ref} - 1.7}$ | intercept −0.89; divisor 1.3 | intercept **−0.74**; divisor 1.48 | −0.7409 |
+| 6 | Crowding, $-0.15\,(r - 4)\,\log\dfrac{H - 1.7}{\text{ref} - 1.7}$ | room effects 0.45 / 0.80 / 0.95 | **0.43 / 0.76 / 0.89** | 0.4305 / 0.7611 / 0.8916 |
+| 7 | Cohort score, $0.05\,(H - \text{ref})/0.75$ | reference shares 0.225 / 0.385 / 0.390 | **0.222 / 0.384 / 0.394** | 0.2218 / 0.3840 / 0.3942 |
+| 8 | The two transforms (`scale_household_size`, `log_household_size_excess`) | reference 3.0 | reference 3.18; the scale 0.75 and the childless size 1.7 stay | |
+| 9 | The config cross-check `features.household_size_reference == neighborhood.household_size_baseline` (R8) | 3.0 = 3.0 | 3.18 = 3.18; the code does not change | |
+
+- **The re-solve.** With $d = 0.18$ and $c = \log(1.48 / 1.3) = 0.1297$:
+  - daycares: $+0.30\,d$;
+  - school: the existing weight $\times\, e^{0.8 d}$, then the three renormalized;
+  - room base shares: $\times\, e^{(0.10\,d / 0.75)\,(r - 4)/2}$, renormalized;
+  - the intercept: $+\,c + 0.15\,c$. The reference room is 3 and the crowding term centres rooms
+    at 4, so the 3-room apartment carries $0.15\,c$ of it;
+  - the effect of $r$ rooms: $-\,0.15\,c\,(r - 3)$;
+  - cohort shares: kindergarten $\times\, e^{-1.0 \cdot 0.012}$, high school
+    $\times\, e^{1.1 \cdot 0.012}$, renormalized (the score shifts by $0.05\,d/0.75 = 0.012$).
+- **Why the room effects move.** They are multipliers against 3 rooms *at the reference household
+  size*. At 3.18 the crowding term has already narrowed them a little.
+- **The generator in code (R32).** The SES-0 level is computed first,
+  `household_size_baseline − household_size_ses_quadratic_coef × (ses_mean² + ses_sd²)`
+  $= 3.18 - 0.18 \cdot 1.0$, which is exactly 3.0 in floating point; then today's terms in today's
+  order. Written as $0.18\,(S^2 - 1)$ the draw differs in the last bit (up to $8.9 \cdot 10^{-16}$)
+  in about 40% of the rows.
+- **What the baseline means now.** The mean household size, while `ses_mean` is 0 (the linear SES
+  term and the age path are not centred). The SES-0, age-31 neighborhood has 3.00; that level moves
+  if `ses_sd` is changed. As drawn, the mean is 3.176 (200,000 neighborhoods): the SES clip gives
+  $E[S^2] = 0.982$, not 1.
+- **What the reference neighborhood is now.** The two means: median age 31, household size 3.18.
+  It is not a point on the generator's noise-free line. The tower odds and the room tilt still read
+  SES 0 as their reference.
+- **RNG order unchanged.** With the exact values every draw is the same. With the rounded values
+  the daycare rate differs slightly, some Poisson draws consume the stream differently, and a seed
+  gives a different population from the same distribution.
+- **Not on the modeling side.** `src/age_group_prediction`, the notebooks, `checks/` and
+  `configs/modeling.toml` hold no household-size reference (`CenterByReferencePoint(0.0)` is SES;
+  the candidate of `NEXT_PHASE_PLAN.md` Q6 centres at 1.0).
+
+### 14.2 Calibration
+
+Scripts `.mlflow-check/realism/s5_resolve.py` and `s5_rounded.py` (shared code `s5_common.py`);
+outputs `s5_resolve.out`, `s5_rounded.out`. They patch the household-size draw in memory. The
+benchmark is 150 neighborhoods at rate 9, seeds 42 and 0–29.
+
+| Quantity | Today | Exact re-solve | Rounded (R35) |
+|---|---|---|---|
+| Data against today's, 4 draws (canonical seed 42; benchmark seeds 42 / 7 / 11) | | neighborhoods, buildings and apartments equal | a new population per seed |
+| Children per apartment, 31 seeds | 0.8788 (SD 0.043, 0.820–0.991) | the same | 0.8739 (SD 0.041, 0.810–0.985) |
+| The intercept that centres 0.875 | −0.894 | −0.745 | −0.739, so −0.74 stays |
+| Seeds 42 / 7 / 11 | 0.845 / 0.958 / 0.868 | the same | 0.849 / 0.912 / 0.865 |
+| Cohort split, 31 seeds | 26.9 / 38.1 / 35.0 | the same | 26.9 / 38.2 / 34.9 |
+| Daycares per neighborhood | 3.01 | the same | 3.00 |
+| School existing / planned | 0.565 / 0.185 | the same | 0.566 / 0.185 |
+| Mean rooms | 4.010 | the same | 4.003 |
+| Canonical config, 31 seeds: mean; zero share; oracle recovery | 0.777–0.961; 0.490–0.547; at most 0.17 | the same | 0.763–0.974; 0.484–0.557; at most 0.146 |
+
+**The rounding's own effect** (the consult; rounded against exact on the same populations,
+1,000 neighborhoods, rate 9, seeds 42 / 7 / 11):
+
+| Rounded alone | Effect on the mean |
+|---|---|
+| Room base shares kept at two decimals | −0.29% (room mix +0.4 / 0.0 / −0.3 / −0.1 points for 3 / 4 / 5 / 6 rooms) |
+| Intercept −0.74 | +0.09% |
+| Room effects 0.43 / 0.76 / 0.89 | −0.07% |
+| Daycare 1.07 | within ±0.02% |
+| School shares | 0.00% |
+| All together | −0.26% to −0.30% |
+| All together, on the split (5.2: the cohort shares alone give +0.03 / −0.01 / −0.02; the kept base shares +0.05 / +0.01 / −0.06) | +0.07 / 0.00 / −0.08 points |
+
+The 31-seed mean falls by 0.005; about half is the rounding and half the new draws (the standard
+error of a 31-seed mean is 0.0074).
+
+**Candidates not taken:**
+- **The exact values in the config:** identical data, but 14 values of 16 digits each.
+- **The old round values with only a new intercept** (0.45 / 0.80 / 0.95, 1.02, the old shares):
+  the 31-seed mean is 0.897 at −0.74 (centring −0.76), 6-room apartments hold 1.335 children
+  against 1.208 (seed 42), and daycares fall by 5%. It is a model change nobody decided.
+- **Cohort shares left at 0.225 / 0.385 / 0.390:** the split moves 0.4 points toward
+  kindergarten (27.3 / 38.2 / 34.5).
+- **Room base shares at three decimals** (0.296 / 0.410 / 0.243 / 0.051): the rounding's effect
+  drops to +0.01%, but the shares lose their round values just before step 6 revises the room mix.
+
+### 14.3 Downstream consistency
+
+- **5.2 re-verifies with the code,** in this order:
+  1. *Paired:* on populations drawn with the exact values (1,000 neighborhoods, rate 9, seeds
+     42 / 7 / 11), the expected children per apartment and the expected cohort split under the
+     rounded config, computed without draws from each config's own room probabilities, log mean
+     and cohort probabilities, are within 0.5% and 0.5 points of the exact config's.
+  2. *The level:* the 31-seed mean is in 0.865–0.885 (R24), and the realized split within 1 point
+     of 27 / 38 / 35 (13.3's rule).
+  On a failure 5.2 stops and shows the evidence. It does not re-centre the intercept: a constant
+  left at its old value would be hidden that way.
+- The calibration ranges (0.75–1.00, 0.45–0.60, tolerance 0.20) and both invariants of §5 stay.
+- The 3.0 in `HOUSEHOLD_SIZE_BAND_EDGES` (`test_children_statistics.py`,
+  `test_cohort_statistics.py`) is a band edge, not the reference; it stays, and the 3.0–3.45 band
+  still contains the reference.
+- Steps 6 and 7 start from these values. The minimum of $H$ (1.8) does not move.
+
+### 14.4 The config schema
+
+```yaml
+features:
+  # The mean household size; must equal neighborhood.household_size_baseline.
+  household_size_reference: 3.18       # was 3.0
+
+neighborhood:
+  # The mean household size: at the baseline age, averaged over SES (for ses_mean = 0).
+  # An SES-0 neighborhood at that age has baseline - quadratic_coef * (ses_mean^2 + ses_sd^2) = 3.0.
+  household_size_baseline: 3.18        # was 3.0
+  # Reverse-J in SES, on S^2 minus its mean.
+  household_size_ses_quadratic_coef: 0.18
+  # Poisson log-rate at the reference neighborhood: exp(1.07) ~= 2.9.
+  daycare_log_intercept: 1.07          # was 1.02
+  # Exact school-status shares at the reference neighborhood (H = 3.18, age 31).
+  school_status_reference_shares:
+    existing: 0.585                    # was 0.55
+    planned: 0.185                     # was 0.20
+    none: 0.230                        # was 0.25
+
+total_children:
+  intercept: -0.74                     # was -0.89
+  # On log((H - 1.7) / (3.18 - 1.7)): expected children proportional to H - 1.7.
+  household_size_coef: 1.0
+  room_log_mean_effects:
+    "4": 0.43                          # was 0.45
+    "5": 0.76                          # was 0.80
+    "6": 0.89                          # was 0.95
+
+cohort:
+  # The reference apartment's probabilities (theta = 0: 4 rooms, no daycares, median age 31,
+  # household size 3.18, no planned school). The population's split is about 27 / 38 / 35%.
+  reference_shares:
+    kindergarten: 0.222                # was 0.225
+    elementary: 0.384                  # was 0.385
+    highschool: 0.394                  # was 0.390
+```
+
+- **No field is added or removed and no validation changes.** The baseline's bounds check passes
+  (1.8 ≤ 3.18 ≤ 6.5).
+- **Comments that name 3.0 or 1.3 follow:** `configs/simulation.yml:8-9, 34, 45, 52, 122, 164-165`
+  and `src/student_simulator/config.py:50-51`.
+- **Code:** only `NeighborhoodSimulator._sample_household_size` (R32's order) and its docstring.
+  `building.py`, `features.py` and `outcomes.py` read the reference from the config and do not
+  change.
+
+### 14.5 The tests
+
+**New tests.** The config-reading tests cannot see a constant left at its old value, so two anchor
+tests state, with the earlier steps' literals, that **the SES-0, age-31 neighborhood keeps its
+model**:
+
+| Test | Assertion | Fails when |
+|---|---|---|
+| The SES-0 neighborhood (unit, `test_neighborhood.py`): `ses_min = ses_max = 0`, both noises 1e-9, 40,000 rows | household size 3.00; daycare mean within 0.04 of $e^{1.02} = 2.773$; school shares within 0.01 of 0.55 / 0.20 / 0.25 | the term is uncentred (3.18); the daycare intercept stays 1.02 (2.628 against the rounded config's 2.760); the school shares stay (0.513 / 0.217 / 0.270 against 0.548 / 0.203 / 0.250) |
+| The count anchor (unit, `test_total_children_stage.py`): `compute_log_mu` at $H = 3.0$, age 31, no daycares, no school, zero effects | the 3-room log mean within 0.005 of −0.89; the room gaps within 0.005 of 0.45 / 0.80 / 0.95 | the intercept stays −0.89 (−1.039); the room effects stay (0.470 / 0.839 / 1.008). The rounded config gives −0.8891 and 0.4495 / 0.7989 / 0.9484 |
+| The baseline is the mean (validation, `test_neighborhood_statistics.py:80`, replacing 3.0–3.4) | mean household size in 3.15–3.21 (3.169 on the test's 20,000 neighborhoods) | the term is uncentred at 3.18 (3.349); both references stay 3.0 with the centring added (2.99) |
+| No SES spread (unit, exists: `test_neighborhood.py:199-226`) | with `ses_sd` and both noises at 1e-9, household size equals the baseline | the centring is a hard-coded 1 (3.0). It passes with an uncentred term, which the SES-0 test catches |
+
+Nothing tests the `ses_mean²` part of the centring (no test sets `ses_mean`); it is recorded, not
+tested.
+
+**Tests moved to the new reference:**
+- `tests/unit/test_neighborhood.py:136-144`: the replica of the draw uses R32's order (its daycare
+  and school asserts are exact).
+- `tests/unit/test_config.py:22-26` (the school shares) and `:30` (3.18).
+- `tests/unit/test_total_children_stage.py`: `:134` and `:169-182` (the pair 3.0 / 4.3 becomes
+  3.18 / 4.66, the reference and childless + 2 × (reference − childless)); the wording at
+  `:33, 190, 265, 296, 344`.
+- `tests/unit/test_design.py:22-23` (`:163` asserts exactly 0.0 at the reference).
+- `tests/unit/test_cohort_aggregation_stage.py:211-237` (the reference apartment; the shares
+  literal at `:220`; 3.75 becomes 3.93).
+- `tests/unit/test_building.py:216, 230` (the wording; the tower odds ignore household size).
+
+**Unchanged and still required:** `test_config.py:229-282` (the bounds, the cross-check from either
+side, the moved pair); the school-share window of `test_neighborhood_statistics.py` (1,633
+neighborhoods at 3.18, above the 500 it needs); `test_children_statistics.py`,
+`test_cohort_statistics.py`, the calibration ranges, the invariants and the recovery test.
+
+**Not a test:** the identity script `s5_identity.py` (R34).
+
+**Characterization:** the EDA fixture and the three notebook pins change (every seed's population
+does); 5.3 regenerates and measures them. They are red after 5.1 and 5.2.
+
+### 14.6 Effects on the benchmark
+
+- **The distributions do not move** (14.2); the dataset of every seed does, so row counts, split
+  pins and the fixture's hashes change.
+- **Nothing changes on the modeling side.** No feature's meaning moves; the benchmark fits were
+  not rerun (R9).
+- **The summary's "why subtract 3" becomes "household size against its mean".** The summary is
+  updated once, after the last step (`NEXT_PHASE_PLAN.md` Q4).
+- **The failure analysis reads coefficients from the config** (`NEXT_PHASE_PLAN.md` C2a), so it
+  follows.
+
+### 14.7 Leads, not in this step
+
+- **Centring on the drawn $E[S^2]$ (0.982)** would make the mean 3.18 instead of 3.176, a
+  difference of 0.003 persons, and would break R34's identity.
+- **The SES-0 reference of the tower odds and the room tilt:** SES has mean 0, so it already is
+  the mean.
+- **Room base shares at three decimals:** step 6 decides the room mix.
+
+### 14.8 Step 5 sub-tasks
+
+| # | Sub-task | Model | Review | Done |
+|---|---|---|---|---|
+| 5.0 | This plan and the design consult | Fable 5.2 | the consult | x |
+| 5.1 | The identity with the exact values (R34); then the centred draw, the rounded config, the unit and config tests and the mean test (14.4, 14.5) | Opus 5.5 | a review subagent | x |
+| 5.2 | The paired check and the level on 31 seeds (14.3); the validation statistics tests | Opus 5.5 | no | x |
+| 5.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs that state the moved values | Sonnet 5.5 | no | x |
+| 5.4 | An independent review of the whole step against §14, with a mutation check (K3's form), then the PR text | Opus 5.5 | is the review | x |
+
+Why these models: 5.1 changes the draw, the config and the tests together, and its identity check
+is exact. 5.2 has a fixed rule and a script in C3's form. 5.3 is mechanical and follows K2's
+scripts. 5.4 is the one read not anchored on the implementation.
+
+**5.1. Done when:**
+- [x] `.mlflow-check/realism/s5_identity.py`: the changed `_sample_household_size` with the exact
+      values as overrides (`s5_common.exact_overrides`) gives frames whose hashes equal
+      `s5_resolve.out`'s on the 4 draws, and equal `main`'s code in `s5_main/` run in the same
+      script. This runs **before** the config takes the rounded values.
+- [x] `configs/simulation.yml` and the comments follow 14.4; no field or validation changes.
+- [x] The four new or changed tests of 14.5's table pass; the moved tests pass.
+- [x] ruff and mypy as on `main`; the unit tests and `test_neighborhood_statistics.py` pass.
+      Expected red until 5.3: the EDA fixture and the three notebook pins (not run here).
+- [x] Review findings reproduced and fixed.
+
+**5.2. Done when:**
+- [x] `s5_level.py` prints 14.3's paired check, then the 31-seed table and the canonical config's
+      ranges in C3's form (`c3_intercept_seeds.py`), each against 14.2.
+- [x] Both rules of 14.3 hold, or the sub-task stopped with the evidence.
+- [x] `tests/validation/` passes (output shown), with any range that moved measured and recorded.
+
+**5.3. Done when:**
+- [x] The EDA fixture is regenerated and each diff explained in 14.10; the pins are measured.
+- [x] The full test suite passes (output shown).
+- [x] `docs/SIMPLIFIED_MODEL_PLAN.md` follows 14.1 and 14.4; `docs/README.md`'s row is current;
+      a grep of `docs/` (not `docs/archive/`) for the moved values is recorded; the docs that wait
+      for the reruns (R9) and the summary (Q4) are listed.
+
+**5.4. Done when:**
+- [x] The step is reviewed against 14.1–14.5 as a new reader; each finding is reproduced, then
+      fixed.
+- [x] Each mutation fails a test, or the gap is recorded: the centring removed; the centring
+      hard-coded 1 (with `ses_sd` moved); the daycare intercept 1.02; the school shares
+      0.55 / 0.20 / 0.25; the intercept −0.89; the room effects 0.45 / 0.80 / 0.95; the cohort
+      shares 0.225 / 0.385 / 0.390 (expected to fail only the literal test); both references left
+      at 3.0; one reference left at 3.0.
+- [x] The PR title, body, squash text, branch deletion and the commands for step 6's branch are
+      printed in the chat.
+
+### 14.9 Session prompts
+
+**The opening** is `docs/NEXT_PHASE_PLAN.md` §8's, joined with the sub-task's text into one block.
+
+| Sub-task | Text after the opening |
+|---|---|
+| 5.1 (Opus 5.5) | `Sub-task 5.1 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R8, R31–R35) and §14 (14.1 the model, 14.4 the config, 14.5 the tests, 14.8 your done-when list, 14.10 the record), .mlflow-check/realism/s5_common.py and s5_resolve.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Order: (1) change NeighborhoodSimulator._sample_household_size to R32's order (the SES-0 level first, then today's terms) and write and run .mlflow-check/realism/s5_identity.py: with the exact values as overrides the frames' hashes equal s5_resolve.out's on the 4 draws and equal main's code in .mlflow-check/realism/s5_main/; (2) only then put 14.4's rounded values and comments in configs/simulation.yml and config.py's docstring; (3) the tests of 14.5: the two anchor tests, the mean test, the moved tests. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run the unit tests and tests/validation/test_neighborhood_statistics.py once (the EDA fixture and the notebook pins are red until 5.3: do not run or fix them). Run an independent review subagent before the stop. Tick 5.1's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 5.2 (Opus 5.5) | `Sub-task 5.2 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §14 (14.2, 14.3, 14.8, 14.10), .mlflow-check/realism/c3_intercept_seeds.py as the form, s5_common.py and s5_rounded.out. Write and run once .mlflow-check/realism/s5_level.py: first 14.3's paired check (rounded against exact on the exact values' populations, no draws), then the 31-seed benchmark table and the canonical config's ranges, each printed beside 14.2. Apply 14.3's rules; on a failure stop and show the evidence, with no re-centring. Then run tests/validation/ once. Tick 5.2's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 5.3 (Sonnet 5.5) | `Sub-task 5.3 (Sonnet 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §14 (14.5 characterization, 14.6, 14.8, 14.10) and 13.10's K2 entry, with .mlflow-check/realism/k2_regenerate_eda_fixture.py and k2_measure_pins.py as the form. Regenerate the EDA fixture and measure the three notebook pins with s5_ copies of those scripts; explain each diff; run the full test suite once; update docs/SIMPLIFIED_MODEL_PLAN.md and docs/README.md, record a grep of docs/ (not docs/archive/) for the moved values, and list the docs that wait for the reruns and the summary. Keep the s5_ scripts as short and plain as K2's: copy the form, change only what step 5 needs. Tick 5.3's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 5.4 (Opus 5.5) | `Sub-task 5.4 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R31–R35) and §14 as a new reader, and 13.10's K3 entry with .mlflow-check/realism/k3_review_check.py as the form. Review the whole step (git diff main) against 14.1–14.5, and also for overcomplication and readability (is each change the simplest that does the job, is the flow easy to follow); reproduce each finding before fixing it. Run the mutation check of 14.8's list on a copy of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 6 on feat/realistic-project-type. Tick 5.4's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+
+After the PR is merged: step 6 (`docs/NEXT_PHASE_PLAN.md` §3.1, sub-task 6.0, Fable 5.2), planned
+here as §15.
+
+### 14.10 Record
+
+#### Planning, 5.0 (2026-11-29, Fable 5.2)
+- **Source:** `docs/NEXT_PHASE_PLAN.md` §9, A0.2 (T2), and `.mlflow-check/realism/a0_t2.out`.
+- **Runs:** in memory first (plan mode), then saved and run once: `s5_resolve.py`, `s5_rounded.py`
+  with `s5_common.py`; outputs `s5_resolve.out`, `s5_rounded.out`. `main` (`e8a70dc`) exported to
+  `.mlflow-check/realism/s5_main/` before any edit. No simulator file changed.
+- **The identity:** with R32's order and the exact values, the neighborhoods, the buildings and
+  every apartment's rooms, total and cohorts equal today's on the 4 draws; the frame hashes are in
+  `s5_resolve.out`.
+- **The user's choices** (two dialogs, with the measurements):
+  - the rounded re-solve, against the exact values and against the old values with a new
+    intercept;
+  - cohort shares 0.222 / 0.384 / 0.394, against leaving 0.225 / 0.385 / 0.390;
+  - room base shares kept at 0.30 / 0.41 / 0.24 / 0.05, against three decimals.
+- **The Fable consult** (independent, its own computation in memory) confirmed the algebra of
+  each value, the identity on the 4 draws, the 31-seed figures, the config-derived centring
+  against a hard-coded 1, a new field and the drawn $E[S^2]$, and the list of code uses
+  (`neighborhood.py:144, 165, 196`; `building.py:243`; `outcomes.py:206, 359`;
+  `config.py:303-320`). Its eight findings, all taken:
+  1. the cohort shares do not round to today's values (the draft said they did);
+  2. the rounding's only systematic effect is the kept base shares, −0.29% (the table in 14.2);
+  3. the band rule alone is weak (25 of 31 single seeds fall outside it, and a daycare intercept
+     left at 1.02 stays inside): 5.2 checks paired first and never re-centres on its own;
+  4. no test catches a constant left at its old value: the two anchor tests, and the mean test
+     against the literal 3.15–3.21;
+  5. `ses_sd` near zero cannot build an SES-0 neighborhood (the centring also vanishes):
+     `ses_min = ses_max = 0`;
+  6. R32 gives the code's order, and the baseline is the mean only at `ses_mean` = 0;
+  7. the test locations 14.5 had missed;
+  8. the export of `main` in 5.0, the mean test in 5.1, the expected red tests named, 5.4's
+     mutation list written out.
+- **Not run:** the code change itself; the paired check as a script (the consult's numbers are in
+  14.2; 5.2 writes it); the test suite; the EDA fixture; the benchmark fits.
+
+#### 5.1 (2026-11-29, Opus 5.5; review Opus 5.5)
+- **Order kept (R34):**
+  1. `_sample_household_size` was changed first. It computes the SES-0 level as
+     `baseline − quadratic_coef × (ses_mean² + ses_sd²)`, then today's terms in today's order. The
+     noise is still drawn first.
+  2. Then `.mlflow-check/realism/s5_identity.py` ran once (`s5_identity.out`).
+  3. Only then did the config change.
+- **The identity script:**
+  - It runs the changed method unpatched (`s5_common.run(..., centred=False)`) with
+    `exact_overrides()`, against two references:
+    - the literals of `s5_resolve.out`;
+    - `main`'s code and config (`s5_main/`), run in a subprocess of the same script. An assert
+      checks each side's package path.
+  - On the 4 draws (seed 42 at 60 neighborhoods and rate 3; seeds 42, 7 and 11 at 150 and rate 9)
+    it compares neighborhoods, buildings, the apartment columns and an all-columns apartment hash.
+    Result: **16 of 16 equal, IDENTITY: PASS.**
+- **Config (14.4):**
+  - The values: 3.18 / 3.18, daycare 1.07, school shares 0.585 / 0.185 / 0.230, intercept −0.74,
+    room effects 0.43 / 0.76 / 0.89, cohort shares 0.222 / 0.384 / 0.394. The room base shares are
+    unchanged, no field was added or removed and no validation changed.
+  - Comments follow 14.4 with one change of wording. The old reverse-J comment stays above the
+    linear slope, and the quadratic coefficient's comment reads "The squared term acts on S^2
+    minus its mean (ses_mean^2 + ses_sd^2)." This avoids two reverse-J lines in a row.
+  - The `NeighborhoodSettings` docstring and the method's docstring say that the baseline is the
+    mean.
+- **Tests (14.5):**
+  - New: the SES-0 neighborhood (`test_neighborhood.py`) and the count anchor at H = 3.0
+    (`test_total_children_stage.py`), each with the earlier steps' literals. The mean test
+    (`test_neighborhood_statistics.py`) now asserts 3.15–3.21.
+  - Moved: the draw replica (R32's order); `test_config` (the shares, 3.18);
+    `test_total_children_stage` (3.18 / 4.66 and the reference rows); `test_design`;
+    `test_cohort_aggregation_stage` (3.93, the shares literal); `test_building` (3.18).
+  - **One location 14.5 missed:** `test_config.py::test_invalid_probability_sum_fails` replaced the
+    text `none: 0.25`, which is no longer in the config. The replace did nothing and the valid
+    config did not raise. It now replaces `none: 0.230` with `none: 0.180` and asserts that the
+    text changed.
+- **Results:**
+  - `tests/unit` + `test_neighborhood_statistics.py`: 1432 passed, 1 failed (the test above),
+    1 skipped, 1 xfailed (`s5_1_pytest_output.txt`).
+  - After the fix, `test_config.py`: 45 passed (`s5_1_pytest_config_fix.txt`).
+  - `tests/characterization` was not run (expected red until 5.3).
+- **Static checks** (`s5_1_static_checks.txt`, against `main`'s versions of the 9 files): no new
+  findings.
+  - ruff: 6 pre-existing findings (import sorting in `config.py`, `test_building.py` and
+    `test_cohort_aggregation_stage.py`; `typing.Mapping`; two unused imports).
+  - Format: the same 7 of 9 files would be reformatted on `main`, and no hunk touches a new line.
+  - mypy: the same 4 errors in `config.py`.
+- **Review** (independent, Opus 5.5; copies in `s5_1_review/`): no bugs and no gaps.
+  - It reran the identity on a copy (PASS) and ran a negative control: with the centring removed,
+    the neighborhoods hash differs.
+  - Mutations, on 7 test files:
+
+    | Mutation | Fails |
+    |---|---|
+    | Centring removed | the SES-0 test, the mean test, the replica |
+    | Centring hard-coded 1 | the no-spread test |
+    | Daycare 1.02 | the SES-0 test |
+    | School shares 0.55 / 0.20 / 0.25 | the SES-0 test and `test_config` |
+    | Intercept −0.89 | the count anchor |
+    | Room effects 0.45 / 0.80 / 0.95 | the count anchor |
+    | Cohort shares 0.225 / 0.385 / 0.390 | only the literal test (as expected) |
+    | Both references 3.0 | 9 tests, among them the mean test |
+    | One reference 3.0 | the cross-check |
+
+  - Three nits, each reproduced, then fixed or decided:
+    1. `s5_identity.py` re-solved from the working tree's config, so a rerun after the config
+       change failed: 16 of 16 unequal (`s5_1_repro/identity_rerun_before_fix.out`). It now
+       re-solves from `s5_main/configs/simulation.yml`, and the rerun passes, 16 of 16
+       (`s5_identity_after_review.out`).
+    2. The comment wording above: kept, as recorded.
+    3. The method's docstring now says what the draw is exact against.
+- **Not run:** the paired check and the 31-seed level (5.2), the other validation tests (5.2),
+  the EDA fixture and the notebook pins (5.3).
+
+#### 5.2 (2026-11-29, Opus 5.5; design check Fable 5.2)
+- **The design check (Fable, before the script):** the paired design implements 14.3 rule 1.
+  It made two corrections, both taken (the user chose the direct lines in the dialog):
+  - The paired check holds the drawn daycares and school statuses fixed, so it does not see the
+    daycare and school roundings, and the level does not catch a daycare intercept left at 1.02
+    (5.0's finding 3). The script therefore prints each config's daycare rate and school
+    probabilities on the fixed neighborhoods, with no draws. These are evidence, not a new rule.
+  - 14.2's row "cohort shares, on the split" was the all-together split. It is relabelled.
+  - Fable's scratch code: `.mlflow-check/realism/s5_2_consult/`. With the daycare and school
+    draws modelled fully, the daycare rounding gives −0.017% and the school rounding −0.001%.
+- **The script** `.mlflow-check/realism/s5_level.py`, run once (`s5_level.out`):
+  - **0. Sanity:** the tree's config equals `main`'s config with `s5_common.ROUNDED` applied.
+  - **1. The paired check:**
+    - Each population (seeds 42 / 7 / 11, 1,000 neighborhoods, rate 9) is drawn once with the
+      exact values. Neighborhoods, buildings and hidden effects stay fixed.
+    - Each config gives its own pre-Dirichlet room probabilities, log mean and cohort
+      probabilities.
+  - **2. The level** on 31 seeds, then **3. the canonical config's ranges**, both with the tree's
+    code and config.
+
+| Paired, rounded against exact | Seed 42 | Seed 7 | Seed 11 | Rule |
+|---|---|---|---|---|
+| Mean | −0.270% | −0.271% | −0.271% | within 0.5%: pass |
+| Split, points | +0.079 / +0.001 / −0.080 | +0.079 / +0.001 / −0.080 | +0.078 / +0.002 / −0.080 | within 0.5: pass |
+| Room mix, points (3 / 4 / 5 / 6) | +0.38 / 0.00 / −0.27 / −0.11 | the same | the same | |
+| Daycare rate (fixed neighborhoods) | −0.399% | −0.399% | −0.399% | evidence |
+| School probabilities, exact → rounded | 0.5791 / 0.1876 / 0.2333 → 0.5788 / 0.1883 / 0.2329 | max per neighborhood 0.0011 | the same | evidence |
+| Exact expected (capped) against realized | −0.16% | +0.11% | +0.14% | about 3 SE is 0.6% |
+
+  - **One rounding at a time** (the same on every seed):
+    - the kept base shares: −0.29%, and +0.05 / +0.01 / −0.06 points on the split;
+    - the intercept: +0.087%;
+    - the room effects: −0.068%;
+    - the cohort shares: 0.000% on the mean, and +0.03 / −0.01 / −0.02 points on the split.
+  - **The level:** the tree reproduces `s5_rounded.out`'s rounded column in all nine quantities.
+    - The 31-seed mean is **0.8739** (SD 0.041, range 0.810–0.985, standard error 0.0074), inside
+      0.865–0.885.
+    - The split is **26.93 / 38.17 / 34.90**, within 1 point of 27 / 38 / 35.
+    - The centring intercept would be −0.739, so −0.74 stays (no re-centring).
+  - **The canonical config:** mean 0.763–0.974, zero share 0.484–0.557, recovery at most 0.146
+    (seed 42: 0.851 / 0.506 / 0.051). All equal 14.2, and no seed is outside 0.75–1.00, 0.45–0.60
+    or the 0.20 tolerance.
+  - **Rules: all pass.**
+- **`tests/validation/`:** 57 passed (`s5_2_pytest_validation.txt`, 8.5 min). No range moved.
+  The slow NUTS recovery test emits the same `RuntimeWarning` as in N3–K2 (worst R-hat 1.086,
+  effective sample size 25.7) and passes.
+- **Process:** after 5.1, the user asked that every sub-task follow best practices, without
+  overcomplication, with a flow and code that are easy to follow. It is now in the session opening
+  (`docs/NEXT_PHASE_PLAN.md` §8) and in the 5.3 and 5.4 prompts (14.9).
+- **Not run:** the EDA fixture, the notebook pins and the full suite (5.3).
+
+#### 5.3 (2026-11-29, Sonnet 5.5)
+- **EDA fixture** (`tests/characterization/fixtures/eda_jupyter_baseline.json`):
+  - First, `main`'s code (`s5_main/`, with `eda_baseline.py` copied in) reproduced the committed
+    fixture exactly (`s5_old_sanity.py`, `s5_old_sanity_output.txt`), so every difference is
+    step 5's.
+  - `s5_regenerate_eda_fixture.py` (K2's script, new names) reproduced the old file byte for byte,
+    then wrote the new one. 5 fields changed, 46 did not (`s5_fixture_diff.txt`):
+  - `config.content_sha256`: `configs/simulation.yml` changed (5.1);
+  - `final_dataframe.sha256`, the two summary hashes (`cohort_share_describe_sha256`,
+    `feature_target_correlations_sha256`) and `summaries.targets`: a new population from the same
+    distributions (14.1: the rounded daycare rate makes some Poisson draws consume the stream
+    differently; 14.2 has the 31-seed comparison). Against step 4's fixture:
+
+    | Target | Mean | SD | Max | Zero share | Median |
+    |---|---|---|---|---|---|
+    | Kindergarten | 9.11 → 9.22 | 8.87 → 9.34 | 81 → 98 | 3.7% → 4.3% | 6 → 7 |
+    | Elementary | 13.11 → 13.05 | 11.98 → 12.08 | 106 → 109 | 1.8% → 2.4% | 10 → 10 |
+    | High school | 11.87 → 11.97 | 11.50 → 11.25 | 104 → 108 | 1.2% → 1.6% | 9 → 9 |
+    | Total | 34.10 → 34.24 | 30.05 → 30.17 | 265 → 292 | 0.3% → 0.3% | 26 → 26 |
+
+    The quartiles move by at most 1.
+  - **Not changed:** `final_dataframe.shape` (1523 rows), columns, dtypes and the building-count
+    statistics. All nine quality checks are still true.
+- **Pinned counts**, measured (`s5_measure_pins.py`): **one changed**, the rows at seed 7,
+  1564 → 1561, edited in `test_hyperparameter_tuning_notebook.py` and
+  `test_objective_eda_notebook.py` (the assert and its comment; ruff and format clean, as on
+  `main`). Unchanged: rows 1523 at seed 42, split 913/305/305, `n_train_val` 1218, wrong second
+  share 974/244/305, whole table to the second call 1142/381/305. So the building count in
+  `README.md` and `FEATURE_TRANSFORMATIONS.md` stays.
+- **Full suite**, no marker filter (slow, calibration and notebook tests included): 1548 passed,
+  1 skipped, 1 xfailed, 13 warnings, in 11 min 36 s (`s5_pytest_output.txt`). The NUTS recovery
+  test emits the same `RuntimeWarning` as in 5.2 (worst R-hat 1.086) and passes.
+- **Docs:**
+  - `docs/SIMPLIFIED_MODEL_PLAN.md` follows 14.1 and 14.4 (`s5_edit_simplified.py`, each old
+    text matched once): the cohort shares in the parameter table, Step 5 and the statistical
+    checks (0.222 / 0.384 / 0.394); household size centred at 3.18 in the room tilt and the cohort
+    score; Step 4's divisor 3.18 − 1.7, intercept −0.74 and room effects 0.43 / 0.76 / 0.89, with
+    the table's multipliers (0.48 children; 1.54 / 2.14 / 2.44); the stale-sections note, which
+    now cites 14.1 and 14.4. The crowding ratios (about 1.8 and 3.5) stay: the re-solve keeps the
+    model.
+  - `docs/README.md`: the row for this plan says step 5 is planned and implemented in §14.
+- **Grep** of `docs/` without `docs/archive/` for the moved values (the reference 3.0 beside
+  household size or in a formula, 1.3 as a divisor, −0.89, 1.02, 0.45 / 0.80, 0.55 / 0.20,
+  0.225, 0.385, 22.5%), run after the edits and before this entry (`s5_docs_grep.txt`, 94 lines):
+
+  | File | Lines | What they are |
+  |---|---|---|
+  | `SIMULATOR_REALISM_PLAN.md` | 82 | the plan and the record |
+  | `NEXT_PHASE_PLAN.md` | 4 | the plan and the record |
+  | `SIMPLIFIED_MODEL_PLAN.md` | 2 | one stale (the school shares 0.55, 0.20, 0.25 in the neighborhood section); one unrelated (φ = 3.0) |
+  | `GATE_VALIDATION_FINDINGS.md`, `MULTI_COHORT_MODELS_PLAN.md`, `TOTAL_TIMES_PROBABILITY_MODEL.md` and its plan | 6 | unrelated numbers |
+
+- **Docs that wait for the reruns (R9), left as they are:**
+  - `SIMPLIFIED_MODEL_PLAN.md`: the neighborhood section (with the baseline, the daycare
+    constants and the school shares), §5's transformations, the SES² line and the
+    statistical-check ranges for mean children and zero share;
+  - `FEATURE_TRANSFORMATIONS.md`, `HYPERPARAMETER_TUNING.md`, `INDEPENDENT_COHORT_MODELS.md`,
+    `MLFLOW_RUNS.md`, `PARAMETER_REFERENCE.md`, `DATA_GENERATION_PLAN.md` (K2's list).
+- **Docs that wait for the summary update (Q4, AS1 and AS2):** `docs/PROJECT_SUMMARY.md`, only on
+  `docs/project-summary`. It states the 3.0 reference and step 4's constants (the reference
+  neighborhood, household size, daycares, school weights, the room tilt, the count and the cohort
+  shares), and its "why subtract 3" becomes "household size against its mean" (14.6).
+- **Not run:** a new grep outside `docs/`; the benchmark fits (R9).
+
+#### 5.4 (2026-11-29, Opus 5.5)
+The whole step (`git diff main`, 17 files) read against 14.1–14.5 as a new reader, and for
+simplicity and readability. The session started on Sonnet 5.5 for reading only and switched to
+Opus 5.5 before the review.
+- **No defect in the model, the config or the tests.**
+  - Each row of 14.1 is in the code: the draw (`neighborhood.py`, R32's order); daycares and
+    school status against `household_size_baseline`; the room tilt (`building.py`), the count
+    and crowding, and the cohort score (`outcomes.py`) against
+    `features.household_size_reference`; the cross-check (`config.py`) unchanged.
+  - A grep of `src`, `configs`, `tests`, `checks` and `notebooks` finds no old constant outside
+    the anchor tests' deliberate literals and the 3.0 band edges (14.3).
+  - The config matches 14.4, and the tests match 14.5's table and moves.
+- **Measured** (`.mlflow-check/realism/s5_review_check.py`, part 0; output
+  `s5_review_check_output.txt`):
+  - The exact re-solve, again from `main`'s config, gives 14.1's column: 1.0740;
+    0.5853 / 0.1843 / 0.2304; 0.2963 / 0.4098 / 0.2428 / 0.0512; −0.7409;
+    0.4305 / 0.7611 / 0.8916; 0.2218 / 0.3840 / 0.3942.
+  - `3.18 − 0.18 × 1.0 == 3.0` holds in floating point.
+  - 14.5's numbers from the formulas:
+    - the SES-0 daycare rate is 2.762 against 2.773 ± 0.04 (2.627 at 1.02);
+    - the school shares are 0.550 / 0.201 / 0.250 (0.514 / 0.216 / 0.270 with the old shares);
+    - the count anchor gives −0.8891 and 0.4495 / 0.7989 / 0.9484 (−1.0391 at −0.89;
+      0.4695 / 0.8389 / 1.0084 with the old room effects).
+  - The multipliers of `SIMPLIFIED_MODEL_PLAN.md` (0.48; 1.54 / 2.14 / 2.44) hold.
+  - 14.10's 5.1–5.3 claims match their saved outputs (identity PASS twice, the level rules, the
+    fixture diff, the seed-7 pin, the suite).
+- **The mutation check** (part 1, run once): a copy of `src`, `configs`, `tests` and
+  `pyproject.toml` per row in `s5_mutants/`. Each copy's own package is asserted. The six unit
+  files step 5 touched and `test_neighborhood_statistics.py`, `test_children_statistics.py` and
+  `test_cohort_statistics.py` run there (117 tests, about 6 s per copy):
+
+  | Mutation | Tests that fail |
+  |---|---|
+  | none (control) | 0 (117 passed) |
+  | the centring removed | 4: the draw replica, the SES-0 test, the reverse-J test (its mean 3.15–3.21), the children level |
+  | the centring hard-coded 1 | the no-spread test (`test_reference_neighborhood_gets_the_reference_shares_and_rate`) |
+  | the daycare intercept 1.02 | the SES-0 test |
+  | the school shares 0.55 / 0.20 / 0.25 | 3: the SES-0 test, the typed-settings test, the probability-sum test (its replace finds no text) |
+  | the intercept −0.89 | the count anchor, the children level |
+  | the room effects 0.45 / 0.80 / 0.95 | the count anchor |
+  | the cohort shares 0.225 / 0.385 / 0.390 | only the literal test (both cases), as 14.8 expects |
+  | both references 3.0 | 9, among them the SES-0 test, the count anchor and the mean test |
+  | one reference 3.0 (either side) | the cross-check: every test that loads the config (83 failed, 24 errors) |
+
+  Every mutation fails at least one test; no gap. It agrees with 5.1's review, and the two
+  validation files it adds also catch the centring and the intercept.
+- **Fixed** (each reproduced first):
+  1. `tests/unit/test_neighborhood.py`: two new lines (the replica's SES-0 level, the earlier
+     shares loop) were over 88 characters and `ruff format --diff` rewrote both. 5.1's record says
+     that no format hunk touched a new line. They are now written in the formatter's form, and
+     the shares get a name (`earlier_shares`). The diff shows no hunk on a step-5 line; the file
+     passes 8 of 8 (`s5_4_pytest_neighborhood.txt`).
+  2. `_sample_household_size`'s docstring said the draw "equals the uncentred form at that level
+     to the last bit". It now says why the order is kept: a config re-solved at the new baseline
+     draws exactly the earlier household sizes.
+  3. `docs/SIMPLIFIED_MODEL_PLAN.md` Step 4 showed a direct `+0.05 SES²` and a "symmetric U-shape"
+     row, which has been stale since step 1 (R7, config 0.0); 5.3 had filed it under the docs that
+     wait for the reruns.
+     - The non-linear SES effect was measured on the tree (`s5_4_ses_shape.py`,
+       `s5_4_ses_shape.out`; 1,000 neighborhoods, rate 9, seed 42). By SES bin (≤ −1.5,
+       −1.5 to −0.5, −0.5 to 0.5, 0.5 to 1.5, > 1.5):
+       - household size 4.52 / 3.60 / 3.02 / 2.83 / 3.01;
+       - children per apartment 1.71 / 1.13 / 0.77 / 0.70 / 0.86, a reverse-J through household
+         size, as `docs/PROJECT_SUMMARY.md` says (branch `docs/project-summary`).
+     - The direct term is removed from the formula, and the row reads 0 with that mechanism (the
+       user's choice in the dialog).
+  4. This plan's status header said 5.2 awaited its commit and 5.3 was next.
+- **Checked, left:**
+  - `SIMPLIFIED_MODEL_PLAN.md` §2 calls SES's effect on the total "Quadratic"; that holds for the
+    overall effect through household size.
+  - The summary (`docs/PROJECT_SUMMARY.md`, branch `docs/project-summary`) still states step 5's
+    old values: the reference 3.0 (line 62), the household-size formula (85), the daycares
+    (100–103), the school weight (117), the room tilt (203, 232), the count (256–313), the cohort
+    shares (354–371). They wait for AS1 (Q4), as 5.3 lists. `NEXT_PHASE_PLAN.md` §3.1 now points
+    AS1 at these lists (the user).
+- **Static checks:** ruff on the step's 11 Python files reports the same 6 findings as 5.1 (on
+  `main`'s versions too); no new ones.
+- **Tests:** only `test_neighborhood.py` was rerun (its formatting changed). The docstring and
+  docs fixes change no behaviour. 5.3's full suite stands: 1548 passed, 1 skipped, 1 xfailed.
