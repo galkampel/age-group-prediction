@@ -480,6 +480,14 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   counts at seeds 42 and 7 equal `main`'s. The one-type test's bound stays at 30% (18.4% with no
   plan). `tests/unit`: 1427 passed. The review found no bugs; its findings are fixed or recorded.
   - Next: 6.2 (Opus 5.5). Record: realism plan 15.10.
+- **6.2 (2026-11-29, Opus 5.5).** The level with the code equals 15.2: mean 0.8811, split
+  26.96 / 38.06 / 34.98, paired +0.0071 (SE 0.0049) against step 5 redrawn with `main`'s code. The
+  canonical config at seed 42 has mean 0.819 and zero share 0.525. All of 15.3's rules pass, with
+  no re-centring.
+  - 15.5's five validation tests are written, with margins measured under the mutations (renewal
+    by age at least 8 points; a tower gap of at least 3 points per SES tercile). Two old tower tests
+    are gone. `tests/validation/`: 60 passed.
+  - Next: 6.3a (Sonnet 5.5). Record: realism plan 15.10.
 
 ## 10. Verification
 

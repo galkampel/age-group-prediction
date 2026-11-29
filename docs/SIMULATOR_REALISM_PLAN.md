@@ -3004,7 +3004,7 @@ notebook pins are measured; the row counts should hold (the building counts do).
 |---|---|---|---|---|
 | 6.0 | This plan and the design consult | Fable 5.2 | the consult | x |
 | 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent (Fable 5.2) | x |
-| 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | |
+| 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | x |
 | 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | |
 | 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | |
 | 6.4 | An independent review of the whole step against §15, with a mutation check, then the PR text | Opus 5.5 | is the review | |
@@ -3025,10 +3025,10 @@ is the one read not anchored on the implementation.
       tests that change, the EDA fixture, the notebook pins (not run here).
 
 **6.2. Done when:**
-- [ ] `s6_2_level.py` prints the 31-seed level beside 15.2 and the paired difference against
+- [x] `s6_2_level.py` prints the 31-seed level beside 15.2 and the paired difference against
       `s5_level.out`, then the canonical config at seed 42 and on the 31 seeds.
-- [ ] 15.3's stop rules hold, or the sub-task stopped with the evidence. No re-centring.
-- [ ] The validation tests of 15.5 are written and `tests/validation/` passes (output shown).
+- [x] 15.3's stop rules hold, or the sub-task stopped with the evidence. No re-centring.
+- [x] The validation tests of 15.5 are written and `tests/validation/` passes (output shown).
 
 **6.3a. Done when:**
 - [ ] The EDA fixture is regenerated and each diff explained in 15.10; the pins are measured.
@@ -3172,3 +3172,48 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
   re-wrapped; one test comment clarified. Not changed: the override assertion (4 buildings; the
   replay covers the values); the replay's 3 neighborhoods (the formula tests guard the dropped
   terms). For 6.3a: `docs/SIMPLIFIED_MODEL_PLAN.md:61-62` still lists the two tower fields.
+
+#### 6.2 (2026-11-29, Opus 5.5)
+- **Script:** `.mlflow-check/realism/s6_2_level.py`, run once, output `s6_2_level.out`. All of
+  15.3's rules pass; no re-centring (R40).
+  - *Step 5 per seed:* `s5_level.out` holds only the aggregates, so step 5 is redrawn with
+    `main`'s code (`s6_main/`, a subprocess). It reproduces `s5_level.out`: mean 0.8739, SD 0.0412,
+    split 26.93 / 38.17 / 34.90.
+  - *The level, the tree's code* (benchmark, 31 seeds): mean 0.8811 (SD 0.0424, 0.811–0.996), zero
+    share 0.510, split 26.96 / 38.06 / 34.98, seeds 42 / 7 / 11 at 0.858 / 0.908 / 0.857. These equal
+    15.2 (`s6_level.out`), so the code equals 6.0's in-memory patch. Paired against step 5:
+    +0.0071 (SE 0.0049). The building counts are equal on every seed.
+  - *The canonical config:* seed 42 has mean 0.819, zero share 0.525 and oracle recovery 0.071,
+    all inside the calibration ranges. Over the 31 seeds the mean runs 0.744–1.009, with seeds 16
+    and 24 outside 0.75–1.00 (as 15.2 expected); zero share 0.473–0.558; recovery at most 0.157.
+- **The new tests' statistics** on their draw (seed 20,261,125, 20,000 neighborhoods, rate 9), as
+  decided and under 15.5's mutations (config overrides):
+
+  | Variant | Renewal % | By age tercile | Last − first | Planned gap | One type % | Tower gap per SES tercile |
+  |---|---|---|---|---|---|---|
+  | decided | 65.6 | 57.9 / 66.0 / 72.8 | +15.0 | +20.9 | 43.3 | +6.3 / +10.9 / +14.3 |
+  | age slope flipped | 65.7 | 70.8 / 66.0 / 60.2 | −10.6 | +20.9 | 42.6 | +7.0 / +11.1 / +15.3 |
+  | age slope dropped | 65.8 | 64.6 / 66.0 / 66.8 | +2.2 | +20.9 | 42.2 | +6.7 / +10.9 / +14.8 |
+  | planned term dropped | 69.6 | 62.7 / 70.3 / 75.7 | +13.1 | −0.9 | 44.6 | +6.1 / +10.9 / +14.4 |
+  | plan SD 1e-9 | 77.0 | 66.4 / 77.6 / 86.9 | +20.5 | +41.4 | 18.4 | +6.3 / +10.4 / +12.8 |
+  | tower term flipped | 65.6 | 57.9 / 66.0 / 72.8 | +15.0 | +20.9 | 43.3 | −12.1 / −15.5 / −19.3 |
+  | tower term dropped | 65.6 | 57.9 / 66.0 / 72.8 | +15.0 | +20.9 | 43.3 | −0.1 / +0.5 / −0.7 |
+
+- **Margins set from the table**, each between the decided value and the mutated one:
+  - *Renewal rises with median age:* increasing, and last minus first at least 8 points. A dropped
+    slope still rises (+2.2; a planned school is more common in younger neighborhoods), so 15.5's
+    plain form would not catch it.
+  - *A new area has more towers:* the gap is at least 3 points in each SES tercile. With the term
+    dropped the gaps sit within a point of zero, so a plain `>` would catch the mutation only by
+    chance.
+  - *Planned school:* 10 points (decided +20.9, dropped −0.9). *One type:* 30% (43.3 against
+    18.4). *Renewal share:* 55–75%.
+- **Tests** (`tests/validation/test_building_statistics.py`):
+  - deleted `test_towers_rise_with_age_at_fixed_ses`;
+  - replaced `test_a_planned_school_raises_the_tower_share` with `test_a_new_area_has_more_towers`;
+  - added `test_most_buildings_are_urban_renewal`, `test_renewal_rises_with_median_age`,
+    `test_a_planned_school_marks_a_new_area` and `test_neighborhoods_are_mostly_one_type`.
+  - Ruff as on `main` (one new format finding fixed).
+- **`tests/validation/`** once: 60 passed in 8.6 minutes (`s6_2_pytest_output.txt`; step 5: 57). The
+  Bayesian recovery tests print diagnostics warnings (R-hat, ESS); they pass.
+- Next: 6.3a (Sonnet 5.5).
