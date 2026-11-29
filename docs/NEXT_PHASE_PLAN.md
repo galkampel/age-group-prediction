@@ -321,7 +321,9 @@ tell me and wait. Rules: run only inside the project, scripts and outputs in git
 runs; each check runs once; do not commit or push: give me the commit message in a code block with
 no Co-Authored-By line; every choice for me goes in the question dialog, recommendation first. Do
 exactly one sub-task, add its entry to the record, then stop and print the next sub-task's prompt
-in one code block with its model.
+in one code block with its model. Follow best practices and do not overcomplicate: the simplest
+code that does the job, a flow and code that are easy to read and follow (clear names, short
+functions, no clever tricks, no unneeded layers or options).
 ```
 
 A0.1 (Opus 5.5):
@@ -418,6 +420,15 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - No new static findings.
   - The review (mutations on copies) found no bugs; its three nits are fixed or recorded.
   - Next: 5.2 (Opus 5.5). Record: realism plan 14.10.
+- **5.2 (2026-11-29, Opus 5.5; design check Fable 5.2).** All of 14.3's rules pass
+  (`s5_level.py`).
+  - Paired, rounded against exact: mean −0.27%, split +0.08 / 0.00 / −0.08 points on seeds
+    42 / 7 / 11. The daycare rate (−0.40%) and the school probabilities are printed as evidence.
+  - 31 seeds: mean 0.874, split 26.9 / 38.2 / 34.9, which reproduce `s5_rounded.out` exactly.
+  - The canonical ranges equal 14.2's.
+  - `tests/validation/`: 57 passed.
+  - The opening above now asks for simple, easy-to-follow code and flow (the user).
+  - Next: 5.3 (Sonnet 5.5).
 
 ## 10. Verification
 

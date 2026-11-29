@@ -25,8 +25,8 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 
 > **Step 5 (2026-11-29):** the household-size reference becomes the mean, 3.18, planned in §14 on
 > `feat/realistic-reference`; decisions R31–R35. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T2).
-> 5.0 done (the plan and the consult); 5.1 done (the identity, the centred draw, the rounded
-> config, the tests), awaiting the user's commit; next 5.2. The record is 14.10.
+> 5.0 and 5.1 committed (`e781217`, `12b07ed`); 5.2 done (the paired check and the level, all
+> rules pass), awaiting the user's commit; next 5.3. The record is 14.10.
 
 ## 1. Decisions
 
@@ -2188,7 +2188,7 @@ benchmark is 150 neighborhoods at rate 9, seeds 42 and 0–29.
 | Daycare 1.07 | within ±0.02% |
 | School shares | 0.00% |
 | All together | −0.26% to −0.30% |
-| Cohort shares 0.222 / 0.384 / 0.394, on the split | +0.07 / 0.00 / −0.08 points |
+| All together, on the split (5.2: the cohort shares alone give +0.03 / −0.01 / −0.02; the kept base shares +0.05 / +0.01 / −0.06) | +0.07 / 0.00 / −0.08 points |
 
 The 31-seed mean falls by 0.005; about half is the rounding and half the new draws (the standard
 error of a 31-seed mean is 0.0074).
@@ -2330,7 +2330,7 @@ does); 5.3 regenerates and measures them. They are red after 5.1 and 5.2.
 |---|---|---|---|---|
 | 5.0 | This plan and the design consult | Fable 5.2 | the consult | x |
 | 5.1 | The identity with the exact values (R34); then the centred draw, the rounded config, the unit and config tests and the mean test (14.4, 14.5) | Opus 5.5 | a review subagent | x |
-| 5.2 | The paired check and the level on 31 seeds (14.3); the validation statistics tests | Opus 5.5 | no | |
+| 5.2 | The paired check and the level on 31 seeds (14.3); the validation statistics tests | Opus 5.5 | no | x |
 | 5.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs that state the moved values | Sonnet 5.5 | no | |
 | 5.4 | An independent review of the whole step against §14, with a mutation check (K3's form), then the PR text | Opus 5.5 | is the review | |
 
@@ -2350,10 +2350,10 @@ scripts. 5.4 is the one read not anchored on the implementation.
 - [x] Review findings reproduced and fixed.
 
 **5.2. Done when:**
-- [ ] `s5_level.py` prints 14.3's paired check, then the 31-seed table and the canonical config's
+- [x] `s5_level.py` prints 14.3's paired check, then the 31-seed table and the canonical config's
       ranges in C3's form (`c3_intercept_seeds.py`), each against 14.2.
-- [ ] Both rules of 14.3 hold, or the sub-task stopped with the evidence.
-- [ ] `tests/validation/` passes (output shown), with any range that moved measured and recorded.
+- [x] Both rules of 14.3 hold, or the sub-task stopped with the evidence.
+- [x] `tests/validation/` passes (output shown), with any range that moved measured and recorded.
 
 **5.3. Done when:**
 - [ ] The EDA fixture is regenerated and each diff explained in 14.10; the pins are measured.
@@ -2381,8 +2381,8 @@ scripts. 5.4 is the one read not anchored on the implementation.
 |---|---|
 | 5.1 (Opus 5.5) | `Sub-task 5.1 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R8, R31–R35) and §14 (14.1 the model, 14.4 the config, 14.5 the tests, 14.8 your done-when list, 14.10 the record), .mlflow-check/realism/s5_common.py and s5_resolve.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Order: (1) change NeighborhoodSimulator._sample_household_size to R32's order (the SES-0 level first, then today's terms) and write and run .mlflow-check/realism/s5_identity.py: with the exact values as overrides the frames' hashes equal s5_resolve.out's on the 4 draws and equal main's code in .mlflow-check/realism/s5_main/; (2) only then put 14.4's rounded values and comments in configs/simulation.yml and config.py's docstring; (3) the tests of 14.5: the two anchor tests, the mean test, the moved tests. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run the unit tests and tests/validation/test_neighborhood_statistics.py once (the EDA fixture and the notebook pins are red until 5.3: do not run or fix them). Run an independent review subagent before the stop. Tick 5.1's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 5.2 (Opus 5.5) | `Sub-task 5.2 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §14 (14.2, 14.3, 14.8, 14.10), .mlflow-check/realism/c3_intercept_seeds.py as the form, s5_common.py and s5_rounded.out. Write and run once .mlflow-check/realism/s5_level.py: first 14.3's paired check (rounded against exact on the exact values' populations, no draws), then the 31-seed benchmark table and the canonical config's ranges, each printed beside 14.2. Apply 14.3's rules; on a failure stop and show the evidence, with no re-centring. Then run tests/validation/ once. Tick 5.2's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
-| 5.3 (Sonnet 5.5) | `Sub-task 5.3 (Sonnet 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §14 (14.5 characterization, 14.6, 14.8, 14.10) and 13.10's K2 entry, with .mlflow-check/realism/k2_regenerate_eda_fixture.py and k2_measure_pins.py as the form. Regenerate the EDA fixture and measure the three notebook pins with s5_ copies of those scripts; explain each diff; run the full test suite once; update docs/SIMPLIFIED_MODEL_PLAN.md and docs/README.md, record a grep of docs/ (not docs/archive/) for the moved values, and list the docs that wait for the reruns and the summary. Tick 5.3's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
-| 5.4 (Opus 5.5) | `Sub-task 5.4 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R31–R35) and §14 as a new reader, and 13.10's K3 entry with .mlflow-check/realism/k3_review_check.py as the form. Review the whole step (git diff main) against 14.1–14.5; reproduce each finding before fixing it. Run the mutation check of 14.8's list on a copy of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 6 on feat/realistic-project-type. Tick 5.4's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 5.3 (Sonnet 5.5) | `Sub-task 5.3 (Sonnet 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §14 (14.5 characterization, 14.6, 14.8, 14.10) and 13.10's K2 entry, with .mlflow-check/realism/k2_regenerate_eda_fixture.py and k2_measure_pins.py as the form. Regenerate the EDA fixture and measure the three notebook pins with s5_ copies of those scripts; explain each diff; run the full test suite once; update docs/SIMPLIFIED_MODEL_PLAN.md and docs/README.md, record a grep of docs/ (not docs/archive/) for the moved values, and list the docs that wait for the reruns and the summary. Keep the s5_ scripts as short and plain as K2's: copy the form, change only what step 5 needs. Tick 5.3's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 5.4 (Opus 5.5) | `Sub-task 5.4 (Opus 5.5). On feat/realistic-reference. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R31–R35) and §14 as a new reader, and 13.10's K3 entry with .mlflow-check/realism/k3_review_check.py as the form. Review the whole step (git diff main) against 14.1–14.5, and also for overcomplication and readability (is each change the simplest that does the job, is the flow easy to follow); reproduce each finding before fixing it. Run the mutation check of 14.8's list on a copy of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 6 on feat/realistic-project-type. Tick 5.4's boxes, add its entry to 14.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 
 After the PR is merged: step 6 (`docs/NEXT_PHASE_PLAN.md` §3.1, sub-task 6.0, Fable 5.2), planned
 here as §15.
@@ -2495,3 +2495,54 @@ here as §15.
     3. The method's docstring now says what the draw is exact against.
 - **Not run:** the paired check and the 31-seed level (5.2), the other validation tests (5.2),
   the EDA fixture and the notebook pins (5.3).
+
+#### 5.2 (2026-11-29, Opus 5.5; design check Fable 5.2)
+- **The design check (Fable, before the script):** the paired design implements 14.3 rule 1.
+  It made two corrections, both taken (the user chose the direct lines in the dialog):
+  - The paired check holds the drawn daycares and school statuses fixed, so it does not see the
+    daycare and school roundings, and the level does not catch a daycare intercept left at 1.02
+    (5.0's finding 3). The script therefore prints each config's daycare rate and school
+    probabilities on the fixed neighborhoods, with no draws. These are evidence, not a new rule.
+  - 14.2's row "cohort shares, on the split" was the all-together split. It is relabelled.
+  - Fable's scratch code: `.mlflow-check/realism/s5_2_consult/`. With the daycare and school
+    draws modelled fully, the daycare rounding gives −0.017% and the school rounding −0.001%.
+- **The script** `.mlflow-check/realism/s5_level.py`, run once (`s5_level.out`):
+  - **0. Sanity:** the tree's config equals `main`'s config with `s5_common.ROUNDED` applied.
+  - **1. The paired check:**
+    - Each population (seeds 42 / 7 / 11, 1,000 neighborhoods, rate 9) is drawn once with the
+      exact values. Neighborhoods, buildings and hidden effects stay fixed.
+    - Each config gives its own pre-Dirichlet room probabilities, log mean and cohort
+      probabilities.
+  - **2. The level** on 31 seeds, then **3. the canonical config's ranges**, both with the tree's
+    code and config.
+
+| Paired, rounded against exact | Seed 42 | Seed 7 | Seed 11 | Rule |
+|---|---|---|---|---|
+| Mean | −0.270% | −0.271% | −0.271% | within 0.5%: pass |
+| Split, points | +0.079 / +0.001 / −0.080 | +0.079 / +0.001 / −0.080 | +0.078 / +0.002 / −0.080 | within 0.5: pass |
+| Room mix, points (3 / 4 / 5 / 6) | +0.38 / 0.00 / −0.27 / −0.11 | the same | the same | |
+| Daycare rate (fixed neighborhoods) | −0.399% | −0.399% | −0.399% | evidence |
+| School probabilities, exact → rounded | 0.5791 / 0.1876 / 0.2333 → 0.5788 / 0.1883 / 0.2329 | max per neighborhood 0.0011 | the same | evidence |
+| Exact expected (capped) against realized | −0.16% | +0.11% | +0.14% | about 3 SE is 0.6% |
+
+  - **One rounding at a time** (the same on every seed):
+    - the kept base shares: −0.29%, and +0.05 / +0.01 / −0.06 points on the split;
+    - the intercept: +0.087%;
+    - the room effects: −0.068%;
+    - the cohort shares: 0.000% on the mean, and +0.03 / −0.01 / −0.02 points on the split.
+  - **The level:** the tree reproduces `s5_rounded.out`'s rounded column in all nine quantities.
+    - The 31-seed mean is **0.8739** (SD 0.041, range 0.810–0.985, standard error 0.0074), inside
+      0.865–0.885.
+    - The split is **26.93 / 38.17 / 34.90**, within 1 point of 27 / 38 / 35.
+    - The centring intercept would be −0.739, so −0.74 stays (no re-centring).
+  - **The canonical config:** mean 0.763–0.974, zero share 0.484–0.557, recovery at most 0.146
+    (seed 42: 0.851 / 0.506 / 0.051). All equal 14.2, and no seed is outside 0.75–1.00, 0.45–0.60
+    or the 0.20 tolerance.
+  - **Rules: all pass.**
+- **`tests/validation/`:** 57 passed (`s5_2_pytest_validation.txt`, 8.5 min). No range moved.
+  The slow NUTS recovery test emits the same `RuntimeWarning` as in N3–K2 (worst R-hat 1.086,
+  effective sample size 25.7) and passes.
+- **Process:** after 5.1, the user asked that every sub-task follow best practices, without
+  overcomplication, with a flow and code that are easy to follow. It is now in the session opening
+  (`docs/NEXT_PHASE_PLAN.md` §8) and in the 5.3 and 5.4 prompts (14.9).
+- **Not run:** the EDA fixture, the notebook pins and the full suite (5.3).
