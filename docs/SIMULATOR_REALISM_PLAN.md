@@ -2331,7 +2331,7 @@ does); 5.3 regenerates and measures them. They are red after 5.1 and 5.2.
 | 5.0 | This plan and the design consult | Fable 5.2 | the consult | x |
 | 5.1 | The identity with the exact values (R34); then the centred draw, the rounded config, the unit and config tests and the mean test (14.4, 14.5) | Opus 5.5 | a review subagent | x |
 | 5.2 | The paired check and the level on 31 seeds (14.3); the validation statistics tests | Opus 5.5 | no | x |
-| 5.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs that state the moved values | Sonnet 5.5 | no | |
+| 5.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs that state the moved values | Sonnet 5.5 | no | x |
 | 5.4 | An independent review of the whole step against §14, with a mutation check (K3's form), then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 5.1 changes the draw, the config and the tests together, and its identity check
@@ -2356,9 +2356,9 @@ scripts. 5.4 is the one read not anchored on the implementation.
 - [x] `tests/validation/` passes (output shown), with any range that moved measured and recorded.
 
 **5.3. Done when:**
-- [ ] The EDA fixture is regenerated and each diff explained in 14.10; the pins are measured.
-- [ ] The full test suite passes (output shown).
-- [ ] `docs/SIMPLIFIED_MODEL_PLAN.md` follows 14.1 and 14.4; `docs/README.md`'s row is current;
+- [x] The EDA fixture is regenerated and each diff explained in 14.10; the pins are measured.
+- [x] The full test suite passes (output shown).
+- [x] `docs/SIMPLIFIED_MODEL_PLAN.md` follows 14.1 and 14.4; `docs/README.md`'s row is current;
       a grep of `docs/` (not `docs/archive/`) for the moved values is recorded; the docs that wait
       for the reruns (R9) and the summary (Q4) are listed.
 
@@ -2546,3 +2546,67 @@ here as §15.
   overcomplication, with a flow and code that are easy to follow. It is now in the session opening
   (`docs/NEXT_PHASE_PLAN.md` §8) and in the 5.3 and 5.4 prompts (14.9).
 - **Not run:** the EDA fixture, the notebook pins and the full suite (5.3).
+
+#### 5.3 (2026-11-29, Sonnet 5.5)
+- **EDA fixture** (`tests/characterization/fixtures/eda_jupyter_baseline.json`):
+  - First, `main`'s code (`s5_main/`, with `eda_baseline.py` copied in) reproduced the committed
+    fixture exactly (`s5_old_sanity.py`, `s5_old_sanity_output.txt`), so every difference is
+    step 5's.
+  - `s5_regenerate_eda_fixture.py` (K2's script, new names) reproduced the old file byte for byte,
+    then wrote the new one. 5 fields changed, 46 did not (`s5_fixture_diff.txt`):
+  - `config.content_sha256`: `configs/simulation.yml` changed (5.1);
+  - `final_dataframe.sha256`, the two summary hashes (`cohort_share_describe_sha256`,
+    `feature_target_correlations_sha256`) and `summaries.targets`: a new population from the same
+    distributions (14.1: the rounded daycare rate makes some Poisson draws consume the stream
+    differently; 14.2 has the 31-seed comparison). Against step 4's fixture:
+
+    | Target | Mean | SD | Max | Zero share | Median |
+    |---|---|---|---|---|---|
+    | Kindergarten | 9.11 → 9.22 | 8.87 → 9.34 | 81 → 98 | 3.7% → 4.3% | 6 → 7 |
+    | Elementary | 13.11 → 13.05 | 11.98 → 12.08 | 106 → 109 | 1.8% → 2.4% | 10 → 10 |
+    | High school | 11.87 → 11.97 | 11.50 → 11.25 | 104 → 108 | 1.2% → 1.6% | 9 → 9 |
+    | Total | 34.10 → 34.24 | 30.05 → 30.17 | 265 → 292 | 0.3% → 0.3% | 26 → 26 |
+
+    The quartiles move by at most 1.
+  - **Not changed:** `final_dataframe.shape` (1523 rows), columns, dtypes and the building-count
+    statistics. All nine quality checks are still true.
+- **Pinned counts**, measured (`s5_measure_pins.py`): **one changed**, the rows at seed 7,
+  1564 → 1561, edited in `test_hyperparameter_tuning_notebook.py` and
+  `test_objective_eda_notebook.py` (the assert and its comment; ruff and format clean, as on
+  `main`). Unchanged: rows 1523 at seed 42, split 913/305/305, `n_train_val` 1218, wrong second
+  share 974/244/305, whole table to the second call 1142/381/305. So the building count in
+  `README.md` and `FEATURE_TRANSFORMATIONS.md` stays.
+- **Full suite**, no marker filter (slow, calibration and notebook tests included): 1548 passed,
+  1 skipped, 1 xfailed, 13 warnings, in 11 min 36 s (`s5_pytest_output.txt`). The NUTS recovery
+  test emits the same `RuntimeWarning` as in 5.2 (worst R-hat 1.086) and passes.
+- **Docs:**
+  - `docs/SIMPLIFIED_MODEL_PLAN.md` follows 14.1 and 14.4 (`s5_edit_simplified.py`, each old
+    text matched once): the cohort shares in the parameter table, Step 5 and the statistical
+    checks (0.222 / 0.384 / 0.394); household size centred at 3.18 in the room tilt and the cohort
+    score; Step 4's divisor 3.18 − 1.7, intercept −0.74 and room effects 0.43 / 0.76 / 0.89, with
+    the table's multipliers (0.48 children; 1.54 / 2.14 / 2.44); the stale-sections note, which
+    now cites 14.1 and 14.4. The crowding ratios (about 1.8 and 3.5) stay: the re-solve keeps the
+    model.
+  - `docs/README.md`: the row for this plan says step 5 is planned and implemented in §14.
+- **Grep** of `docs/` without `docs/archive/` for the moved values (the reference 3.0 beside
+  household size or in a formula, 1.3 as a divisor, −0.89, 1.02, 0.45 / 0.80, 0.55 / 0.20,
+  0.225, 0.385, 22.5%), run after the edits and before this entry (`s5_docs_grep.txt`, 94 lines):
+
+  | File | Lines | What they are |
+  |---|---|---|
+  | `SIMULATOR_REALISM_PLAN.md` | 82 | the plan and the record |
+  | `NEXT_PHASE_PLAN.md` | 4 | the plan and the record |
+  | `SIMPLIFIED_MODEL_PLAN.md` | 2 | one stale (the school shares 0.55, 0.20, 0.25 in the neighborhood section); one unrelated (φ = 3.0) |
+  | `GATE_VALIDATION_FINDINGS.md`, `MULTI_COHORT_MODELS_PLAN.md`, `TOTAL_TIMES_PROBABILITY_MODEL.md` and its plan | 6 | unrelated numbers |
+
+- **Docs that wait for the reruns (R9), left as they are:**
+  - `SIMPLIFIED_MODEL_PLAN.md`: the neighborhood section (with the baseline, the daycare
+    constants and the school shares), §5's transformations, the SES² line and the
+    statistical-check ranges for mean children and zero share;
+  - `FEATURE_TRANSFORMATIONS.md`, `HYPERPARAMETER_TUNING.md`, `INDEPENDENT_COHORT_MODELS.md`,
+    `MLFLOW_RUNS.md`, `PARAMETER_REFERENCE.md`, `DATA_GENERATION_PLAN.md` (K2's list).
+- **Docs that wait for the summary update (Q4, AS1 and AS2):** `docs/PROJECT_SUMMARY.md`, only on
+  `docs/project-summary`. It states the 3.0 reference and step 4's constants (the reference
+  neighborhood, household size, daycares, school weights, the room tilt, the count and the cohort
+  shares), and its "why subtract 3" becomes "household size against its mean" (14.6).
+- **Not run:** a new grep outside `docs/`; the benchmark fits (R9).

@@ -429,6 +429,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - `tests/validation/`: 57 passed.
   - The opening above now asks for simple, easy-to-follow code and flow (the user).
   - Next: 5.3 (Sonnet 5.5).
+- **5.3 (2026-11-29, Sonnet 5.5).** The EDA fixture is regenerated (5 fields changed, all
+  explained; `main`'s code reproduces the old one). One notebook pin moved: rows at seed 7,
+  1564 → 1561. Full suite: 1548 passed, 1 skipped, 1 xfailed.
+  `SIMPLIFIED_MODEL_PLAN.md` and `docs/README.md` follow step 5; the docs that wait for the
+  reruns and the summary are listed in realism plan 14.10.
+  - Next: 5.4 (Opus 5.5).
 
 ## 10. Verification
 
