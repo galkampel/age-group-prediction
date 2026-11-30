@@ -4,7 +4,9 @@ The plan's real-world targets are approximate (docs/SIMULATOR_REALISM_PLAN.md,
 R10 and 12.2), so these tests assert directions and coarse ranges, not exact
 numbers. Each but the level test fails on the model before step 3 (12.5); the
 level guards the intercept. The household-size bands have fixed edges whose
-band means are about 12.2's (2.05 ... 4.98).
+band means are about 12.2's (2.05 ... 4.98). Step 7 adds the last two (16.5):
+a new area holds more children, and the features explain most of a building's
+total; both fail on the model before step 7.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from tests.unit.helpers import (
     make_total_children_simulator,
     with_overrides,
 )
+from tests.validation.helpers import in_mixed_neighborhoods
 
 N_NEIGHBORHOODS = 1_000
 BUILDINGS_RATE = 9.0
@@ -111,3 +114,47 @@ def test_counts_are_capped(apartments: pd.DataFrame) -> None:
 
 def test_the_level_is_about_nine_tenths(apartments: pd.DataFrame) -> None:
     assert 0.80 <= apartments["n_children_total"].mean() <= 0.95
+
+
+def test_a_new_area_holds_more_children(apartments: pd.DataFrame) -> None:
+    """The log ratio, new area over renewal: +0.193 on this draw (17.2).
+
+    Taken inside the neighborhoods that hold both project types, so at the
+    same neighborhood features.
+    """
+    mixed = in_mixed_neighborhoods(apartments)
+    per_apartment = mixed.groupby("project_type")["n_children_total"].mean()
+    log_ratio = np.log(per_apartment["new_area"] / per_apartment["urban_renewal"])
+
+    assert 0.10 <= log_ratio <= 0.30, per_apartment
+
+
+def test_the_features_explain_most_of_the_total(
+    apartments: pd.DataFrame, config: Config
+) -> None:
+    """1 - mean squared error / variance of the buildings' totals: 0.830 here (17.2).
+
+    A building's expected total given its features sums the simulator's own
+    expected counts with the hidden effects at zero, times their mean
+    multiplier exp((sd_b^2 + sd_n^2) / 2); the cap is ignored.
+    """
+    no_building_effect = pd.Series(0.0, index=apartments["building_id"].unique())
+    no_neighborhood_effect = pd.Series(
+        0.0, index=apartments["neighborhood_id"].unique()
+    )
+    log_mu = make_total_children_simulator(config).compute_log_mu(
+        apartments, no_building_effect, no_neighborhood_effect
+    )
+    settings = config.total_children
+    effects_mean = np.exp(
+        (settings.building_effect_sd**2 + settings.neighborhood_effect_sd**2) / 2
+    )
+    by_building = (
+        apartments.assign(expected=effects_mean * np.exp(log_mu))
+        .groupby("building_id")[["n_children_total", "expected"]]
+        .sum()
+    )
+    error = by_building["n_children_total"] - by_building["expected"]
+    explained = 1 - (error**2).mean() / by_building["n_children_total"].var(ddof=0)
+
+    assert 0.81 <= explained <= 0.88, explained

@@ -32,6 +32,7 @@ def _sample_tables() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
         {
             "building_id": ["B_001", "B_002"],
             "neighborhood_id": ["N_001", "N_002"],
+            "project_type": ["urban_renewal", "new_area"],
             "research_truth_building": [0.5, -0.3],
         }
     )
@@ -66,6 +67,7 @@ def test_total_children_design_columns_match_config_keys_order() -> None:
         "school_planned",
         "median_age_scaled",
         "rooms_household_interaction",
+        "new_area",
     ]
 
 
@@ -94,6 +96,7 @@ def test_cohort_lifecycle_features_have_semantic_columns() -> None:
         "median_age_scaled",
         "household_size_scaled",
         "school_planned",
+        "new_area",
     ]
 
 
@@ -111,6 +114,7 @@ def test_cohort_school_planned_is_one_only_for_a_planned_school() -> None:
         {
             "building_id": ["B_001", "B_002", "B_003"],
             "neighborhood_id": ["N_001", "N_002", "N_003"],
+            "project_type": ["urban_renewal"] * 3,
         }
     )
     neighborhoods = pd.DataFrame(
@@ -127,6 +131,19 @@ def test_cohort_school_planned_is_one_only_for_a_planned_school() -> None:
     context = ApartmentSimulator.join_context(apartments, buildings, neighborhoods)
     features = simulator._build_lifecycle_features(context)
     assert features["school_planned"].tolist() == [1.0, 0.0, 0.0]
+
+
+def test_new_area_is_one_only_in_a_new_area_building_in_both_designs() -> None:
+    config = load_simulation_config(_config_path())
+    apartments, buildings, neighborhoods = _sample_tables()
+    context = ApartmentSimulator.join_context(apartments, buildings, neighborhoods)
+
+    total_design = make_total_children_simulator(config).build_design_matrix(context)
+    cohort_features = make_cohort_simulator(config)._build_lifecycle_features(context)
+
+    # Apartments 0 and 1 are in the urban-renewal building, 2 in the new area.
+    assert total_design["new_area"].tolist() == [0.0, 0.0, 1.0]
+    assert cohort_features["new_area"].tolist() == [0.0, 0.0, 1.0]
 
 
 def test_design_matrices_exclude_research_truth_columns() -> None:
@@ -158,6 +175,7 @@ def test_cohort_lifecycle_features_follow_configured_transform_flow() -> None:
         "median_age_scaled",
         "household_size_scaled",
         "school_planned",
+        "new_area",
     ]
     assert features.loc[0, "rooms_centered"] == -1.0
     assert features.loc[0, "household_size_scaled"] == 0.0

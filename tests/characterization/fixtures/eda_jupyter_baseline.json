@@ -15,7 +15,7 @@
     ]
   },
   "config": {
-    "content_sha256": "0cb3b62fa2c960b7e84961ba6e1b0cfdb74feea371fa1d5b0cb0d812010e25d2",
+    "content_sha256": "caf3157cbb9f9a19b1dafa1932f974c98822dc887626ae214ccb7e4b051b236d",
     "overrides": {
       "buildings_per_neighborhood_rate": 9.0,
       "n_neighborhoods": 150
@@ -62,7 +62,7 @@
       "school_status": "string",
       "ses": "float64"
     },
-    "sha256": "6a1ca4e55a2ac17a20cb13572313aec761a97ec58605f103fc265834d61b2044",
+    "sha256": "6faa983540c72a230b800428c84f8181d417e78c032158786f4b87fc79ae29fb",
     "shape": [
       1523,
       17
@@ -101,56 +101,56 @@
       "min": 3.0,
       "std": 2.973567370731224
     },
-    "cohort_share_describe_sha256": "44d0177121b3970434f999d13feeca1549764bf57186a4d9edfb64a1ece99f03",
-    "feature_target_correlations_sha256": "4819714cac01cc67adb97144380f7e727e5a6c66e3147f004abeb6fe7fbcb017",
+    "cohort_share_describe_sha256": "9ab5095e29e2264c02a9d148417d3aa0f169030e6d3e860246ac1da8632ba180",
+    "feature_target_correlations_sha256": "1e9b1392d8e8a0a2347dc04cd97deb121fc6f7cfe230b16eefbfcf2d28e2e02c",
     "targets": [
       {
         "count": 1523,
-        "max": 105.0,
-        "mean": 9.433355219960603,
+        "max": 92.0,
+        "mean": 9.541694024950756,
         "q25": 3.0,
         "q50": 7.0,
         "q75": 12.0,
-        "std": 9.423667521881306,
+        "std": 9.958854327681673,
         "target": "n_kindergarten",
-        "variance_to_mean": 9.41398977270056,
-        "zero_share": 0.048588312541037425
+        "variance_to_mean": 10.394252766923728,
+        "zero_share": 0.050558108995403805
       },
       {
         "count": 1523,
-        "max": 141.0,
-        "mean": 13.23768877216021,
+        "max": 96.0,
+        "mean": 13.082074852265267,
         "q25": 6.0,
         "q50": 10.0,
         "q75": 17.0,
-        "std": 11.724217012778803,
+        "std": 11.222418097962851,
         "target": "n_elementary",
-        "variance_to_mean": 10.383781257330526,
+        "variance_to_mean": 9.627117210973315,
         "zero_share": 0.013788575180564675
       },
       {
         "count": 1523,
-        "max": 124.0,
-        "mean": 11.873276428102429,
+        "max": 93.0,
+        "mean": 11.745239658568615,
         "q25": 6.0,
         "q50": 9.0,
         "q75": 15.0,
-        "std": 10.51288372796335,
+        "std": 9.359134511756357,
         "target": "n_highschool",
-        "variance_to_mean": 9.308359402472014,
-        "zero_share": 0.015758371634931056
+        "variance_to_mean": 7.45777875594442,
+        "zero_share": 0.007879185817465528
       },
       {
         "count": 1523,
-        "max": 355.0,
-        "mean": 34.544320420223244,
+        "max": 240.0,
+        "mean": 34.36900853578464,
         "q25": 16.0,
         "q50": 27.0,
         "q75": 43.0,
-        "std": 29.427651972904556,
+        "std": 27.699824916344078,
         "target": "n_children_total",
-        "variance_to_mean": 25.06885908027358,
-        "zero_share": 0.0
+        "variance_to_mean": 22.324772610104024,
+        "zero_share": 0.0013131976362442547
       }
     ]
   }

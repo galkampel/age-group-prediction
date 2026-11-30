@@ -153,6 +153,8 @@ def _replay_buildings(config, neighborhoods: pd.DataFrame, seed: int) -> pd.Data
     renewal_log_odds = (
         building_config.urban_renewal_log_odds_intercept
         + building_config.urban_renewal_median_age_coef * median_age_scaled
+        + building_config.urban_renewal_existing_school_coef
+        * (rows["school_status"] == "existing")
         + building_config.urban_renewal_planned_school_coef
         * (rows["school_status"] == "planned")
         + plan
@@ -251,13 +253,14 @@ def _kinds_of_neighborhood(
 def test_the_project_type_follows_its_logistic_formula() -> None:
     # With the hidden plan near zero (the config requires an SD above 0), each
     # building's renewal chance is the formula's. The intercept is set to 0,
-    # where the share is most sensitive to a stray term. Four kinds of
-    # neighborhood: the reference, a planned school, ten years older, one SES
-    # unit higher. The formula has no SES term, so the last kind expects the
-    # reference's share.
+    # where the share is most sensitive to a stray term. Five kinds of
+    # neighborhood: the reference (no school), a planned school, an existing
+    # school, ten years older, one SES unit higher. The formula has no SES
+    # term, so the last kind expects the reference's share.
     kinds = [
         (0.0, 31.0, "none"),
         (0.0, 31.0, "planned"),
+        (0.0, 31.0, "existing"),
         (0.0, 41.0, "none"),
         (1.0, 31.0, "none"),
     ]
@@ -283,6 +286,7 @@ def test_the_project_type_follows_its_logistic_formula() -> None:
         [
             0.0,
             building_config.urban_renewal_planned_school_coef,
+            building_config.urban_renewal_existing_school_coef,
             building_config.urban_renewal_median_age_coef,
             0.0,
         ]

@@ -40,6 +40,7 @@ def _state_for_log_mu_checks() -> tuple[Config, dict[str, pd.DataFrame]]:
         {
             "building_id": ["B_001", "B_002"],
             "neighborhood_id": ["N_001", "N_002"],
+            "project_type": ["urban_renewal", "new_area"],
         }
     )
     apartments = pd.DataFrame(
@@ -138,7 +139,11 @@ def test_room_effect_log_mean_differences_match_coefficients() -> None:
         }
     )
     buildings = pd.DataFrame(
-        {"building_id": ["B_001"], "neighborhood_id": ["N_001"]}
+        {
+            "building_id": ["B_001"],
+            "neighborhood_id": ["N_001"],
+            "project_type": ["urban_renewal"],
+        }
     )
     apartments = pd.DataFrame(
         {
@@ -187,9 +192,11 @@ def test_household_size_main_effect_positive_for_supported_rooms() -> None:
 
 def test_the_three_person_household_keeps_its_count_model() -> None:
     # Step 5 moved the reference to the mean household size (3.18). At H = 3.0,
-    # age 31, with no daycare or school and zero effects, the log mean keeps
-    # the earlier steps' model: -0.89 for 3 rooms and gaps of 0.45 / 0.80 /
-    # 0.95 (their literals), within the rounding of the re-solved values.
+    # age 31, with no daycare or school and zero effects, a 3-room apartment in
+    # an urban-renewal building has the log mean -0.96: step 7's intercept plus
+    # the household and crowding terms, -0.81 + 1.15 * log(1.30 / 1.48). The
+    # room gaps keep the earlier steps' 0.45 / 0.80 / 0.95 (their literals),
+    # within the rounding of the re-solved values.
     cfg = load_simulation_config(_config_path())
     log_mu = make_total_children_simulator(cfg).compute_log_mu(
         _one_neighborhood_context(3.0, [3, 4, 5, 6]),
@@ -197,14 +204,33 @@ def test_the_three_person_household_keeps_its_count_model() -> None:
         pd.Series([0.0], index=["N_001"]),
     )
 
-    assert log_mu[0] == pytest.approx(-0.89, abs=0.005)
+    assert log_mu[0] == pytest.approx(-0.96, abs=0.005)
     np.testing.assert_allclose(log_mu[1:] - log_mu[0], [0.45, 0.80, 0.95], atol=0.005)
 
 
+def test_a_new_area_adds_its_term_to_the_log_mean() -> None:
+    # The same apartments, once in an urban-renewal building and once in a new
+    # area: 16.1's term, +0.20.
+    cfg = load_simulation_config(_config_path())
+    simulator = make_total_children_simulator(cfg)
+    effects = (pd.Series([0.0], index=["B_001"]), pd.Series([0.0], index=["N_001"]))
+    log_mu = {
+        project_type: simulator.compute_log_mu(
+            _one_neighborhood_context(3.18, [3, 4, 5, 6], project_type), *effects
+        )
+        for project_type in ("urban_renewal", "new_area")
+    }
+
+    np.testing.assert_allclose(log_mu["new_area"] - log_mu["urban_renewal"], 0.20)
+
+
 def _one_neighborhood_context(
-    household_size: float, rooms: list[int]
+    household_size: float, rooms: list[int], project_type: str = "urban_renewal"
 ) -> pd.DataFrame:
-    """One neighborhood at SES 0 and age 31, with no daycare or school."""
+    """One neighborhood at SES 0 and age 31, with no daycare or school.
+
+    Its one building is in urban renewal unless `project_type` says otherwise.
+    """
     neighborhoods = pd.DataFrame(
         {
             "neighborhood_id": ["N_001"],
@@ -216,7 +242,11 @@ def _one_neighborhood_context(
         }
     )
     buildings = pd.DataFrame(
-        {"building_id": ["B_001"], "neighborhood_id": ["N_001"]}
+        {
+            "building_id": ["B_001"],
+            "neighborhood_id": ["N_001"],
+            "project_type": [project_type],
+        }
     )
     apartments = pd.DataFrame(
         {
@@ -351,6 +381,7 @@ def test_shared_effects_constant_for_same_owner_descendants() -> None:
         {
             "building_id": ["B_001", "B_002"],
             "neighborhood_id": ["N_001", "N_002"],
+            "project_type": ["urban_renewal", "urban_renewal"],
         }
     )
     neighborhoods = pd.DataFrame(
