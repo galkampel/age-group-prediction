@@ -543,6 +543,11 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - Reopened: R18, R30, and the values of R26 and R35. R36 and R40 are fulfilled.
   - Next: 7.1 (Opus 5.5). Record: realism plan 16.10.
 
+- **7.1 (2026-11-30, Opus 5.5; review Fable 5.2): stopped before the code.** 16.3's count
+  anchor, −0.94, left out the crowding term at household size 3.0; the code gives −0.96
+  (−0.959). The plan is fixed (16.3 and the 7.1 prompt); no model value and no code changed.
+  Next: 7.1 again (Opus 5.5). Record: realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

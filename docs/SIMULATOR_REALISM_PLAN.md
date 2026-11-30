@@ -3697,9 +3697,10 @@ seed 42, realized).
 - **7.2 also stops** if the canonical config at seed 42 fails a calibration range (0.75–1.00,
   0.45–0.60, the recovery tolerance 0.20). There is no automatic re-centring.
 - **Step 5's count anchor is re-stated.** At household size 3.0, age 31, with no daycare or
-  school, a 3-room apartment in an urban-renewal building has a log mean of −0.94
-  (−0.81 + log(1.30 / 1.48)); it was −0.89 before the project type had a term. The room gaps
-  0.45 / 0.80 / 0.95 stay.
+  school, a 3-room apartment in an urban-renewal building has a log mean of −0.96: the household
+  term plus the crowding term at 3 rooms, −0.81 + 1.15 · log(1.30 / 1.48) = −0.959. It was −0.89
+  at the intercept −0.74. The room gaps 0.45 / 0.80 / 0.95 stay. (Corrected in 7.1: the first
+  text, −0.94, left out the crowding term.)
 - Both invariants of §5 stay.
 
 ### 16.4 The config schema
@@ -3878,7 +3879,7 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
 
 | Sub-task | Text after the opening |
 |---|---|
-| 7.1 (Opus 5.5) | `Sub-task 7.1 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 (16.1 the model, 16.3, 16.4 the config, 16.5 the tests, 16.8 your done-when list, 16.10 the record), src/student_simulator/outcomes.py, apartment.py (join_context) and config.py, tests/unit/test_design.py, test_total_children_stage.py, test_cohort_aggregation_stage.py and test_apartment_stage.py, and .mlflow-check/realism/s7_common.py (the decided terms as an in-memory patch) with s7_level.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Implement: the config schema and values (16.4); join_context carrying project_type by name; the design column new_area in both outcome stages with its coefficient (16.1); the new unit and config tests and the existing unit tests that change (16.5: the column lists, the share literal and term table, the join's columns, the count anchor at -0.94, the hand-built building frames). Write and run once .mlflow-check/realism/s7_1_outcome_check.py: children per apartment and the split by project type at seed 42 (1,000 neighborhoods, rate 9) beside 16.2's numbers. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run tests/unit once (the validation tests that change, the EDA fixture and the notebook pins are red until 7.2 and 7.3: do not run or fix them). Run an independent review subagent before the stop. Tick 7.1's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 7.1 (Opus 5.5) | `Sub-task 7.1 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 (16.1 the model, 16.3, 16.4 the config, 16.5 the tests, 16.8 your done-when list, 16.10 the record), src/student_simulator/outcomes.py, apartment.py (join_context) and config.py, tests/unit/test_design.py, test_total_children_stage.py, test_cohort_aggregation_stage.py and test_apartment_stage.py, and .mlflow-check/realism/s7_common.py (the decided terms as an in-memory patch) with s7_level.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Implement: the config schema and values (16.4); join_context carrying project_type by name; the design column new_area in both outcome stages with its coefficient (16.1); the new unit and config tests and the existing unit tests that change (16.5: the column lists, the share literal and term table, the join's columns, the count anchor at -0.96, the hand-built building frames). Write and run once .mlflow-check/realism/s7_1_outcome_check.py: children per apartment and the split by project type at seed 42 (1,000 neighborhoods, rate 9) beside 16.2's numbers. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run tests/unit once (the validation tests that change, the EDA fixture and the notebook pins are red until 7.2 and 7.3: do not run or fix them). Run an independent review subagent before the stop. Tick 7.1's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 7.2 (Opus 5.5) | `Sub-task 7.2 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §16 (16.2's last two tables, 16.3, 16.5's validation tests, 16.8, 16.10), .mlflow-check/realism/s6_2_level.py as the form, s7_level.py and s7_level.out. Write and run once .mlflow-check/realism/s7_2_level.py: the 31 seeds (150 neighborhoods, rate 9) from the code, each seed's mean, zero share and split beside s7_level.out's per-seed table, then the canonical config at seed 42. Apply 16.3's rules: any difference from the table, or a failed calibration range, stops the sub-task with the evidence; no re-centring. Then write the validation tests of 16.5 (two in test_children_statistics.py, two in test_cohort_statistics.py, the building-size guard inside each project type, new_area in the expected dict of tests/validation/helpers.py) and run tests/validation/ once. Tick 7.2's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 7.3 (Sonnet 5.5) | `Sub-task 7.3 (Sonnet 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §16 (16.1, 16.4, 16.5 characterization, 16.6, 16.8's 7.3 list, 16.10) and 15.10's 6.3a entry, with .mlflow-check/realism/s6_regenerate_eda_fixture.py and s6_measure_pins.py as the form. Regenerate the EDA fixture and measure the three notebook pins with s7_ copies of those scripts; explain each diff; run the full test suite once. Update the docs and notebook 01's text exactly as 16.8's 7.3 list says (the project type has a direct effect of +0.20 on the log count and -0.30 on the cohort score; no interaction is added on the modeling side); do not click any notebook button and log nothing. Record a grep of docs/ (not docs/archive/, not the two plan documents) and notebooks/ for "step 7" and the old values. Keep the s7_ scripts as short and plain as step 6's. Tick 7.3's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 7.4 (Opus 5.5) | `Sub-task 7.4 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 as a new reader, and 15.10's 6.4 entry with .mlflow-check/realism/s6_4_review_check.py as the form. Review the whole step (git diff main) against 16.1-16.6, and also for overcomplication and readability; reproduce each finding before fixing it. Run the mutation check of 16.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands for the next task (merge main into docs/project-summary, then AS1). Tick 7.4's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
@@ -3942,3 +3943,27 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
   - section 3.2's project-type entry (6.0's list): it has a direct effect on the count and on
     the split.
 - **Not run:** the code change; the test suite; the EDA fixture; the benchmark fits (R9).
+
+#### 7.1 (2026-11-30, Opus 5.5; review Fable 5.2): stopped before the code
+- **The check that failed:** 16.3's re-stated count anchor, −0.94. At household size 3.0 the
+  crowding term −0.15 · (r − 4) · x is not zero (x = log(1.30 / 1.48) = −0.1297), so a 3-room
+  apartment's log mean is the intercept + 1.15 · x.
+
+  | Intercept | Without crowding | With crowding (the code) |
+  |---|---|---|
+  | −0.74 (step 5) | −0.870 | −0.889, today's test literal −0.89 |
+  | −0.81 (step 7) | −0.940 (16.3's first text) | **−0.959** |
+
+  16.3's own "was −0.89" included the crowding term; its new formula did not. At the test's
+  tolerance, 0.005, −0.94 misses by 0.019. The room gaps 0.45 / 0.80 / 0.95 hold.
+- **The user's choices:** stop 7.1, then fix the plan in this session.
+- **Fixed:** 16.3 and the 7.1 prompt in 16.9 now say −0.96. No model value changes (R44–R49).
+- **The Fable review** (independent, with the repo's own feature functions) confirmed the numbers
+  above. It also checked §16's other derived numbers, and all hold: e^0.20 = 1.221 and 18%, the
+  alternative intercept −0.61, e^((0.18² + 0.14²)/2) = 1.026, the softmax at θ = 0 giving
+  0.186 / 0.371 / 0.443, and the kindergarten ratio 1.75 ("about 1.7").
+- **For the rerun:** the cardinality test's building frame (`test_apartment_stage.py`) also needs
+  `project_type`, because the by-name selection raises KeyError before MergeError. So does the
+  frame at `test_design.py:110`.
+- **Not run:** any code change, the check script, the static checks, the tests. 7.1's boxes in
+  16.8 stay unticked.
