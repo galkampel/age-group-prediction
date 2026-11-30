@@ -225,6 +225,9 @@ The intercept determines the initial construction regime. The slope determines
 how quickly that regime changes, without adding calendar year directly to the
 child-count model.
 
+> **Current simulator:** it has its own, simpler project type (`urban_renewal` or `new_area`),
+> drawn per building. See [SIMULATOR_REALISM_PLAN.md](SIMULATOR_REALISM_PLAN.md) §15.
+
 ### 5.3 Building count and zoning exposure
 
 | Zoning | Expected units/building $m_z$ | Minimum buildings $n_z^{min}$ | Returning share $r_{ret}$ | Net-budget share $s_{net}$ |
@@ -307,6 +310,9 @@ $$tilt_b=-0.35high_b-0.020s_b$$
 
 The tilt acts symmetrically around four rooms. A negative value raises relative
 weight on 2-3 rooms and lowers relative weight on 5-6 rooms.
+
+> **Current simulator:** it has no Dirichlet layer. Each building's room counts are one
+> multinomial draw on its expected shares. See [SIMULATOR_REALISM_PLAN.md](SIMULATOR_REALISM_PLAN.md) §15.
 
 ### 6.5 Floor area given rooms
 

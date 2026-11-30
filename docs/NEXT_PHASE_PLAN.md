@@ -488,6 +488,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     by age at least 8 points; a tower gap of at least 3 points per SES tercile). Two old tower tests
     are gone. `tests/validation/`: 60 passed.
   - Next: 6.3a (Sonnet 5.5). Record: realism plan 15.10.
+- **6.3a (2026-11-30, Sonnet 5.5; plan review Fable 5.2).** The EDA fixture is regenerated: 8
+  fields changed, 44 did not, after `main`'s code reproduced the old one. The notebook pins did
+  not move. Full suite: 1556 passed, 1 skipped, 1 xfailed. No notebook test waits for 6.3b: they
+  cannot see the undeclared column. `SIMPLIFIED_MODEL_PLAN.md` follows 15.1 and 15.4;
+  `PARAMETER_REFERENCE.md` has two short notes. The removed fields remain only in plan records.
+  - Next: 6.3b (Opus 5.5). Record: realism plan 15.10.
 
 ## 10. Verification
 

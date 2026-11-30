@@ -31,8 +31,8 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > **Step 6 (2026-11-29):** the observed building column `project_type` (urban renewal or new
 > area), the tower odds on SES and project type, and the room mix without its Dirichlet layer,
 > planned in §15 on `feat/realistic-project-type`; decisions R36–R42. Ordered by
-> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). **6.0 done** (the plan and the consult), awaiting
-> the user's commit. Next: 6.1 (Opus 5.5). The record is 15.10.
+> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3a done. Next: 6.3b (Opus 5.5). The record
+> is 15.10.
 
 ## 1. Decisions
 
@@ -3005,7 +3005,7 @@ notebook pins are measured; the row counts should hold (the building counts do).
 | 6.0 | This plan and the design consult | Fable 5.2 | the consult | x |
 | 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent (Fable 5.2) | x |
 | 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | x |
-| 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | |
+| 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | x |
 | 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | |
 | 6.4 | An independent review of the whole step against §15, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
@@ -3031,9 +3031,9 @@ is the one read not anchored on the implementation.
 - [x] The validation tests of 15.5 are written and `tests/validation/` passes (output shown).
 
 **6.3a. Done when:**
-- [ ] The EDA fixture is regenerated and each diff explained in 15.10; the pins are measured.
-- [ ] The full test suite passes except the notebook tests that wait for 6.3b, which are named.
-- [ ] `docs/SIMPLIFIED_MODEL_PLAN.md` and `docs/PARAMETER_REFERENCE.md` follow 15.1 and 15.4; a
+- [x] The EDA fixture is regenerated and each diff explained in 15.10; the pins are measured.
+- [x] The full test suite passes except the notebook tests that wait for 6.3b, which are named.
+- [x] `docs/SIMPLIFIED_MODEL_PLAN.md` and `docs/PARAMETER_REFERENCE.md` follow 15.1 and 15.4; a
       grep of `docs/` (not `docs/archive/`) for the removed fields is recorded.
 
 **6.3b. Done when:**
@@ -3217,3 +3217,73 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
 - **`tests/validation/`** once: 60 passed in 8.6 minutes (`s6_2_pytest_output.txt`; step 5: 57). The
   Bayesian recovery tests print diagnostics warnings (R-hat, ESS); they pass.
 - Next: 6.3a (Sonnet 5.5).
+
+#### 6.3a (2026-11-30, Sonnet 5.5; plan review Fable 5.2)
+- **Plan review** (the user's ask, before any change; read-only): it found that `s6_main/` had no
+  `tests/characterization`, so the old-fixture check would have failed, and several places the
+  doc edits missed. All taken.
+- **EDA fixture** (`tests/characterization/fixtures/eda_jupyter_baseline.json`):
+  - First, `main`'s code (`575ba0e`; `s6_main/`, with `main`'s `eda_baseline.py` added)
+    reproduced the committed fixture exactly (`s6_old_sanity.py`, `s6_old_sanity_output.txt`),
+    so every difference is step 6's.
+  - `eda_baseline.py`: `project_type` is in `STRING_COLUMNS`. It stays out of the
+    neighborhood-constant check.
+  - `s6_regenerate_eda_fixture.py` (step 5's script, new names) reproduced the old file byte for
+    byte, then wrote the new one. 8 flattened fields changed, 44 did not (`s6_fixture_diff.txt`):
+  - `config.content_sha256`: `configs/simulation.yml` changed (6.1);
+  - `final_dataframe.columns`, `shape` (16 → 17 columns, with the EDA's own
+    `n_children_total`; the dataset goes from 15 to 16) and `dtypes.project_type` (new,
+    `string`): the new column;
+  - `final_dataframe.sha256`, `cohort_share_describe_sha256`,
+    `feature_target_correlations_sha256` and `summaries.targets`: a new population. Every draw
+    after the building counts moves (15.1), and the tower odds and the room draw changed. 15.2
+    has the 31-seed comparison. Against step 5's fixture:
+
+    | Target | Mean | SD | Max | Zero share | Median |
+    |---|---|---|---|---|---|
+    | Kindergarten | 9.22 → 9.43 | 9.34 → 9.42 | 98 → 105 | 4.3% → 4.9% | 7 → 7 |
+    | Elementary | 13.05 → 13.24 | 12.08 → 11.72 | 109 → 141 | 2.4% → 1.4% | 10 → 10 |
+    | High school | 11.97 → 11.87 | 11.25 → 10.51 | 108 → 124 | 1.6% → 1.6% | 9 → 9 |
+    | Total | 34.24 → 34.54 | 30.17 → 29.43 | 292 → 355 | 0.3% → 0.0% | 26 → 27 |
+
+    The quartiles move by at most 1. The maxima are single buildings.
+  - **Not changed:** 1523 rows, the other columns and dtypes, and the building-count statistics
+    (the counts are drawn first). All nine quality checks are still true.
+- **Pinned counts** (`s6_measure_pins.py`): **none changed**: rows 1523 and 1561 (seeds 42 and
+  7), split 913/305/305, `n_train_val` 1218, wrong second share 974/244/305, whole table to the
+  second call 1142/381/305. No notebook assert moved.
+- **Full suite**, no marker filter, once: 1556 passed, 1 skipped, 1 xfailed, 13 warnings, in
+  10 min 36 s (`s6_pytest_output.txt`; step 5: 1548 passed). The NUTS recovery warning is step
+  5's (worst R-hat 1.086).
+  - **No notebook test waits for 6.3b:** all of them pass. They cannot see the missing plan,
+    because `FeatureTransformer` drops the undeclared column silently (15.6). So 6.3b's own
+    check is that every feature variant names the plan.
+- **Docs** (`s6_edit_docs.py`, each old text matched once; then one paragraph rewrapped):
+  - `docs/SIMPLIFIED_MODEL_PLAN.md` follows 15.1 and 15.4: the config table; §4's building
+    table; Step 2 (the plan, the project type, the tower odds, the draw order, what the
+    apartment-count override skips); Step 3's single multinomial; one line each in §2, §7 and
+    §9's Stage 3 (no term in the children count or the cohort split; Stage 3's per-project
+    design is still future work); the stale-sections note.
+  - `docs/PARAMETER_REFERENCE.md` describes the future model, so it got short notes only (the
+    user's choice), at §5.2 and §6.4, pointing here. Its values stay.
+  - This plan's step 6 status header, which still said 6.1 was next.
+- **Grep** of `docs/` without `docs/archive/`, after the doc edits and before this entry
+  (`s6_docs_grep.txt`):
+  - the three removed fields: only this plan (8 lines: steps 2 and 3, and 15.4) and
+    `NEXT_PHASE_PLAN.md` (1, A0.2's finding). None in `SIMPLIFIED_MODEL_PLAN.md`;
+  - other mentions of a Dirichlet or the old tower terms are unrelated: the cohort split's
+    Dirichlet-multinomial remark in `SIMPLIFIED_MODEL_PLAN.md`; the future-model docs
+    (`PARAMETER_REFERENCE.md`, including §6.4's own 45, `DATA_GENERATION_PLAN.md`,
+    `PROBLEM_DEFINITION.md`, `legacy/`); the Bayesian model's and Model 2's docs, plans and
+    audit records; `SIMULATOR_WHITE_BOX_PLAN.md` (a past plan).
+- **Docs that wait for 6.3b:** `FEATURE_TRANSFORMATIONS.md`, `MODEL_INSPECTION.md`,
+  `HYPERPARAMETER_TUNING.md` (15.6).
+- **Docs that wait for the reruns (R9):** 5.3's list stands (`SIMPLIFIED_MODEL_PLAN.md`'s
+  neighborhood section, §5 and statistical-check ranges among them).
+- **Docs that wait for the summary update (AS1):** `docs/PROJECT_SUMMARY.md`, by 6.0's list.
+- **Leads:** for 6.3b, `PLOT_INVENTORY` in `eda_baseline.py` lists
+  `school_status_frequency`; if notebook 01's project-type plot belongs there, the fixture
+  changes again. For 6.4, `docs/README.md`'s row for this plan stops at step 5.
+- **Static checks:** ruff check passes on `eda_baseline.py`; the format findings equal
+  `main`'s, none on the changed line.
+- Next: 6.3b (Opus 5.5).

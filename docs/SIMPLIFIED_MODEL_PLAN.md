@@ -42,6 +42,9 @@ neighborhood.
 
 Only variables expected to be available at prediction time are predictors.
 
+The building's project type (urban renewal or a new area) is also observed and in the dataset. It has
+no term in the children count or the cohort split until step 7 of `docs/SIMULATOR_REALISM_PLAN.md`.
+
 ## 3. Configuration
 
 All numerical values in this document are configurable defaults, including
@@ -56,10 +59,13 @@ unnecessarily large.
 | `n_neighborhoods` | `60` | Provides enough neighborhood variation to estimate contextual effects |
 | `buildings_per_neighborhood_min` | `1` | Every simulated neighborhood contributes at least one building |
 | `buildings_per_neighborhood_rate` | `3.0` | Add a Poisson draw with mean 3, giving 4 buildings per neighborhood on average |
-| `tower_log_odds_intercept` | `-2.35` | Tower log-odds at the reference neighborhood without a planned school |
+| `urban_renewal_log_odds_intercept` | `1.8` | Urban-renewal log-odds at the reference median age without a planned school: about 65% of buildings are urban renewal |
+| `urban_renewal_median_age_coef` | `1.0` | Renewal sits in older neighborhoods: per scaled decade of median age |
+| `urban_renewal_planned_school_coef` | `-2.0` | A planned school marks a new area |
+| `urban_renewal_plan_sd` | `3.0` | Hidden neighborhood plan: a neighborhood is mostly renewed or mostly new |
+| `tower_log_odds_intercept` | `-1.6` | Tower log-odds of a new-area building at SES 0 |
 | `tower_ses_coef` | `0.7` | Towers need high land value: per SES SD |
-| `tower_median_age_coef` | `0.3` | Renewal targets established areas: per scaled decade of median age |
-| `tower_planned_school_coef` | `0.7` | New, growing areas: a planned school against the other two statuses |
+| `tower_urban_renewal_coef` | `-1.0` | Urban renewal keeps the texture; a new area has more towers |
 | `tower_propensity_sd` | `1.0` | Hidden neighborhood effect on the tower log-odds, so towers cluster |
 | `texture_apartments_median` | `30` | Median size of a mid-rise (6-10 floors) building |
 | `tower_apartments_median` | `90` | Median size of a tower |
@@ -95,7 +101,9 @@ redundant and could create inconsistent rows.
 
 One row per building:
 
-`building_id`, `neighborhood_id`.
+`building_id`, `neighborhood_id`, `project_type`.
+
+`project_type` is categorical with values `urban_renewal` and `new_area`.
 
 Keep a long room-composition table:
 
@@ -204,17 +212,32 @@ B_j=B_{min}+\operatorname{Poisson}(\lambda_B)
 $$
 
 The defaults $B_{min}=1$ and $\lambda_B=3$ give an average of four buildings
-per neighborhood. For each neighborhood draw two hidden effects, $r_j\sim\mathcal N(0,1.0^2)$ (tower
+per neighborhood.
+
+Each building has an observed **project type**, urban renewal or a new area. For each
+neighborhood draw a hidden plan, $p_j\sim\mathcal N(0,3.0^2)$. A building is urban renewal
+with probability
+
+$$
+P(\text{urban renewal})=\operatorname{logistic}\left(1.8+1.0\,\tilde M_j
+-2.0\,\mathbb 1\{Z_j=\text{planned}\}+p_j\right),
+$$
+
+and is otherwise in a new area, where $\tilde M_j=(\text{median age}_j-31)/10$ and $Z_j$ is
+the school status. SES has no term. The strong plan makes one neighborhood's buildings mostly
+one type.
+
+Then draw two more hidden neighborhood effects, $r_j\sim\mathcal N(0,1.0^2)$ (tower
 propensity) and $t_j\sim\mathcal N(0,0.25^2)$ (texture). Each building is a tower with
 probability
 
 $$
-P(\text{tower})=\operatorname{logistic}\left(-2.35+0.7\,SES_j+0.3\,\tilde M_j
-+0.7\,\mathbb 1\{Z_j=\text{planned}\}+r_j\right),
+P(\text{tower})=\operatorname{logistic}\left(-1.6+0.7\,SES_j
+-1.0\,\mathbb 1\{\text{urban renewal}_b\}+r_j\right).
 $$
 
-where $\tilde M_j=(\text{median age}_j-31)/10$ and $Z_j$ is the school status. The type is
-hidden: it is not a dataset column. Then draw the apartment count:
+The building type (tower or texture) is hidden: unlike the project type, it is not a dataset
+column. Then draw the apartment count:
 
 $$
 A_b=\operatorname{clip}\left(\operatorname{round}\left(m\,e^{t_j+e_b}\right),A_{min},A_{max}\right),
@@ -223,8 +246,12 @@ $$
 
 with $m=30$ for a texture building and $m=90$ for a tower, so sizes are right-skewed (mean about
 40, median about 32). Here $A_{min}=8$ and $A_{max}=160$ are the
-`apartments_per_building_*` bounds. When exact counts are supplied in configuration, skip all
-the random draws of this step (the type, the size noise and the two hidden effects).
+`apartments_per_building_*` bounds.
+
+The draws run in this order: the building counts, $p_j$, the project types, $r_j$, $t_j$, the
+building types, $e_b$, then Step 3's room counts. Exact apartment counts supplied in
+configuration skip only $r_j$, $t_j$, the building types and $e_b$: the plan, the project
+types and the room counts are still drawn.
 
 ### Step 3: Room composition
 
@@ -257,17 +284,12 @@ the largest change at 6 rooms. Dividing by 2 keeps this rotation gradual. For
 example, when $q_b=1$, the four unnormalized multipliers are approximately
 $(0.61,1.00,1.65,2.72)$ before they are converted back to probabilities.
 
-Draw a building-specific mix:
-
-$$
-\mathbf r_b\sim\operatorname{Dirichlet}(30\mathbf w_b)
-$$
-
-Then draw integer room counts that sum to the building total:
+Draw integer room counts that sum to the building total, in one multinomial draw per
+building:
 
 $$
 (A_{b3},A_{b4},A_{b5},A_{b6})
-\sim\operatorname{Multinomial}(A_b,\mathbf r_b)
+\sim\operatorname{Multinomial}(A_b,\mathbf w_b)
 $$
 
 Assign those room labels to apartment IDs in random order.
@@ -279,19 +301,16 @@ Assign those room labels to apartment IDs in random order.
 | SES tilt | 0.35 per SES unit | Apartment size rises with SES |
 | Building-size tilt | -0.32 per log of size over 30 | Larger buildings hold smaller apartments |
 | Room distance divisor | 2 | Keeps the tilt gradual rather than moving nearly all mass to an extreme room count |
-| Dirichlet concentration | 30 | Allows building mixes to differ, while keeping them near their building's expectation |
 
 The neighborhood section and the definitions of $HH_{0.5}$ and $Age_{10}$ in §5 still describe
 the earlier simulator (before the realistic-simulator steps, 2026-11-24); they are stale until
 the reruns. The building and room-mix model above follows `docs/SIMULATOR_REALISM_PLAN.md` 11.1,
 11.4 and 12.4, Step 4's total-children model follows 12.1 and 12.4, and Step 5's cohort
 composition follows 13.1 and 13.4; the household-size reference and the constants solved at it
-follow 14.1 and 14.4. Step 5 states its own centring (median age 31, household size 3.18 per
-0.75).
+follow 14.1 and 14.4; the project type, the tower odds and the single multinomial follow 15.1 and
+15.4. Step 5 states its own centring (median age 31, household size 3.18 per 0.75).
 
-Increasing concentration makes buildings more alike; decreasing it creates
-more specialized buildings. The multinomial guarantees that room counts sum
-exactly to the configured apartment total.
+The multinomial guarantees that room counts sum exactly to the configured apartment total.
 
 ### Step 4: Total children per apartment
 
@@ -478,6 +497,7 @@ available. That does not mean every feature is a causal quantity.
 | Daycares | Proxy for family infrastructure and neighborhood family orientation |
 | School status | Proxy for education access; availability is not the same as quality or capacity |
 | Median age | Proxy for neighborhood lifecycle and household turnover |
+| Project type | Observed building attribute; no term in the children count or the cohort split yet |
 | $u_b,w_j,v_b$ | Internal shared heterogeneity creating within-group dependence |
 
 The synthetic random effects are independent of observed predictors, so Stage 1
@@ -603,6 +623,10 @@ Use a configurable measurement lag with a default of three years and a
 two-to-three-year scenario range. Three years places measurement after most
 initial filling. If the lag varies within a run or becomes shorter, add an
 explicit occupancy/fill curve rather than treating every building as full.
+
+Step 2 already draws an observed `project_type` (`urban_renewal` or `new_area`), but per
+building, with a hidden neighborhood plan, and with no term in the children count or the cohort
+split. The per-project design below is still future work.
 
 Introduce a project table because one project can contain multiple phased
 buildings. Draw one project type and inherit it at the building level:

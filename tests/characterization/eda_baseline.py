@@ -42,7 +42,7 @@ PLOT_INVENTORY = (
     "pearson_correlation_heatmap",
     "spearman_correlation_heatmap",
 )
-STRING_COLUMNS = ("building_id", "neighborhood_id", "school_status")
+STRING_COLUMNS = ("building_id", "neighborhood_id", "project_type", "school_status")
 
 
 def _file_hash(path: Path) -> str:
