@@ -139,7 +139,6 @@ class RoomMixSettings(_Settings):
     ses_tilt: float
     building_size_tilt: float
     room_distance_divisor: float = Field(gt=0)
-    dirichlet_concentration: float = Field(gt=0)
 
     @model_validator(mode="after")
     def validate_rooms_and_shares(self) -> RoomMixSettings:
@@ -158,10 +157,13 @@ class BuildingSettings(_Settings):
 
     buildings_per_neighborhood_min: int = Field(gt=0)
     buildings_per_neighborhood_rate: float = Field(gt=0)
+    urban_renewal_log_odds_intercept: float
+    urban_renewal_median_age_coef: float
+    urban_renewal_planned_school_coef: float
+    urban_renewal_plan_sd: float = Field(gt=0)
     tower_log_odds_intercept: float
     tower_ses_coef: float
-    tower_median_age_coef: float
-    tower_planned_school_coef: float
+    tower_urban_renewal_coef: float
     tower_propensity_sd: float = Field(gt=0)
     texture_apartments_median: float
     tower_apartments_median: float

@@ -71,8 +71,8 @@ def _tf(**overrides) -> FeatureTransformer:
                 "school_status",
                 transforms=(
                     OneHot(
-                        categories=("none", "existing", "planned"),
-                        reference_category="none",
+                        categories={"school_status": ("none", "existing", "planned")},
+                        drop="first",
                     ),
                 ),
             ),
@@ -102,6 +102,15 @@ def test_the_one_hot_drops_the_reference_level() -> None:
     assert "school_status_none" not in out.columns
     np.testing.assert_allclose(out["school_status_existing"], [0.0, 1.0, 0.0])
     np.testing.assert_allclose(out["school_status_planned"], [0.0, 0.0, 1.0])
+
+
+def test_a_one_hot_without_drop_keeps_every_level() -> None:
+    one_hot = OneHot(categories={"school_status": ("none", "existing", "planned")})
+    plan = Plan(name="one_hot", transforms=(one_hot,))
+    out = FeatureTransformer(column_plans=((plan, ["school_status"]),)).fit_transform(
+        _frame()
+    )
+    np.testing.assert_allclose(out["school_status_none"], [1.0, 0.0, 0.0])
 
 
 def test_a_relative_saturation_centers_on_log1p_of_the_mean() -> None:

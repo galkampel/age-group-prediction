@@ -46,6 +46,7 @@ def test_simulate_returns_the_dataset_with_the_canonical_columns() -> None:
         "median_age",
         "n_daycares_500m",
         "school_status",
+        "project_type",
         "3_rooms",
         "4_rooms",
         "5_rooms",

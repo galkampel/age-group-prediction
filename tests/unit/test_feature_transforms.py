@@ -14,7 +14,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 from sklearn.base import clone
 from sklearn.exceptions import NotFittedError
-from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.preprocessing import StandardScaler
 from sklearn.utils.estimator_checks import estimator_checks_generator
 
 from age_group_prediction import feature_engineering
@@ -45,7 +45,7 @@ _EVERY_MEMBER = (
     DomainMinMax(minimum=0.0, maximum=8.0),
     CenterByReferencePoint(reference_point=0.0),
     RelativeSaturation(),
-    OneHot(categories=("none", "existing", "planned"), reference_category="none"),
+    OneHot(categories={"school_status": ("none", "existing", "planned")}, drop="first"),
 )
 
 
@@ -77,36 +77,64 @@ def test_domain_min_max_rejects_an_empty_or_inverted_range() -> None:
         DomainMinMax(minimum=4.0, maximum=4.0)
 
 
-def test_one_hot_requires_categories_and_a_reference() -> None:
+def test_one_hot_requires_levels_for_each_column() -> None:
     with pytest.raises(ValidationError):
         OneHot()
-    with pytest.raises(ValidationError):
-        OneHot(categories=("none", "existing"))
+    with pytest.raises(ValidationError, match="at least one column"):
+        OneHot(categories={})
+    with pytest.raises(ValidationError, match="at least one level"):
+        OneHot(categories={"school_status": ()})
 
 
-def test_one_hot_rejects_a_reference_outside_its_categories() -> None:
-    with pytest.raises(ValidationError, match="reference_category"):
-        OneHot(categories=("none", "existing"), reference_category="planned")
-
-
-def test_one_hot_rejects_duplicate_categories() -> None:
+def test_one_hot_rejects_duplicate_levels() -> None:
     with pytest.raises(ValidationError, match="unique"):
-        OneHot(categories=("none", "none"), reference_category="none")
+        OneHot(categories={"school_status": ("none", "none")})
 
 
-def test_one_hot_orders_the_reference_first_so_drop_first_drops_it() -> None:
-    transform = OneHot(
-        categories=("existing", "planned", "none"), reference_category="none"
-    )
-    assert transform.ordered_categories == ("none", "existing", "planned")
+def test_one_hot_rejects_an_unsupported_drop() -> None:
+    with pytest.raises(ValidationError):
+        OneHot(categories={"school_status": ("none", "existing")}, drop="if_binary")
 
-    encoder = transform.build()
-    assert isinstance(encoder, OneHotEncoder)
-    encoded = encoder.fit_transform(np.array([["none"], ["existing"], ["planned"]]))
-    names = list(encoder.get_feature_names_out(["school_status"]))
-    assert names == ["school_status_existing", "school_status_planned"]
+
+# Not in alphabetical order: the mapping's order is the column order.
+_TWO_COLUMNS = {
+    "zone": ("rural", "urban"),
+    "school_status": ("none", "existing", "planned"),
+}
+_ROWS = np.array(
+    [["rural", "none"], ["urban", "existing"], ["rural", "planned"]], dtype=object
+)
+
+
+def test_one_hot_keeps_every_level_by_default() -> None:
+    encoder = OneHot(categories=_TWO_COLUMNS).build()
+    encoded = encoder.fit_transform(_ROWS)
+    assert list(encoder.get_feature_names_out(list(_TWO_COLUMNS))) == [
+        "zone_rural",
+        "zone_urban",
+        "school_status_none",
+        "school_status_existing",
+        "school_status_planned",
+    ]
+    np.testing.assert_array_equal(encoded[0], [1.0, 0.0, 1.0, 0.0, 0.0])
+
+
+def test_one_hot_drop_first_drops_each_columns_first_level() -> None:
+    encoder = OneHot(categories=_TWO_COLUMNS, drop="first").build()
+    encoded = encoder.fit_transform(_ROWS)
+    assert list(encoder.get_feature_names_out(list(_TWO_COLUMNS))) == [
+        "zone_urban",
+        "school_status_existing",
+        "school_status_planned",
+    ]
     # The reference row encodes as all-zero: its effect lives in the intercept.
-    np.testing.assert_array_equal(encoded[0], [0.0, 0.0])
+    np.testing.assert_array_equal(encoded[0], [0.0, 0.0, 0.0])
+
+
+def test_one_hot_refuses_an_undeclared_level() -> None:
+    encoder = OneHot(categories=_TWO_COLUMNS).build().fit(_ROWS)
+    with pytest.raises(ValueError, match="unknown categor"):
+        encoder.transform(np.array([["rural", "demolished"]], dtype=object))
 
 
 def test_extra_keys_are_rejected_rather_than_ignored() -> None:

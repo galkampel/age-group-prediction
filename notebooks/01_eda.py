@@ -181,7 +181,7 @@ def _():
         "6_rooms",
         "n_apartments",
     ]
-    categorical_feature_columns = ["school_status"]
+    categorical_feature_columns = ["school_status", "project_type"]
     cohort_target_columns = ["n_kindergarten", "n_elementary", "n_highschool"]
     target_columns = [*cohort_target_columns, "n_children_total"]
     return (
@@ -463,7 +463,14 @@ def _(eda_final_df, plt, sns, target_columns):
 
 
 @app.cell
-def _(eda_final_df, is_integer_dtype, numeric_feature_columns, plt, sns):
+def _(
+    categorical_feature_columns,
+    eda_final_df,
+    is_integer_dtype,
+    numeric_feature_columns,
+    plt,
+    sns,
+):
     feature_figure, feature_axes = plt.subplots(
         2, 4, figsize=(15, 8), layout="constrained"
     )
@@ -478,16 +485,17 @@ def _(eda_final_df, is_integer_dtype, numeric_feature_columns, plt, sns):
         )
         # axis.set_title(feature_column)
 
-    school_figure, school_axis = plt.subplots(figsize=(7, 4))
-    sns.countplot(
-        data=eda_final_df,
-        x="school_status",
-        order=sorted(eda_final_df["school_status"].unique()),
-        ax=school_axis,
-    )
-    school_axis.set_title("school_status frequency")
-    school_axis.set_xlabel("school_status")
-    school_axis.set_ylabel("count")
+    _, _axes = plt.subplots(1, 2, figsize=(12, 4))
+    for _axis, _column in zip(_axes, categorical_feature_columns, strict=True):
+        sns.countplot(
+            data=eda_final_df,
+            x=_column,
+            order=sorted(eda_final_df[_column].unique()),
+            ax=_axis,
+        )
+        _axis.set_title(f"{_column} frequency")
+        _axis.set_xlabel(_column)
+        _axis.set_ylabel("count")
 
 
     plt.show()
@@ -555,6 +563,12 @@ def _(eda_final_df, mo, pd, target_columns):
         target_columns=target_columns,
         feature_order=school_status_order,
     )
+    by_project_type_df = calc_average_feature_effect_on_targets(
+        eda_final_df,
+        feature_col="project_type",
+        target_columns=target_columns,
+        feature_order=["urban_renewal", "new_area"],
+    )
     # Compute target summaries by apartment-count
     by_apartment_bin_df = calc_average_feature_quantiles_on_targets(
         eda_final_df,
@@ -578,12 +592,79 @@ def _(eda_final_df, mo, pd, target_columns):
         [
             mo.md("### Target summary by school status"),
             by_school_status_df,
+            mo.md("### Target summary by project type"),
+            by_project_type_df,
             mo.md("### Target summary by apartment-count quantile"),
             by_apartment_bin_df.T,
             mo.md("### Target summary by room-composition quantile"),
             by_room_mix_bin_df.T,
             mo.md("### Neighborhood-level mean target summary"),
             by_neighborhood_df.describe(percentiles=[0.1, 0.5, 0.9]).round(3).T.drop(columns=["count"]),
+        ]
+    )
+    return
+
+
+@app.cell
+def _(cohort_target_columns, eda_final_df, mo, pd, room_columns):
+    # What the project type relates to: size, the room mix, the neighborhood
+    # and the children. The rates and shares take size out of the children.
+    _apartments = eda_final_df["n_apartments"]
+    _total = eda_final_df["n_children_total"]
+    _room_shares = eda_final_df[room_columns].div(_apartments, axis=0)
+    _neighborhood = eda_final_df[
+        ["ses", "avg_household_size", "median_age", "n_daycares_500m"]
+    ]
+    _children_per_apartment = (_total / _apartments).rename("children_per_apartment")
+    _cohort_shares = eda_final_df[cohort_target_columns].div(_total, axis=0)
+    _compared = pd.concat(
+        [
+            _apartments,
+            _room_shares.add_suffix("_share"),
+            _neighborhood,
+            _children_per_apartment,
+            _cohort_shares.add_suffix("_share"),
+        ],
+        axis=1,
+    )
+    _is_new_area = (eda_final_df["project_type"] == "new_area").astype(float)
+    project_type_relation_df = (
+        _compared.groupby(eda_final_df["project_type"])
+        .mean()
+        .T[["urban_renewal", "new_area"]]
+        .assign(**{"correlation with new_area": _compared.corrwith(_is_new_area)})
+        .round(3)
+    )
+    project_type_by_school_df = (
+        pd.crosstab(
+            eda_final_df["school_status"],
+            eda_final_df["project_type"],
+            normalize="index",
+        )
+        .reindex(
+            index=["none", "planned", "existing"], columns=["urban_renewal", "new_area"]
+        )
+        .round(3)
+    )
+    mo.vstack(
+        [
+            mo.md("### Project type: what it relates to"),
+            project_type_relation_df,
+            mo.md("### Project type by school status (row shares)"),
+            project_type_by_school_df,
+            mo.md(
+                """
+                The project type is known when a building is planned, and the
+                other features say little about it (the correlations above are
+                small). Renewal sits in older neighborhoods without a planned
+                school, and a new area has more towers, so it relates to median
+                age, school status and size. In this step the simulator gives it
+                no direct term in the children's count or the cohort split: its
+                relation to the children runs through those features. The models
+                take it now, so the feature set is fixed before step 7 gives it
+                its direct effect.
+                """
+            ),
         ]
     )
     return
@@ -1052,6 +1133,7 @@ def _(mo):
 
 @app.cell
 def _(
+    categorical_feature_columns,
     eda_config,
     eda_final_df,
     nonlinearity_target_columns,
@@ -1062,14 +1144,13 @@ def _(
     from sklearn.inspection import partial_dependence
 
     conditional_model_df = eda_final_df[numeric_feature_columns].astype(float).copy()
-    _school_indicator_df = pd.get_dummies(
-        eda_final_df["school_status"],
-        prefix="school_status",
+    _category_indicator_df = pd.get_dummies(
+        eda_final_df[categorical_feature_columns],
         drop_first=True,
         dtype=float,
     )
     conditional_model_df = pd.concat(
-        [conditional_model_df, _school_indicator_df],
+        [conditional_model_df, _category_indicator_df],
         axis=1,
     )
     conditional_model_feature_columns = conditional_model_df.columns.tolist()
@@ -2379,6 +2460,7 @@ def _(eda_config, mo, pd):
         "4_rooms_share",
         "5_rooms_share",
         "school_status",
+        "project_type",
     ]
 
     modeling_feature_schema_df = pd.DataFrame(
@@ -2445,6 +2527,13 @@ def _(eda_config, mo, pd):
                 "representation": "one-hot encode inside each training fold; use none as the reference for statistical models",
                 "functional_form": "category effects",
                 "interaction_candidate": "none proposed from EDA",
+            },
+            {
+                "feature": "project_type",
+                "type": "categorical (building level)",
+                "representation": "one-hot encode inside each training fold; use urban_renewal as the reference for statistical models",
+                "functional_form": "category effect",
+                "interaction_candidate": "none proposed from EDA (step 7 decides)",
             },
         ]
     )

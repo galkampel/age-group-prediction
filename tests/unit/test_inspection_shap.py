@@ -357,8 +357,10 @@ def test_total_times_probability_model_with_a_string_column(
                     name="school",
                     transforms=(
                         OneHot(
-                            categories=("none", "existing", "planned"),
-                            reference_category="none",
+                            categories={
+                                "school_status": ("none", "existing", "planned")
+                            },
+                            drop="first",
                         ),
                     ),
                 ),

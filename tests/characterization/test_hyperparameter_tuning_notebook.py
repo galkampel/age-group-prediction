@@ -25,6 +25,7 @@ import pytest
 from optuna.samplers import RandomSampler
 from sklearn.utils import Bunch
 
+from age_group_prediction.feature_engineering import OneHot
 from age_group_prediction.hyperparameter_tuning import (
     suggest_independent_cohorts_components,
     suggest_total_times_probability_components,
@@ -802,6 +803,39 @@ def test_a_shared_choice_is_one_draw_in_every_cohorts_component(
     for component in components:
         record = json.loads(json.dumps(component.to_dict()))
         assert record["feature_transformer"]["column_plans"]
+
+
+def test_every_feature_variant_declares_every_feature(notebook_defs: dict) -> None:
+    # FeatureTransformer drops a column no plan names, silently
+    # (remainder="drop"), so a feature a variant leaves out never reaches its
+    # model. Only the GLMs may leave out n_apartments: it is their exposure
+    # (FEATURE_TRANSFORMATIONS.md §8.2).
+    features = set(notebook_defs["X"].columns)
+    for name in ("COUNT_FEATURE_TRANSFORMERS", "PROBABILITY_FEATURE_TRANSFORMERS"):
+        for family, candidates in notebook_defs[name].items():
+            for key, transformer in candidates.items():
+                declared = set()
+                for _, plan_columns in transformer.column_plans:
+                    declared.update(plan_columns)
+                assert features - declared <= {"n_apartments"}, (family, key)
+
+
+def test_the_trees_keep_every_level_and_the_linear_models_drop_the_reference(
+    notebook_defs: dict,
+) -> None:
+    # Trees need no reference level; a linear model's coefficients read against
+    # the dropped one (FEATURE_TRANSFORMATIONS.md §4.6). A swap fits silently.
+    for name in ("COUNT_FEATURE_TRANSFORMERS", "PROBABILITY_FEATURE_TRANSFORMERS"):
+        for family, candidates in notebook_defs[name].items():
+            expected_drop = None if family.startswith("lgbm") else "first"
+            for key, transformer in candidates.items():
+                drops = [
+                    transform.drop
+                    for plan, _ in transformer.column_plans
+                    for transform in plan.transforms
+                    if isinstance(transform, OneHot)
+                ]
+                assert drops == [expected_drop], (family, key)
 
 
 @pytest.mark.parametrize(("share_hyperparams", "share_feature_transformer"), SHARING)

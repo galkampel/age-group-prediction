@@ -453,6 +453,74 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - The PR text is printed in the chat. Next: merge step 5, then merge `main` into
     `docs/project-summary`, then 6.0 (Fable 5.2) on `feat/realistic-project-type`. Record:
     realism plan 14.10.
+- **6.0 (2026-11-29, Fable 5.2).** Step 6's plan is `docs/SIMULATOR_REALISM_PLAN.md` §15, decisions
+  R36–R42; its record is 15.10. No simulator change. Step 5 is marked merged (PR #34, `575ba0e`).
+  - **The project type:** an observed building column, `urban_renewal` or `new_area`, drawn per
+    building from median age (+1.0 per decade), a planned school (−2.0) and a hidden neighborhood
+    plan (SD 3.0), with no SES term. 65% urban renewal; SES explains 0.5% of it.
+  - **The tower odds** read SES and the project type (−1.0 for renewal); the median-age and
+    planned-school terms go. Towers 21% in new areas, 11% in renewal, 14.6% overall.
+  - **The room mix:** the Dirichlet layer is removed. Measured: not essential (the level and the
+    split do not move; the shares stay far from a function of the neighborhood).
+  - **The user's choices** (two dialogs): most buildings are renewal, 65%; the mild age slope; no
+    planned-school hint in the tower odds; the intercept stays −0.74 and step 7 re-centres; the
+    notebooks follow in step 6 (6.3b), the old `ModelingSchema` stack is not extended.
+  - **Measured** (`.mlflow-check/realism/s6_room_mix.py`, `s6_project_type.py`, `s6_level.py`):
+    the 31-seed mean is 0.881 (step 5: 0.874; paired +0.007, SE 0.005), the split
+    27.0 / 38.1 / 35.0, the building counts equal on every seed.
+  - **The modeling side:** `FeatureTransformer` drops an undeclared column silently, so notebooks
+    02–04 need a second one-hot plan in each of 12 feature variants; `src` needs nothing.
+  - **The Fable consult:** ten findings; all taken except its 30% share and steeper age slope,
+    which the user decided otherwise.
+  - Reopened: R12, R13, R14 (reworded). R18 and R30 wait for step 7.
+  - Next: 6.1 (Opus 5.5).
+- **6.1 (2026-11-29, Opus 5.5; review Fable 5.2).** The project type, the tower odds on SES and the
+  project type, and the plain multinomial are in the code. The config and the unit and config tests
+  follow 15.4 and 15.5. The simulator reproduces 15.2's observable rows exactly; the building
+  counts at seeds 42 and 7 equal `main`'s. The one-type test's bound stays at 30% (18.4% with no
+  plan). `tests/unit`: 1427 passed. The review found no bugs; its findings are fixed or recorded.
+  - Next: 6.2 (Opus 5.5). Record: realism plan 15.10.
+- **6.2 (2026-11-29, Opus 5.5).** The level with the code equals 15.2: mean 0.8811, split
+  26.96 / 38.06 / 34.98, paired +0.0071 (SE 0.0049) against step 5 redrawn with `main`'s code. The
+  canonical config at seed 42 has mean 0.819 and zero share 0.525. All of 15.3's rules pass, with
+  no re-centring.
+  - 15.5's five validation tests are written, with margins measured under the mutations (renewal
+    by age at least 8 points; a tower gap of at least 3 points per SES tercile). Two old tower tests
+    are gone. `tests/validation/`: 60 passed.
+  - Next: 6.3a (Sonnet 5.5). Record: realism plan 15.10.
+- **6.3a (2026-11-30, Sonnet 5.5; plan review Fable 5.2).** The EDA fixture is regenerated: 8
+  fields changed, 44 did not, after `main`'s code reproduced the old one. The notebook pins did
+  not move. Full suite: 1556 passed, 1 skipped, 1 xfailed. No notebook test waits for 6.3b: they
+  cannot see the undeclared column. `SIMPLIFIED_MODEL_PLAN.md` follows 15.1 and 15.4;
+  `PARAMETER_REFERENCE.md` has two short notes. The removed fields remain only in plan records.
+  - Next: 6.3b (Opus 5.5). Record: realism plan 15.10.
+- **6.3b (2026-11-30, Opus 5.5; plan review Fable 5.2).** `project_type` is declared on the modeling
+  side: a second `OneHot` plan (reference `urban_renewal`) in all 12 feature variants of 02, 03
+  and 04; notebook 01 shows it, with the analysis of what it relates to (every correlation within
+  ±0.12) and the sentence on step 7.
+  - A guard test now catches a variant that leaves a column out. On one-type rows the GLM fit
+    gives the dummy a coefficient of 0, with no error.
+  - The three docs follow. Pins: 58 passed. Full suite: 1557 passed, 1 skipped, 1 xfailed.
+  - Decided after 6.3b (the user): one `OneHot` over both categoricals with an optional
+    `drop` (R43), the trees keeping every level; Fable 5.2 reviewed the design.
+  - Next: 6.3c (Opus 5.5), then 6.4. Record: realism plan 15.10.
+- **6.3c (2026-11-30, Opus 5.5; design and code reviews Fable 5.2).** One `OneHot` encodes both
+  categoricals: a mapping of columns to levels, the first the reference, and `drop` (R43).
+  - The trees keep every level; the linear variants drop the reference, so their matrices are
+    unchanged. `Plan.check_columns` refuses a one-hot plan applied to other columns or in
+    another order; a pin checks drop per family.
+  - Fable found no bugs; its findings are taken. Full suite: 1564 passed, 1 skipped, 1 xfailed.
+  - Part B must delete the LightGBM studies of the current config hash before the rerun.
+  - Next: 6.4 (Opus 5.5). Record: realism plan 15.10.
+- **6.4 (2026-11-30, Opus 5.5; plan review Fable 5.2).** The independent review found no defect in
+  the model, the config, the tests or the notebooks.
+  - Mutation check (`s6_4_review_check.py`, 15 mutations plus two controls): every mutation of
+    15.8's list fails its intended test; no gap. The order swap in the notebooks is refused when
+    04's fixture fits the models.
+  - Fixed: a long docstring line (`pipeline.py`), a stale comment (`building.py`), the README row,
+    the plan's status header and R43 in two places.
+  - The PR text is printed in the chat. Next: the PR, then merge `main` into
+    `docs/project-summary`, then 7.0 (Fable 5.2). Record: realism plan 15.10.
 
 ## 10. Verification
 

@@ -286,13 +286,29 @@ def test_the_reference_neighborhood_may_move_with_the_baselines() -> None:
 
 @pytest.mark.parametrize(
     ("field", "value"),
-    [("apartments_per_building_mean", 40), ("apartments_per_building_sd", 12.0)],
+    [
+        ("apartments_per_building_mean", 40),
+        ("apartments_per_building_sd", 12.0),
+        ("tower_median_age_coef", 0.3),
+        ("tower_planned_school_coef", 0.7),
+    ],
 )
 def test_a_removed_building_field_is_rejected(field: str, value: object) -> None:
     config = load_simulation_config(_config_path())
 
     with pytest.raises(ConfigError, match=rf"building.{field}"):
         config.with_overrides({"building": {field: value}})
+
+
+def test_the_removed_dirichlet_concentration_is_rejected() -> None:
+    config = load_simulation_config(_config_path())
+    room_mix = {
+        **config.building.room_mix.model_dump(),
+        "dirichlet_concentration": 30.0,
+    }
+
+    with pytest.raises(ConfigError, match=r"building.room_mix.dirichlet_concentration"):
+        config.with_overrides({"building": {"room_mix": room_mix}})
 
 
 def test_a_zero_apartment_minimum_is_rejected() -> None:
@@ -325,6 +341,7 @@ def test_a_building_median_outside_the_bounds_is_rejected(
 @pytest.mark.parametrize(
     "field",
     [
+        "urban_renewal_plan_sd",
         "tower_propensity_sd",
         "apartments_neighborhood_log_sd",
         "apartments_building_log_sd",

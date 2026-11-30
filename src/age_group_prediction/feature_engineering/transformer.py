@@ -14,7 +14,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import FunctionTransformer
 from sklearn.utils.validation import check_is_fitted
 
-from .transforms import Transform
+from .transforms import OneHot, Transform
 
 # One ColumnTransformer entry, in sklearn's (name, transformer, columns) form.
 # Columns are names, except in the interaction step's base entry, which
@@ -32,7 +32,8 @@ class Plan(BaseModel):
 
     The columns it applies to are declared beside it in
     :class:`FeatureTransformer`'s ``column_plans``, so one plan serves every
-    column that shares the treatment.
+    column that shares the treatment. A one-hot plan is the exception: its
+    ``OneHot`` names its own columns, and the pair must list exactly those.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -59,6 +60,22 @@ class Plan(BaseModel):
             elif transform.negative_output in ("depends_on_data", "never"):
                 negative_since = None
         return self
+
+    def check_columns(self, columns: Sequence[str]) -> None:
+        """Reject columns other than a ``OneHot``'s own, or in another order.
+
+        The encoder matches levels to columns by position: swapped columns that
+        share levels would be encoded against the wrong reference silently.
+        """
+        for transform in self.transforms:
+            if not isinstance(transform, OneHot):
+                continue
+            declared = list(transform.categories)
+            if list(columns) != declared:
+                raise ValueError(
+                    f"Plan {self.name!r} one-hot encodes {declared}, in that order, "
+                    f"but is applied to {list(columns)}"
+                )
 
     def build(self) -> TransformerMixin | Pipeline | str:
         """Return the transformer for this plan's ``ColumnTransformer`` entry."""
@@ -146,7 +163,8 @@ class FeatureTransformer(TransformerMixin, BaseEstimator):
 
         Only mistakes nothing else catches: everything scikit-learn rejects at
         fit is left to it, and whether the exposure is also a predictor is the
-        caller's modeling choice, not this class's.
+        caller's modeling choice, not this class's. One-hot columns are checked
+        by :meth:`Plan.check_columns`.
         """
         if not self.column_plans and self.remainder == "drop":
             # A legal but empty matrix, shape (n, 0), which nobody complains about.
@@ -167,6 +185,7 @@ class FeatureTransformer(TransformerMixin, BaseEstimator):
                 # ColumnTransformer skips an entry that selects nothing, so
                 # the plan would vanish from the matrix without an error.
                 raise ValueError(f"Plan {plan.name!r} is applied to no columns")
+            plan.check_columns(columns)
 
     def fit(self, X: pd.DataFrame, y: object = None) -> FeatureTransformer:
         """Learn the transforms from ``X`` and record the resulting columns."""
@@ -194,7 +213,7 @@ class FeatureTransformer(TransformerMixin, BaseEstimator):
 
     def to_dict(self) -> dict[str, Any]:
         """The declaration as plain JSON data: each plan's dump with its columns, the interactions', the remainder."""
-        # mode="json": tuples (a plan's transforms, a one-hot's categories) as lists.
+        # mode="json": tuples (a plan's transforms, a one-hot's levels) as lists.
         return {
             "column_plans": [
                 {"plan": plan.model_dump(mode="json"), "columns": list(columns)}

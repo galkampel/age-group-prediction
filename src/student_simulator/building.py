@@ -40,13 +40,15 @@ class BuildingSimulator:
         """Sample the buildings of each neighborhood and their room counts.
 
         Draws, in order: a building count per neighborhood; all the
-        neighborhoods' hidden tower propensities, then all their hidden
-        log-size textures; one uniform per building for its hidden type
-        (texture or tower), then one normal per building for its log size;
-        then per building a Dirichlet room mix (tilted by SES, household size
-        and the building's size) and a multinomial split of the total into
-        room counts. Configured overrides replace the counts
-        and, for the apartment totals, all of the type and size draws.
+        neighborhoods' hidden plans, then one uniform per building for its
+        project type (urban renewal or a new area); all the neighborhoods'
+        hidden tower propensities, then all their hidden log-size textures;
+        one uniform per building for its hidden type (texture or tower), then
+        one normal per building for its log size; then one multinomial call
+        that splits every building's total into room counts around its
+        expected mix (tilted by SES, household size and the building's size).
+        Configured overrides replace the counts and, for the apartment totals,
+        the type and size draws; the project type is always drawn.
 
         Args:
             neighborhoods_df: Public neighborhood rows containing IDs, SES,
@@ -55,8 +57,8 @@ class BuildingSimulator:
                 created from the configured simulation seed.
 
         Returns:
-            One row per building with neighborhood foreign key, wide room-count
-            columns, and total apartment count.
+            One row per building with neighborhood foreign key, project type,
+            wide room-count columns, and total apartment count.
 
         Raises:
             ConfigError: If configured overrides do not match generated owner
@@ -75,7 +77,7 @@ class BuildingSimulator:
             neighborhoods_df,
             buildings_per_neighborhood,
         )
-        # One row of neighborhood context per building, shared by both stages.
+        # One row of neighborhood context per building, shared by the draws below.
         context = buildings_df.merge(
             neighborhoods_df[
                 [
@@ -90,10 +92,13 @@ class BuildingSimulator:
             how="left",
             validate="many_to_one",
         )
+        is_urban_renewal = self._sample_project_type(
+            context, buildings_per_neighborhood, generator
+        )
         # Sample apartment totals and room counts for each building, honoring any
         # configured overrides.
         apartment_totals = self._sample_apartment_totals(
-            context, buildings_per_neighborhood, generator
+            context, buildings_per_neighborhood, is_urban_renewal, generator
         )
         room_counts = self._sample_room_counts(
             context,
@@ -101,6 +106,9 @@ class BuildingSimulator:
             generator,
         )
 
+        buildings_df["project_type"] = np.where(
+            is_urban_renewal, "urban_renewal", "new_area"
+        )
         for index, room in enumerate(self._room_mix.supported_rooms):
             buildings_df[f"{room}_rooms"] = room_counts[:, index].astype(int)
         buildings_df["n_apartments"] = apartment_totals.astype(int)
@@ -156,10 +164,47 @@ class BuildingSimulator:
             )
         return pd.DataFrame(rows)
 
+    def _sample_project_type(
+        self,
+        context: pd.DataFrame,
+        buildings_per_neighborhood: np.ndarray,
+        rng: np.random.Generator,
+    ) -> np.ndarray:
+        """Return whether each building is urban renewal (else a new area).
+
+        The log-odds read median age, a planned school and a hidden
+        neighborhood plan, which is not returned. There is no SES term.
+        """
+        settings = self._settings
+        # Context rows run neighborhood by neighborhood (see _build_rows), so
+        # repeating each neighborhood's draw by its count aligns it.
+        plan = np.repeat(
+            rng.normal(
+                0.0,
+                settings.urban_renewal_plan_sd,
+                len(buildings_per_neighborhood),
+            ),
+            buildings_per_neighborhood,
+        )
+        median_age_scaled = scale_median_age(
+            context["median_age"].to_numpy(),
+            reference=self._transforms.median_age_reference,
+            scale=self._transforms.median_age_scale,
+        )
+        log_odds = (
+            settings.urban_renewal_log_odds_intercept
+            + settings.urban_renewal_median_age_coef * median_age_scaled
+            + settings.urban_renewal_planned_school_coef
+            * (context["school_status"] == "planned").to_numpy()
+            + plan
+        )
+        return rng.random(len(context)) < expit(log_odds)
+
     def _sample_apartment_totals(
         self,
         context: pd.DataFrame,
         buildings_per_neighborhood: np.ndarray,
+        is_urban_renewal: np.ndarray,
         rng: np.random.Generator,
     ) -> np.ndarray:
         """Return apartment totals per building.
@@ -179,9 +224,9 @@ class BuildingSimulator:
             return np.asarray(override, dtype=int)
 
         settings = self._settings
-        # Context rows run neighborhood by neighborhood (see _build_rows), so
-        # repeating each neighborhood's draw by its count aligns it.
         n_neighborhoods = len(buildings_per_neighborhood)
+        # Each neighborhood's draw is repeated by its count, as in
+        # _sample_project_type.
         tower_propensity = np.repeat(
             rng.normal(0.0, settings.tower_propensity_sd, n_neighborhoods),
             buildings_per_neighborhood,
@@ -192,17 +237,10 @@ class BuildingSimulator:
             ),
             buildings_per_neighborhood,
         )
-        median_age_scaled = scale_median_age(
-            context["median_age"].to_numpy(),
-            reference=self._transforms.median_age_reference,
-            scale=self._transforms.median_age_scale,
-        )
         tower_log_odds = (
             settings.tower_log_odds_intercept
             + settings.tower_ses_coef * context["ses"].to_numpy()
-            + settings.tower_median_age_coef * median_age_scaled
-            + settings.tower_planned_school_coef
-            * (context["school_status"] == "planned").to_numpy()
+            + settings.tower_urban_renewal_coef * is_urban_renewal
             + tower_propensity
         )
         is_tower = rng.random(n_buildings) < expit(tower_log_odds)
@@ -232,9 +270,8 @@ class BuildingSimulator:
         """Sample integer room counts whose rows equal apartment totals.
 
         The configured tilt (SES, household size and the building's size
-        relative to the texture median) defines expected room probabilities.
-        A building-specific Dirichlet draw adds composition heterogeneity, and
-        a multinomial draw converts that mix into exact integer counts.
+        relative to the texture median) defines expected room probabilities;
+        one multinomial draw per building turns them into exact integer counts.
         """
         # Scale household size to the model reference before combining it with
         # SES and the building's size in the room-mix tilt.
@@ -257,20 +294,4 @@ class BuildingSimulator:
                 apartment_totals / self._settings.texture_apartments_median
             ),
         )
-
-        room_counts = np.zeros(
-            (len(context), len(room_config.supported_rooms)),
-            dtype=int,
-        )
-        for index, n_apartments in enumerate(apartment_totals):
-            # Concentration controls variation around the building's expected
-            # mix; multinomial sampling preserves the apartment total.
-            alpha = (
-                room_config.dirichlet_concentration
-                * expected_probs[index]
-            )
-            building_mix = rng.dirichlet(alpha)
-            room_counts[index] = rng.multinomial(
-                int(n_apartments), building_mix
-            )
-        return room_counts
+        return rng.multinomial(apartment_totals, expected_probs)
