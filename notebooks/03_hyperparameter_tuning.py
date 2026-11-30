@@ -492,6 +492,15 @@ def _(
             ),
         ),
     )
+    one_hot_project_type_plan = Plan(
+        name="one_hot_project_type",
+        transforms=(
+            OneHot(
+                categories=("urban_renewal", "new_area"),
+                reference_category="urban_renewal",
+            ),
+        ),
+    )
     square_around_zero_plan = Plan(
         name="square_around_0",
         transforms=(CenterByReferencePoint(reference_point=0.0), Quadratic()),
@@ -504,6 +513,7 @@ def _(
         ROOM_SHARES,
         center_scale_by_tenth_plan,
         one_hot_plan,
+        one_hot_project_type_plan,
         passthrough_plan,
         relative_saturation_plan,
         scale_by_two_plan,
@@ -519,6 +529,7 @@ def _(
     ROOM_SHARES,
     center_scale_by_tenth_plan,
     one_hot_plan,
+    one_hot_project_type_plan,
     passthrough_plan,
     relative_saturation_plan,
     scale_by_two_plan,
@@ -538,6 +549,7 @@ def _(
         column_plans=(
             (passthrough_plan, tree_numerics),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         )
     )
     # §8.1's SES-quadratic variant.
@@ -546,6 +558,7 @@ def _(
             (passthrough_plan, tree_numerics),
             (square_around_zero_plan, ["ses"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         )
     )
 
@@ -557,6 +570,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
     )
     # §8.5: candidates 2-4, each changing the count model's plans once.
@@ -566,6 +580,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
             (square_around_zero_plan, ["ses"]),
         ),
     )
@@ -575,6 +590,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (relative_saturation_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
     )
     count__room_share_x_household_size = FeatureTransformer(
@@ -583,6 +599,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=tuple(
             Interaction(left=share, right="avg_household_size") for share in ROOM_SHARES
@@ -595,6 +612,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=tuple(
             Interaction(left=share, right="ses") for share in ROOM_SHARES
@@ -606,6 +624,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=(
             *(
@@ -624,6 +643,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (relative_saturation_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
     )
     probability__room_share_x_median_age = FeatureTransformer(
@@ -632,6 +652,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=tuple(
             Interaction(left=share, right="median_age") for share in ROOM_SHARES
@@ -646,6 +667,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=tuple(
             Interaction(left=share, right="n_daycares_500m") for share in ROOM_SHARES
@@ -657,6 +679,7 @@ def _(
             (center_scale_by_tenth_plan, list(ROOM_SHARES)),
             (scale_by_two_plan, ["n_daycares_500m"]),
             (one_hot_plan, ["school_status"]),
+            (one_hot_project_type_plan, ["project_type"]),
         ),
         interactions=(
             *(Interaction(left=share, right="median_age") for share in ROOM_SHARES),

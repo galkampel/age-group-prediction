@@ -31,7 +31,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > **Step 6 (2026-11-29):** the observed building column `project_type` (urban renewal or new
 > area), the tower odds on SES and project type, and the room mix without its Dirichlet layer,
 > planned in §15 on `feat/realistic-project-type`; decisions R36–R42. Ordered by
-> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3a done. Next: 6.3b (Opus 5.5). The record
+> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3b done. Next: 6.3c (Opus 5.5), then 6.4. The record
 > is 15.10.
 
 ## 1. Decisions
@@ -80,6 +80,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 | R40 | Step 6 (user, 2026-11-29): the children intercept stays **−0.74**. 6.2 measures the level and the paired difference against step 5 and records them; step 7 changes the children model and re-centres (R24). R35 and step 5's anchor tests stand. |
 | R41 | Step 6 (user, 2026-11-29): the column is declared on the modeling side in this step (notebooks 01–04, their pin tests, the feature docs), as its own sub-task. The old `ModelingSchema` stack, which only tests use, is not extended: it ignores the column. |
 | R42 | Step 6: the project type has no term in the room mix and none in the building's size; it acts on size only through the tower odds. A direct room-mix term is a lead (15.7). |
+| R43 | Step 6 (user, 2026-11-30, 6.3c): **one `OneHot` over every categorical column.** `categories` maps each column to its declared levels, the first being the reference; `drop="first"` drops it (the GLMs and the logistic model), `drop=None` keeps every level (the trees: they need no reference). A one-hot plan is applied to exactly the mapping's columns, in its order, checked at fit. `reference_category` and `unknown_policy` go: an unknown level always raises. Supersedes 6.3b's second plan; the old `FeatureSpec` stack keeps its own category spec. |
 
 ## 2. Step 1: the neighborhood model
 
@@ -3006,7 +3007,8 @@ notebook pins are measured; the row counts should hold (the building counts do).
 | 6.1 | The config (15.4), the project-type draw, the tower odds and the multinomial (15.1), the unit and config tests (15.5), a check script against 15.2 | Opus 5.5 | a review subagent (Fable 5.2) | x |
 | 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | x |
 | 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | x |
-| 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | |
+| 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | x |
+| 6.3c | One `OneHot` over both categoricals, `drop` optional (R43): src, its unit tests, notebooks 02–04 and a drop pin, the docs | Opus 5.5 | no (Fable 5.2 reviewed the design) | |
 | 6.4 | An independent review of the whole step against §15, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 6.1 changes the draw order, the config and the oracle together. 6.2 has fixed
@@ -3037,10 +3039,45 @@ is the one read not anchored on the implementation.
       grep of `docs/` (not `docs/archive/`) for the removed fields is recorded.
 
 **6.3b. Done when:**
-- [ ] Notebooks 02, 03 and 04 declare the project-type plan in every feature variant; 01 shows
+- [x] Notebooks 02, 03 and 04 declare the project-type plan in every feature variant; 01 shows
       the column (15.6). No notebook is run with a click and nothing is logged.
-- [ ] The notebook pin tests and the full suite pass (output shown).
-- [ ] The three docs follow; the one-type fold check is recorded.
+- [x] The notebook pin tests and the full suite pass (output shown).
+- [x] The three docs follow; the one-type fold check is recorded.
+
+**6.3c. Done when** (R43; the design reviewed by Fable 5.2 against the code, 2026-11-30):
+- [ ] `transforms.py`: `OneHot(categories: dict[str, tuple[str, ...]], drop: Literal["first"] |
+      None = None)`; its validator: a non-empty mapping, at least one level per column, unique
+      levels; `build()` gives `OneHotEncoder(categories=[...per column...], drop=self.drop,
+      sparse_output=False, handle_unknown="error")`. `reference_category`, `ordered_categories`,
+      `unknown_policy`, `UnknownCategoryPolicy` and `_SKLEARN_HANDLE_UNKNOWN` (with its comment)
+      are gone.
+- [ ] `transformer.py`: `validate()` refuses a one-hot plan applied to other columns than
+      `list(categories)`, in that order, naming both; one sentence each in `validate()`'s and
+      `Plan`'s docstrings (a one-hot plan names its own columns).
+- [ ] Unit tests (`test_feature_transforms.py`, `test_transformer_spec.py`,
+      `test_feature_transformer.py`, `test_inspection_shap.py`, `test_inspection_permutation.py`):
+      the constructors (`drop="first"` where a linear model is fitted); the reference test
+      deleted; per `drop` setting, the names out over two columns and the reference's all-zero
+      row; an unsupported `drop` rejected; the wrong-columns check over an extra, a missing and a
+      swapped column, and a two-column fit that works.
+- [ ] Notebooks 02, 03, 04, identically: `CATEGORIES` (`school_status`: none, existing, planned;
+      `project_type`: urban_renewal, new_area) and two plans in the plans cell, `one_hot_plan`
+      (`drop=None`) and `one_hot_drop_first_plan`; one pair `(plan, list(CATEGORIES))` per
+      variant, the trees (`tree`, `tree__ses_quadratic`) taking `one_hot_plan`, the other ten
+      `one_hot_drop_first_plan`. 03 and 04 stay equal as text. The GLM and logistic design
+      matrices are unchanged (the same columns in the same order).
+- [ ] A pin in `test_hyperparameter_tuning_notebook.py`: every LightGBM family's variant has
+      `drop=None`, every other `drop="first"`.
+- [ ] Docs: `FEATURE_TRANSFORMATIONS.md` (§3.1's trees row: every level kept, so `none` takes one
+      split; §4.6; §7; §8.0's plans and §8.1/§8.2's pairs), `HYPERPARAMETER_TUNING.md` and
+      `MODEL_INSPECTION.md` (their dated examples keep their code; one note each);
+      `docs/FEATURE_ENGINEERING.md` and `MODELING_GUIDE.md` are the old stack's and stay.
+- [ ] Static checks (ruff; mypy on the two src files with `--cache-dir` in
+      `.mlflow-check/realism/`), the unit tests of the five files and the notebook pins, then
+      the full suite, each once.
+- [ ] Recorded for part B: stored studies are not keyed on the feature transformers, so the
+      LightGBM studies of the current config hash must be deleted before the rerun; 04's guard
+      refuses every earlier run (the one-hot dump changed).
 
 **6.4. Done when:**
 - [ ] The step is reviewed against 15.1–15.6 as a new reader, and for simplicity; each finding is
@@ -3049,7 +3086,8 @@ is the one read not anchored on the implementation.
       planned-school term dropped; an SES term added to the project type; the plan SD near zero;
       the tower's renewal term flipped; the same dropped; an old tower term (median age, the
       planned school) left in; the Dirichlet left in; the column missing under the override; the
-      project-type plan missing from one feature variant of one notebook.
+      project-type plan missing from one feature variant of one notebook; a tree variant given
+      `drop="first"`; a one-hot plan applied to its columns in another order.
 - [ ] The PR title, body, squash text, branch deletion and the commands for step 7's branch are
       printed in the chat.
 
@@ -3063,7 +3101,8 @@ is the one read not anchored on the implementation.
 | 6.2 (Opus 5.5) | `Sub-task 6.2 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.2, 15.3, 15.5's validation tests, 15.8, 15.10), .mlflow-check/realism/s5_level.py as the form, s5_level.out and s6_level.out. Write and run once .mlflow-check/realism/s6_2_level.py: the 31-seed benchmark level beside 15.2, the paired difference against step 5's per-seed values, then the canonical config at seed 42 and on the 31 seeds. Apply 15.3's stop rules; no re-centring (R40). Then write the validation tests of 15.5 in tests/validation/test_building_statistics.py (delete and replace the two that 15.5 names) and run tests/validation/ once. Tick 6.2's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 6.3a (Sonnet 5.5) | `Sub-task 6.3a (Sonnet 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.5 characterization, 15.6, 15.8, 15.10) and 14.10's 5.3 entry, with .mlflow-check/realism/s5_regenerate_eda_fixture.py and s5_measure_pins.py as the form. Add project_type to STRING_COLUMNS in tests/characterization/eda_baseline.py; regenerate the EDA fixture and measure the three notebook pins with s6_ copies of those scripts; explain each diff; run the full test suite once and name the notebook tests that wait for 6.3b; update docs/SIMPLIFIED_MODEL_PLAN.md and docs/PARAMETER_REFERENCE.md, and record a grep of docs/ (not docs/archive/) for the three removed fields. Keep the s6_ scripts as short and plain as step 5's. Tick 6.3a's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 6.3b (Opus 5.5) | `Sub-task 6.3b (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §15 (15.6's modeling-side table, 15.8, 15.10), the plans cell and the feature-variants cell of notebooks/02_objective_eda.py, 03_hyperparameter_tuning.py and 04_model_inspection.py, tests/characterization/test_hyperparameter_tuning_notebook.py and test_model_inspection_notebook.py (the cross-notebook pins), and notebooks/01_eda.py where it handles school_status. Declare a second OneHot plan for project_type (urban_renewal, new_area) and add it to every feature variant, identically in 02, 03 and 04; show the column in 01 beside school status, with one sentence that its direct effect on the children arrives in step 7. Do not extend ModelingSchema (R41). Do not click any notebook button and log nothing. Write and run once .mlflow-check/realism/s6_3b_one_type_fold.py: one GLM variant fitted on a fold that holds one project type only; record what happens. Static checks, then the notebook pin tests and the full suite once. Update FEATURE_TRANSFORMATIONS.md, MODEL_INSPECTION.md and HYPERPARAMETER_TUNING.md. Tick 6.3b's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
-| 6.4 (Opus 5.5) | `Sub-task 6.4 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R36-R42) and §15 as a new reader, and 14.10's 5.4 entry with .mlflow-check/realism/s5_review_check.py as the form. Review the whole step (git diff main) against 15.1-15.6, and also for overcomplication and readability; reproduce each finding before fixing it. Run the mutation check of 15.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 7 on its branch. Tick 6.4's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.3c (Opus 5.5) | `Sub-task 6.3c (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R43) and §15 (15.8's 6.3c list, 15.10's 6.3b entry), src/age_group_prediction/feature_engineering/transforms.py (OneHot) and transformer.py (Plan, FeatureTransformer.validate), the OneHot tests in tests/unit/ (test_feature_transforms, test_transformer_spec, test_feature_transformer, test_inspection_shap, test_inspection_permutation), and the plans and feature-variants cells of notebooks 02, 03 and 04 with their pin tests. Implement R43 as 15.8's 6.3c list says: one OneHot with a column-to-levels mapping and an optional drop, the order check in validate(), the unit tests, the two plans in the notebooks (trees drop=None, the rest drop='first'), the drop pin, the docs. Do not touch the old FeatureSpec stack. Do not click any notebook button and log nothing. Static checks, then the touched unit tests and the notebook pins, then the full suite, each once. Tick 6.3c's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 6.4 (Opus 5.5) | `Sub-task 6.4 (Opus 5.5). On feat/realistic-project-type. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R36-R43) and §15 as a new reader, and 14.10's 5.4 entry with .mlflow-check/realism/s5_review_check.py as the form. Review the whole step (git diff main) against 15.1-15.6, and also for overcomplication and readability; reproduce each finding before fixing it. Run the mutation check of 15.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands to start step 7 on its branch. Tick 6.4's boxes, add its entry to 15.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 
 After the PR is merged: merge `main` into `docs/project-summary`, then step 7
 (`docs/NEXT_PHASE_PLAN.md` §3.1, sub-task 7.0, Fable 5.2), planned here as §16.
@@ -3287,3 +3326,84 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
 - **Static checks:** ruff check passes on `eda_baseline.py`; the format findings equal
   `main`'s, none on the changed line.
 - Next: 6.3b (Opus 5.5).
+
+#### 6.3b (2026-11-30, Opus 5.5; plan review Fable 5.2)
+- **Plan review** (the user's ask, read-only, Fable 5.2): all 14 findings taken. Among them: one
+  table and a crosstab in 01 rather than four outputs; the guard test's name; the stale
+  "only building-level" statements in `FEATURE_TRANSFORMATIONS.md`; the doc examples stamped as
+  run keep their code.
+- **The user's choices** (the dialog): the reference `urban_renewal`; one guard test; the dated
+  example of `MODEL_INSPECTION.md` kept, its prose notes the ten columns; notebook 01 shows why
+  the column belongs in the models, through its relation to size, the room mix and the other
+  features. `PLOT_INVENTORY` in `eda_baseline.py` is left as it is: it is a semantic-only record
+  of the old Jupyter baseline, and no test reads it against 01.
+- **Notebooks 02, 03, 04** (`s6_3b_edit_notebooks.py`, each match counted):
+  - `one_hot_project_type_plan` (`OneHot(("urban_renewal", "new_area"), reference
+    "urban_renewal")`) is in the plans cell, and its pair follows the school pair in all 12
+    feature variants;
+  - 03's and 04's cells are equal as text;
+  - 04's SHAP comment says ten columns.
+- **Notebook 01:**
+  - the categorical list takes the column, which feeds the unique counts;
+  - two count plots in one figure, and a target summary by project type;
+  - a new cell, "what it relates to": a table and a crosstab, with the reading and the sentence
+    on step 7;
+  - the conditional models' dummies come from both categoricals;
+  - the handoff list and its table each take a row.
+- **The guard test** (`test_every_feature_variant_declares_every_feature`): every candidate of
+  03 declares every column of `X`, except `n_apartments` for the GLMs. It was written first and
+  failed at its assert (`s6_3b_guard_before.txt`). 02 and 04 are covered through the pins.
+- **`s6_3b_eda_project_type.py`** (01 run once as a script; `.out`): the notebook runs end to
+  end.
+  - *Renewal / new area:*
+
+    | | Renewal | New area | Correlation with new area |
+    |---|---|---|---|
+    | `n_apartments` | 38.1 | 44.1 | +0.114 |
+    | median age | 31.1 | 29.9 | −0.106 |
+    | SES | 0.00 | −0.16 | −0.091 |
+    | children per apartment | 0.868 | 0.922 | +0.049 |
+    | kindergarten share | 0.254 | 0.268 | +0.053 |
+
+  - *Other correlations:* the room shares are within ±0.05, and every other row of the table is
+    smaller still in magnitude.
+  - *New-area share by school status:* none 24.3%, planned 54.9%, existing 35.1%.
+- **`s6_3b_one_type_fold.py`** (the notebooks' table, 1523 rows; run once; `.out`):
+  - *The real folds:* the random folds always hold both types; the smallest minority count in a
+    validation fold is 58.
+  - *One-type neighborhoods:* 42.0% of them hold one type only, which matters for a grouped split.
+  - *The fits:* `glm_base` with the plan, as a Poisson GLM of the total with the exposure.
+
+    | Fitted on | Rows | New-area coefficient | Deviance: renewal | Deviance: new area | Deviance: all |
+    |---|---|---|---|---|---|
+    | all | 913 | 0.0062 | 6.142 | 7.429 | 6.576 |
+    | renewal only | 583 | 0.0000 | 6.143 | 7.363 | 6.555 |
+    | new area only | 330 | 0.0000 | 6.205 | 7.584 | 6.671 |
+
+  - *What happens:* nothing raises. A constant dummy gets coefficient 0 under the L2 penalty, and
+    the intercept carries the level. On all rows the coefficient is near 0, as step 6's simulator
+    has no direct term.
+- **Docs:**
+  - `FEATURE_TRANSFORMATIONS.md` (`s6_3b_edit_feature_doc.py`, 20 edits, each matched once):
+    §3.1, §4.6 (retitled; the reference), §5 (the columns, a "why it is in" bullet, the dummy
+    count), §6.1 (the building level, consequences 1 and 3), §7 (a row; the interactions row),
+    §8.0's plan, and §8.1's and §8.2's pairs. The reference statistics are pre-realism and are
+    left as they were;
+  - `HYPERPARAMETER_TUNING.md` (stamped as run): a note under the candidates, with no code
+    change;
+  - `MODEL_INSPECTION.md`: a note on the ten columns (1,024 evaluations per row).
+- **Static checks** (`s6_3b_static_checks.out`, findings on changed lines only):
+  - ruff check: RUF059 fixed (an unused figure); PLR1711 (the bare `return` marimo writes in
+    every cell) is left, as on `main`;
+  - ruff format: the new lines were fixed; the remaining hunks are `main`'s lines.
+- **Tests:**
+  - the two notebook pin files: 58 passed (`s6_3b_pins_output.txt`);
+  - the full suite, once: 1557 passed, 1 skipped, 1 xfailed, in 11 min 20 s
+    (`s6_3b_pytest_output.txt`; 6.3a: 1556, plus the guard test).
+- **Leads for 6.4:**
+  - only the L2 Poisson was checked. At `alpha=0`, under a grouped split, the NB2 fit (a
+    statsmodels fit without a penalty) would see an all-one dummy exactly collinear with the
+    intercept;
+  - the mutation "the plan missing from one variant" is now caught by the guard test (03) or the
+    pins (02, 04).
+- Next: 6.3c (Opus 5.5): one `OneHot` with an optional `drop` (R43, decided after 6.3b).

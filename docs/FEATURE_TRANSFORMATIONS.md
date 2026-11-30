@@ -119,12 +119,12 @@ reparameterization.
 
 All 8 numeric columns (`ses`, `avg_household_size`, `median_age`,
 `n_daycares_500m`, `n_apartments`, and the 4-, 5- and 6-room shares) plus
-`school_status`.
+`school_status` and `project_type`.
 
 | Transform | Effect on the trees | Decision |
 |---|---|---|
 | Z-scoring, min-max, fixed anchors | None: monotone, identical splits | **Not used.** Keep raw |
-| One-hot `school_status` (reference `none` dropped) | Required, because LightGBM needs numeric input. `none` is the row with both dummies at 0, so isolating it takes two splits. Dropping a reference is unnecessary for trees but harmless. | **Keep.** This is the only required transform. Alternatives: an ordinal code `none`=0 < `planned`=1 < `existing`=2, or native categorical support; with 3 levels the difference is negligible |
+| One-hot `school_status` (reference `none` dropped) and `project_type` (reference `urban_renewal` dropped) | Required, because LightGBM needs numeric input. `none` is the row with both dummies at 0, so isolating it takes two splits. Dropping a reference is unnecessary for trees but harmless. | **Keep.** These are the only required transforms. Alternatives for `school_status`: an ordinal code `none`=0 < `planned`=1 < `existing`=2, or native categorical support; with 3 levels the difference is negligible |
 | `log1p` daycares | None: monotone, so the partition of the training rows is identical. Only the thresholds move, which can change predictions for counts falling between observed values. | **Drop the `tree__daycare_log1p` candidate:** it can't be distinguished from the linear form |
 | `ses` squared | Adds a **non-monotone** column while keeping `ses`: $(\text{ses}-c)^2$ orders buildings by their distance from $c$, so one split isolates both tails where `ses` alone needs two. Useless if $c$ lies outside the data range, since $x^2$ is then monotone | **Keep as a candidate.** Center at the SES reference point 0.0 (Section 3.2) |
 | SES B-spline | **Removes `ses`** and replaces it with 5 overlapping basis columns ([fitted_features.py:285-290](../src/age_group_prediction/fitted_features.py#L285-L290)), so no column orders buildings by SES and a simple SES threshold has to be approximated across columns | **Rejected** |
@@ -431,12 +431,16 @@ only sets the unit.
   $(x-2.6)/0.25$ and $(x-37)/4$. Either choice is defensible; z-scoring is
   the pragmatic default.
 
-### 4.6 `school_status`
+### 4.6 `school_status` and `project_type`
 
 One-hot with the schema reference `none` dropped, unscaled. The dummies are
 already interpretable ("existing vs. no school"), and scaling them would only
 obscure that. The cost is that they are shrunk 4 to 6 times harder than the
 z-scored columns (Section 4.8), which is accepted.
+
+`project_type` is one-hot in the same way: the reference `urban_renewal` (the
+majority) is dropped, so its one dummy, `project_type_new_area`, reads as "a new
+area vs. urban renewal", unscaled.
 
 ### 4.7 Why the composition stage carries no offset
 
@@ -545,7 +549,7 @@ outside, not inside `fit`.
 
 | Variation | What changes | Question it answers |
 |---|---|---|
-| **Base** | All 8 numeric columns raw, one-hot `school_status`, 3-room reference | Reference point for everything below |
+| **Base** | All 8 numeric columns raw, one-hot `school_status` and `project_type`, 3-room reference | Reference point for everything below |
 | SES quadratic | Adds $(\text{ses}-0)^2$, the squared deviation from the SES reference point; keeps `ses` | Does an explicit non-monotone column beat the splits the trees would make anyway? |
 | **+ size offset** | `use_exposure=True`: a weighted regression of the rate $y/n$ with weight $n$ (§3.3); `n_apartments` stays a feature | Does modeling the per-apartment rate beat letting the trees learn size from scratch? It was expected to be the largest gain. An untuned smoke run over 10 simulated populations found only weak evidence: about 4% lower deviance for kindergarten and high school, and none for elementary ([plan, Step 2.4](MODEL_REIMPLEMENTATION_PLAN.md)) |
 | Objective: Poisson / regression | Poisson log-likelihood vs squared error | Does a count likelihood beat squared error? |
@@ -562,12 +566,13 @@ separately.
 #### Which columns each stage gets, and why
 
 Both stages take the **same 7 non-exposure numeric columns plus
-`school_status`**. What differs is forced, not chosen:
+`school_status` and `project_type`**. What differs is forced, not chosen:
 
 | | Total stage | Composition stage |
 |---|---|---|
 | Numeric columns | the 7 non-exposure columns | **the same 7** |
 | `school_status` | yes | yes |
+| `project_type` | yes | yes |
 | Exposure | $\log n$ offset | **none** (Section 4.7) |
 | Room-share interaction | `x_household_size` only | `x_median_age` only |
 
@@ -582,6 +587,11 @@ Both stages take the **same 7 non-exposure numeric columns plus
   ages they are.
 - **Why `school_status` is in:** schools attract and retain families, which
   shifts both the rate and the age mix.
+- **Why `project_type` is in:** it is known when a building is planned, and
+  the other features say little about it. In the simulator's step 6 it has no
+  direct term in the children's count or the cohort split, so its relation to
+  the children runs through median age, school status and size; step 7 gives
+  it a direct effect ([realism plan §15.6](SIMULATOR_REALISM_PLAN.md)).
 - **Why the composition stage keeps the same columns as the total stage:**
   every one of them is a plausible shifter of the *age mix*, not only of the
   *count*, so there is no a-priori basis for dropping any. Aligned matrices
@@ -591,7 +601,7 @@ Both stages take the **same 7 non-exposure numeric columns plus
 
 | Variation | Columns | Reading | Why this stage |
 |---|---|---|---|
-| **Base** | $z_{\text{ses}}$, $z_{\text{hh}}$, $z_{\text{age}}$, $d/2$, 3 centered shares, 2 school dummies | Log children-per-apartment rate at an average building with no daycares | The parsimonious specification everything else is measured against |
+| **Base** | $z_{\text{ses}}$, $z_{\text{hh}}$, $z_{\text{age}}$, $d/2$, 3 centered shares, 2 school dummies, 1 project-type dummy | Log children-per-apartment rate at an average building with no daycares | The parsimonious specification everything else is measured against |
 | **SES quadratic** | + $(\text{ses}-0)^2$ | $\beta_1$ is the slope at the reference point (average SES), $\beta_2$ the curvature around it | Fertility–SES gradients are commonly non-monotone, so one extra parameter is cheap insurance when modeling **how many** children |
 | **Daycare centered log1p** | $d/2 \rightarrow \log\frac{1+d}{1+\bar d}$ | Elasticity: $\mu \propto (1+d)^\beta$ | Daycare count measures *access*, and access saturates — the first facility matters far more than the eighth |
 | **`room_share_x_household_size`** | + 3 columns | How the room-mix effect shifts per SD of household size | Capacity meets demand: the child-count payoff of a larger apartment depends on how large local households are (Section 6.2, first choice) |
@@ -694,21 +704,22 @@ Features live at two different levels, and only one of them has many units
 
 | Level | Features | Units available | Varies within a neighborhood? |
 |---|---|---|---|
-| **Building** | `3_rooms_share`, `4_rooms_share`, `5_rooms_share`, `n_apartments` | **245** | **Yes** — 57–76% of room-share variance is within-neighborhood |
+| **Building** | `3_rooms_share`, `4_rooms_share`, `5_rooms_share`, `n_apartments`, `project_type` | **245** | **Yes** — 57–76% of room-share variance is within-neighborhood; `project_type` is clustered by neighborhood |
 | **Neighborhood** | `ses`, `avg_household_size`, `median_age`, `n_daycares_500m`, `school_status` | **60** | No — constant for every building in the neighborhood |
 
 Three consequences follow, and together they prune most of the candidate space
 before any domain reasoning starts:
 
-1. **Any interaction not involving room shares is neighborhood × neighborhood**,
+1. **Any interaction not involving a building-level feature is neighborhood × neighborhood**,
    and rests on 60 points however many buildings the data holds. `ses ×
    avg_household_size` has the same 60 units behind it whether the sample is
    245 buildings or 2,450.
 2. **In Model C they are weaker still**: the hierarchical neighborhood effect
    absorbs neighborhood-level variation, so a neighborhood × neighborhood term
    competes with the random effect for exactly the same signal.
-3. **Room shares are the only genuinely building-level predictor**, because
-   `n_apartments` becomes the offset rather than a feature.
+3. **Room shares and `project_type` are the building-level predictors**,
+   because `n_apartments` becomes the offset rather than a feature.
+   `project_type` gets no interaction in this step (step 7 decides).
 
 So the interactions worth considering are essentially **room shares × one
 neighborhood feature**, and the real question is *which moderator* — asked
@@ -836,8 +847,9 @@ variable at once.
 | Room shares (4, 5, 6; reference 3) | Raw | $(s_k-\bar s_k)/0.10$, one common unit | 10 pp substituted out of the 3-room reference; centering puts the baseline at the average mix |
 | `n_apartments` | Raw feature, and optionally the exposure (`use_exposure=True`) | Not a feature | Trees cannot extrapolate proportional growth; the feature still captures departures from proportionality |
 | Exposure | Raw $n$ passed as `fit(..., exposure=n)` / `predict(..., exposure=n)`; the model fits a weighted regression of the rate $y/n$ with weight $n$ (§3.3) | $\log n$ offset, coefficient 1, unscaled | Models the per-apartment rate; `log1p` adds a size-dependent bias of about $1/n$ |
-| `school_status` | One-hot (the only required transform) | One-hot, reference `none`, unscaled | Already interpretable |
-| Interactions | None needed — splits represent them | **Total:** room share × household size, then × SES. **Composition:** room share × median age, then × daycare. One per candidate | Only room shares vary within a neighborhood, so every well-powered interaction is room share × a neighborhood feature. Each phase takes the moderator matching its question — household size for *how many*, neighborhood age for *which ages* (Section 6) |
+| `school_status` | One-hot (required) | One-hot, reference `none`, unscaled | Already interpretable |
+| `project_type` | One-hot (required) | One-hot, reference `urban_renewal`, unscaled | One dummy, a new area vs. renewal; no interaction until step 7 |
+| Interactions | None needed — splits represent them | **Total:** room share × household size, then × SES. **Composition:** room share × median age, then × daycare. One per candidate | Only room shares and `project_type` vary within a neighborhood, and `project_type` gets no interaction until step 7, so every well-powered interaction is room share × a neighborhood feature. Each phase takes the moderator matching its question — household size for *how many*, neighborhood age for *which ages* (Section 6) |
 
 ---
 
@@ -940,12 +952,18 @@ one_hot = Plan(
         OneHot(categories=("none", "existing", "planned"), reference_category="none"),
     ),
 )
+one_hot_project_type = Plan(
+    name="one_hot_project_type",
+    transforms=(
+        OneHot(categories=("urban_renewal", "new_area"), reference_category="urban_renewal"),
+    ),
+)
 ```
 
 ### 8.1 Model A — `CountModel` (LightGBM)
 
 Trees gain nothing from a monotone rescale (§3.1), so the numerics are passed
-through untouched and only the categorical is encoded.
+through untouched and only the categoricals are encoded.
 
 ```python
 tree = FeatureTransformer(
@@ -962,6 +980,7 @@ tree = FeatureTransformer(
             ],
         ),
         (one_hot, ["school_status"]),
+        (one_hot_project_type, ["project_type"]),
     ),
 )
 ```
@@ -1043,6 +1062,7 @@ total_base = FeatureTransformer(
         (center_scale_by_tenth, list(ROOM_SHARES)),
         (scale_by_two, ["n_daycares_500m"]),
         (one_hot, ["school_status"]),
+        (one_hot_project_type, ["project_type"]),
     ),
 )
 ```
@@ -1050,7 +1070,7 @@ total_base = FeatureTransformer(
 Reading the coefficients: per SD for the z-scored neighborhood numerics (§4.5);
 per 10 percentage points of share for the room shares (§4.3); per 2 daycares
 for the daycare term (§4.1); contrasts against `none` for the school dummies
-(§4.6).
+and against `urban_renewal` for the project-type dummy (§4.6).
 
 Unlike Model A, B and C do not list `n_apartments` among the plans' columns,
 so building size enters **only** as the offset (§4.4). The package does not

@@ -494,6 +494,16 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   cannot see the undeclared column. `SIMPLIFIED_MODEL_PLAN.md` follows 15.1 and 15.4;
   `PARAMETER_REFERENCE.md` has two short notes. The removed fields remain only in plan records.
   - Next: 6.3b (Opus 5.5). Record: realism plan 15.10.
+- **6.3b (2026-11-30, Opus 5.5; plan review Fable 5.2).** `project_type` is declared on the modeling
+  side: a second `OneHot` plan (reference `urban_renewal`) in all 12 feature variants of 02, 03
+  and 04; notebook 01 shows it, with the analysis of what it relates to (every correlation within
+  ±0.12) and the sentence on step 7.
+  - A guard test now catches a variant that leaves a column out. On one-type rows the GLM fit
+    gives the dummy a coefficient of 0, with no error.
+  - The three docs follow. Pins: 58 passed. Full suite: 1557 passed, 1 skipped, 1 xfailed.
+  - Decided after 6.3b (the user): one `OneHot` over both categoricals with an optional
+    `drop` (R43), the trees keeping every level; Fable 5.2 reviewed the design.
+  - Next: 6.3c (Opus 5.5), then 6.4. Record: realism plan 15.10.
 
 ## 10. Verification
 

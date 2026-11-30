@@ -804,6 +804,21 @@ def test_a_shared_choice_is_one_draw_in_every_cohorts_component(
         assert record["feature_transformer"]["column_plans"]
 
 
+def test_every_feature_variant_declares_every_feature(notebook_defs: dict) -> None:
+    # FeatureTransformer drops a column no plan names, silently
+    # (remainder="drop"), so a feature a variant leaves out never reaches its
+    # model. Only the GLMs may leave out n_apartments: it is their exposure
+    # (FEATURE_TRANSFORMATIONS.md §8.2).
+    features = set(notebook_defs["X"].columns)
+    for name in ("COUNT_FEATURE_TRANSFORMERS", "PROBABILITY_FEATURE_TRANSFORMERS"):
+        for family, candidates in notebook_defs[name].items():
+            for key, transformer in candidates.items():
+                declared = set()
+                for _, plan_columns in transformer.column_plans:
+                    declared.update(plan_columns)
+                assert features - declared <= {"n_apartments"}, (family, key)
+
+
 @pytest.mark.parametrize(("share_hyperparams", "share_feature_transformer"), SHARING)
 def test_the_best_components_are_read_back_from_the_trials_params(
     notebook_defs: dict, share_hyperparams: bool, share_feature_transformer: bool
