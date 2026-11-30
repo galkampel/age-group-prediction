@@ -567,6 +567,10 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   own run of notebook 01 before 7.4. Next: 7.3b, then 7.4 (Opus 5.5). Record: realism plan
   16.10.
 
+- **7.3b (2026-11-30): a decision during the user's run of notebook 01.** The simulator
+  changes now: renewal becomes more likely where a school exists (reopens R37), before 7.4.
+  Next: 7.3c, the plan (Fable 5.2). Record: realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

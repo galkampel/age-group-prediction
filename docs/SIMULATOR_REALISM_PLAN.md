@@ -3824,6 +3824,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.2 | The 31 seeds with the code against `s7_level.out` (16.3); the validation tests (16.5) | Opus 5.5 | no | x |
 | 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | x |
 | 7.3b | The user runs notebook 01 and reads it, after 7.3's commit and before 7.4 | the user (Sonnet 5.5 helps, in 7.3's session) | no | |
+| 7.3c | Plan the existing-school term of the renewal odds (the user's 7.3b decision; reopens R37) | Fable 5.2 | in the plan | |
 | 7.4 | An independent review of the whole step against §16, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 7.1 changes the join, two designs and many hand-built test frames together.
@@ -4130,3 +4131,26 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
   01's fixed finding "Mean room shares vary little across building-size bins", left to be checked
   at the reruns (R9).
 - Next: 7.3b (the user).
+
+#### 7.3b (2026-11-30): the user's notes and a decision (the run is not finished)
+- **Note 1:** should urban renewal not hold more children per apartment than a new area, as towers
+  (new areas) have smaller apartments? Measured (`s7_3b_project_type_questions.out`, the EDA
+  population, seed 42): rooms per apartment 3.962 new area against 3.994 renewal; buildings of 60+
+  apartments 20.5 against 9.9%. The room gap is about 1% in the count; the direct term (R45) is
+  +22%. The session and a Fable consult would keep the direction. The decision below does not
+  change it.
+- **Note 2:** should a new area hold more `none` and `planned` than `existing`, and more `none`
+  than renewal? School status inside each project type (new area / renewal): existing 54.8 /
+  56.9%, none 17.4 / 30.3%, planned 27.8 / 12.8% (547 / 976 buildings). Notebook 01's table is
+  the other way round (each school status sums to 1).
+  - The renewal odds (R37) have no term that separates `existing` from `none`. `none`
+    neighborhoods are older (median age 33.75 against 29.98 for existing).
+  - **The Fable consult** (memory, not sources): fewer `existing` in new areas is the realistic
+    expectation and the simulator's weak point (medium confidence); more `none` in new areas than
+    in renewal is not supported (low to medium). Its estimate, not measured: the age path gives
+    only 4-5 of the 11 points between the `none` and `existing` rows, the rest this seed. Its
+    simplest form: an existing-school term in the renewal log-odds (about +0.5 to +1.0), the
+    intercept re-solved to hold 65%. It advised a lead, not a change now, as did the session.
+- **The user's choice** (dialog): **change the simulator now.** Renewal becomes more likely where
+  a school exists. It reopens R37, and needs a plan, a recalibration, and updates to the tests,
+  the EDA fixture and the docs before 7.4. Next: 7.3c, the plan (Fable 5.2).
