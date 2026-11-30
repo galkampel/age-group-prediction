@@ -38,7 +38,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > split (a new area: more and younger children), and smaller hidden effects (the features explain
 > 83% of a building's total, from 72%), planned in §16 on `feat/realistic-children-noise`;
 > decisions R44–R49. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T4). 7.0–7.3 done. Added in 7.3b–7.3c: urban
-> renewal is likelier where a school exists, planned in §17 (R50, R51); next 7.3d. The records
+> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d done, next 7.3e. The records
 > are 16.10 and 17.9.
 
 ## 1. Decisions
@@ -3829,7 +3829,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | x |
 | 7.3b | The user runs notebook 01 and reads it, after 7.3's commit and before 7.4 | the user (Sonnet 5.5 helps, in 7.3's session) | no | x (stopped at a decision; the notebook is read again in 7.3f) |
 | 7.3c | Plan the existing-school term of the renewal odds (the user's 7.3b decision; reopens R37) | Fable 5.2 | in the plan | x |
-| 7.3d | The existing-school term: the config, the code, the tests, the check against the plan (17.7) | Opus 5.5 | a review subagent | |
+| 7.3d | The existing-school term: the config, the code, the tests, the check against the plan (17.7) | Opus 5.5 | a review subagent | x |
 | 7.3e | The EDA fixture and pins, notebook 01's cell, the docs, the full suite (17.7) | Sonnet 5.5 | no | |
 | 7.3f | The user runs notebook 01 again and checks the sections 17.7 names | the user | no | |
 | 7.4 | An independent review of the whole step against §16 and §17, with a mutation check, then the PR text | Opus 5.5 | is the review | |
@@ -4356,7 +4356,7 @@ Numbers at the building tests' draw (20,000 neighborhoods, rate 9, seed 20261125
 
 | # | Sub-task | Model | Review | Done |
 |---|---|---|---|---|
-| 7.3d | The config (17.4), the line in `_sample_project_type` (17.1), the tests (17.5), the check of 17.3 | Opus 5.5 | a review subagent | |
+| 7.3d | The config (17.4), the line in `_sample_project_type` (17.1), the tests (17.5), the check of 17.3 | Opus 5.5 | a review subagent | x |
 | 7.3e | The EDA fixture and the pins; notebook 01's cell and the docs (17.6); the full suite | Sonnet 5.5 | no | |
 | 7.3f | The user runs notebook 01 again and checks the sections below | the user | no | |
 
@@ -4365,13 +4365,13 @@ code, but it carries the identity rule and tests with measured bounds; 7.3e is m
 follows 7.3's scripts.
 
 **7.3d. Done when:**
-- [ ] `configs/simulation.yml` and `BuildingSettings` follow 17.4; `_sample_project_type`
+- [x] `configs/simulation.yml` and `BuildingSettings` follow 17.4; `_sample_project_type`
       follows 17.1; ruff and mypy as on `main`.
-- [ ] 17.5's five test changes are in; `tests/unit` and `tests/validation` pass (output shown).
-- [ ] `.mlflow-check/realism/s7_3d_level.py` prints the code's per-seed table beside
+- [x] 17.5's five test changes are in; `tests/unit` and `tests/validation` pass (output shown).
+- [x] `.mlflow-check/realism/s7_3d_level.py` prints the code's per-seed table beside
       `s7_3c_level.out`'s and the canonical config at seed 42; 17.3's rules hold, or the
       sub-task stopped with the evidence.
-- [ ] Review findings reproduced and fixed. Expected red until 7.3e: the EDA fixture (not run).
+- [x] Review findings reproduced and fixed. Expected red until 7.3e: the EDA fixture (not run).
 
 **7.3e. Done when:**
 - [ ] The EDA fixture is regenerated and each diff explained in 17.9; the pins are measured.
@@ -4403,3 +4403,71 @@ follows 7.3's scripts.
 ### 17.9 Record
 
 The planning entry is 16.10's 7.3c.
+
+#### 7.3d (2026-11-30, Opus 5.5; reviews Opus 5.5 and Fable 5.2)
+- **The change** (17.1, 17.4): `urban_renewal_existing_school_coef: 1.0` in `configs/simulation.yml`
+  and `BuildingSettings` (required, no constraint, between the age and planned fields); the
+  intercept 1.8 → 1.2. `_sample_project_type` reads the school status once and sums the
+  intercept, the age term, the existing term, the planned term and the plan, the order of
+  `s7_3c_common.py`'s patch. The docstring names `none` as the reference level. 17.4's comments
+  are in the YAML already, so 7.3e only checks them (17.6).
+- **Identity** (`.mlflow-check/realism/s7_3d_level.py`, run once, `.out`): on the 31 benchmark
+  seeds (150 neighborhoods, rate 9) all 32 lines (the header and 31 seeds) equal
+  `s7_3c_level.out`'s section 2, character for character.
+
+  | Quantity | Value | Rule |
+  |---|---|---|
+  | 31-seed mean | 0.8737 | 0.865–0.885 |
+  | Split | 26.97 / 37.98 / 35.05 (largest miss 0.05) | within 0.5 of 27 / 38 / 35 |
+  | Canonical config, seed 42: mean; zero share | 0.798; 0.527 (`s7_3c_level.out` 0.798; 0.527) | 0.75–1.00; 0.45–0.60 |
+  | Recovery, max error; `new_area` error | 0.093; 0.024 | at most 0.20 |
+
+  All rules pass; no re-centring (R51).
+- **The tests** (17.5; the validation draw is 20,000 neighborhoods, rate 9, seed 20261125):
+
+  | Test | Change | Bound | Measured |
+  |---|---|---|---|
+  | `test_the_project_type_follows_its_logistic_formula` | a fifth kind, an existing school, after `planned`; the SES kind stays last | logistic(0 + 1.0), atol 0.015 | passes |
+  | `_replay_buildings` | the existing term between the age and planned terms | equal frames | passes |
+  | `test_renewal_is_likelier_where_a_school_exists` (new) | middle median-age tercile, existing minus `none` | ≥ 0.04 | +9.6 points |
+  | `test_a_planned_school_marks_a_new_area` | `none` against planned | ≥ 0.10 | +21.8 |
+  | `test_most_buildings_are_urban_renewal` | 55–75% → 60–70% | | 65.1% |
+
+- **Static checks** (`s7_3d_static_checks.out`): ruff check and the format hunks equal `main`'s
+  on each of the four tracked files (0/0, 2/2, 2/2, 0/0; 3/3, 6/6, 4/4, 3/3). One format
+  finding on a line of this change (the planned term's wrap) was fixed before the comparison.
+  mypy (`--cache-dir` in `.mlflow-check/realism/`): the same four errors in `config.py` as
+  `main`'s code, on lines this change does not touch. The script is clean. The first ruff call
+  passed the file list as one name (zsh), so ruff ran again with the files spelled out.
+- **Tests,** once each: `tests/unit` 1438 passed, 1 skipped, 1 xfailed, 6 warnings, in 1 min
+  37 s (`s7_3d_unit_output.txt`); `tests/validation` 66 passed, 7 warnings, in 8 min 6 s
+  (`s7_3d_validation_output.txt`; the warnings are 7.2's: one Bayesian diagnostic, six MLflow
+  schema hints).
+- **Review** (an Opus 5.5 subagent, given the diff and §17, not this session's conclusions):
+  nothing that must be fixed. Its probe (`s7_3d_review/probe.py`, rerun here, `probe.out`)
+  reproduced 17.5's numbers. The mutation "the existing term on the planned indicator" fails
+  the new validation test (−0.3) and the formula test; the planned-school test passes it
+  narrowly (+10.4). Two comments in `test_building_statistics.py` quoted old numbers, fixed with
+  the probe's values (comments only, no rerun):
+  - `test_renewal_rises_with_median_age`: without the age slope 1 point (was 2), with it 14
+    (was 15);
+  - `test_neighborhoods_are_mostly_one_type`: without the plan 22% (was 18%), with it 44% (was
+    43%).
+
+  Not taken: zeroing the existing term in the tower formula test's overrides. Its kinds hold no
+  existing school, so the coin is fair, and the change is not in 17.5.
+- **Second review** (Fable 5.2, at the user's ask, the same brief; `s7_3d_review_fable/probe.py`):
+  nothing that must be fixed. It confirmed the code and config against 17.1 and 17.4, each of
+  17.5's mutations failing a test (its table equals 17.5's), the check script unable to pass
+  vacuously (32 fixed lines, `zip(strict=True)`), and every number in the comments and in this
+  entry.
+  - **Lead for 7.4, reproduced here** (`probe_rerun.out`): the replay test
+    (`test_buildings_equal_a_replay_of_the_documented_draws`) still passes with the existing
+    term dropped, flipped or moved to the planned indicator in the code; only "moved to `none`"
+    fails it. Its three neighborhoods, with the plan SD at 3, leave no uniform draw between the
+    two probabilities at seed 7. It guards the draw order; the formula test fails under all four
+    code mutations. Not changed: it predates this step and is not in 17.5.
+  - Not taken (a nit): the formula test lists planned before existing, the code sums existing
+    first; the expected array follows the kinds' order.
+- **Not run:** the EDA fixture and the notebook pins (`tests/characterization/`; red until 7.3e).
+- Next: 7.3e (Sonnet 5.5).

@@ -65,11 +65,13 @@ building:
   buildings_per_neighborhood_min: 1
   # Additional Poisson mean above minimum.
   buildings_per_neighborhood_rate: 3.0
-  # Urban-renewal log-odds at the reference median age, without a planned school: about 65%
-  # of new buildings are urban renewal.
-  urban_renewal_log_odds_intercept: 1.8
+  # Urban-renewal log-odds at the reference median age, with no school: about 65% of new
+  # buildings are urban renewal.
+  urban_renewal_log_odds_intercept: 1.2
   # Renewal sits in older neighborhoods: per scaled decade of median age.
   urban_renewal_median_age_coef: 1.0
+  # Renewal happens in built neighborhoods, which have their school.
+  urban_renewal_existing_school_coef: 1.0
   # A planned school marks a new area.
   urban_renewal_planned_school_coef: -2.0
   # Hidden neighborhood plan: a neighborhood is mostly renewed or mostly new.

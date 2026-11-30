@@ -578,6 +578,15 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   7.3d (Opus 5.5), 7.3e (Sonnet 5.5) and 7.3f (the user) before 7.4. Next: 7.3d. Record:
   realism plan 16.10.
 
+- **7.3d (2026-11-30, Opus 5.5; reviews Opus 5.5 and Fable 5.2): done.** The existing-school
+  term (+1.0) and the intercept 1.2 are in the config and `_sample_project_type`. On the 31
+  benchmark seeds the code's per-seed table equals `s7_3c_level.out`'s line for line (mean 0.8737, split
+  26.97 / 37.98 / 35.05); the canonical config at seed 42 gives 0.798 / 0.527, recovery 0.093:
+  no re-centring. 17.5's five test changes are in. `tests/unit`: 1438 passed;
+  `tests/validation`: 66 passed. Two reviews (Opus 5.5; Fable 5.2 at the user's ask) found
+  nothing to fix; two stale test comments were corrected; a lead for 7.4 (the replay test is
+  blind to the new term). Next: 7.3e (Sonnet 5.5). Record: realism plan 17.9.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

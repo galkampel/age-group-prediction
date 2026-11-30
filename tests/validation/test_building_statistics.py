@@ -101,12 +101,12 @@ def test_towers_rise_with_ses(buildings: pd.DataFrame) -> None:
 def test_most_buildings_are_urban_renewal(buildings: pd.DataFrame) -> None:
     renewal = buildings["project_type"] == "urban_renewal"
 
-    assert 0.55 <= renewal.mean() <= 0.75
+    assert 0.60 <= renewal.mean() <= 0.70
 
 
 def test_renewal_rises_with_median_age(buildings: pd.DataFrame) -> None:
-    # With the age slope dropped, renewal still rises 2 points across the terciles
-    # (a planned school is more common in younger neighborhoods); with it, 15.
+    # With the age slope dropped, renewal still rises 1 point across the terciles
+    # (a planned school is more common in younger neighborhoods); with it, 14.
     renewal = buildings["project_type"] == "urban_renewal"
     share = renewal.groupby(pd.qcut(buildings["median_age"], 3, labels=False)).mean()
 
@@ -116,16 +116,30 @@ def test_renewal_rises_with_median_age(buildings: pd.DataFrame) -> None:
 
 def test_a_planned_school_marks_a_new_area(buildings: pd.DataFrame) -> None:
     # Median age moves the planned-school share, so the comparison is made
-    # inside the middle median-age tercile.
+    # inside the middle median-age tercile. It is made against no school, the
+    # reference level: against all the others, mostly an existing school, that
+    # term would lend the gap 7 points.
     frame = buildings[pd.qcut(buildings["median_age"], 3, labels=False) == 1]
     renewal = frame["project_type"] == "urban_renewal"
     planned = frame["school_status"] == "planned"
+    no_school = frame["school_status"] == "none"
 
-    assert renewal[~planned].mean() - renewal[planned].mean() >= 0.10
+    assert renewal[no_school].mean() - renewal[planned].mean() >= 0.10
+
+
+def test_renewal_is_likelier_where_a_school_exists(buildings: pd.DataFrame) -> None:
+    # Inside the middle median-age tercile, as above. The gap is 10 points;
+    # with the existing-school term dropped it is 0, with it flipped -12.
+    frame = buildings[pd.qcut(buildings["median_age"], 3, labels=False) == 1]
+    renewal = frame["project_type"] == "urban_renewal"
+    existing = frame["school_status"] == "existing"
+    no_school = frame["school_status"] == "none"
+
+    assert renewal[existing].mean() - renewal[no_school].mean() >= 0.04
 
 
 def test_neighborhoods_are_mostly_one_type(buildings: pd.DataFrame) -> None:
-    # Without the hidden plan, 18% of these neighborhoods hold one type; with it, 43%.
+    # Without the hidden plan, 22% of these neighborhoods hold one type; with it, 44%.
     renewal = buildings["project_type"] == "urban_renewal"
     by_neighborhood = renewal.groupby(buildings["neighborhood_id"])
     per_neighborhood = by_neighborhood.agg(["mean", "size"])
