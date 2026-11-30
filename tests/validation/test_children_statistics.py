@@ -117,7 +117,7 @@ def test_the_level_is_about_nine_tenths(apartments: pd.DataFrame) -> None:
 
 
 def test_a_new_area_holds_more_children(apartments: pd.DataFrame) -> None:
-    """The log ratio, new area over renewal: +0.209 on this draw (16.2).
+    """The log ratio, new area over renewal: +0.193 on this draw (17.2).
 
     Taken inside the neighborhoods that hold both project types, so at the
     same neighborhood features.
@@ -132,7 +132,7 @@ def test_a_new_area_holds_more_children(apartments: pd.DataFrame) -> None:
 def test_the_features_explain_most_of_the_total(
     apartments: pd.DataFrame, config: Config
 ) -> None:
-    """1 - mean squared error / variance of the buildings' totals: 0.828 here.
+    """1 - mean squared error / variance of the buildings' totals: 0.830 here (17.2).
 
     A building's expected total given its features sums the simulator's own
     expected counts with the hidden effects at zero, times their mean

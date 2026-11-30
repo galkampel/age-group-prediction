@@ -116,6 +116,7 @@ def run_recovery_checks(
         "rooms_household_interaction": total.rooms_household_interaction_coef,
         "new_area": total.new_area_coef,
     }
+    assert list(expected) == list(design.columns), list(expected)
     oracle_estimates = dict(
         zip(design.columns, oracle_fit.params, strict=True)
     )

@@ -596,6 +596,14 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
 - **7.3f (2026-11-30, the user): done.** Notebook 01 run in edit mode: all fine, the notebook
   unchanged. Next: 7.4 (Opus 5.5). Record: realism plan 17.9.
 
+- **7.4 (2026-11-30, Opus 5.5; plan review Fable 5.2): done.** No defect in the model or the
+  config. Fixed: five stale docstring numbers (now 17.2's, measured from the code), notebook 01's
+  sentence on the correlations (elementary excluded), a key check in the recovery's `expected`
+  dict, `docs/README.md`'s row. Mutation check: every row fails its intended test but the
+  recorded gap (the cohort SD). The user re-reads notebook 01's project-type cell before the PR.
+  Next: step 7's PR, then merge `main` into `docs/project-summary`, then AS1. Record: realism
+  plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

@@ -689,8 +689,8 @@ def _(cohort_target_columns, eda_final_df, mo, pd, room_columns):
                 apartment holds more children (+0.20 on the log expected count)
                 and younger ones (-0.30 on the cohort score, where higher means
                 older). So its correlations with the children per apartment and
-                the cohort shares above are larger. No interaction with it is
-                added to the models.
+                the kindergarten and high-school shares above are larger. No
+                interaction with it is added to the models.
                 """
             ),
         ]

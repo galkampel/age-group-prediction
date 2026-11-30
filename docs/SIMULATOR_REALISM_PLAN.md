@@ -38,8 +38,8 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > split (a new area: more and younger children), and smaller hidden effects (the features explain
 > 83% of a building's total, from 72%), planned in §16 on `feat/realistic-children-noise`;
 > decisions R44–R49. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T4). 7.0–7.3 done. Added in 7.3b–7.3c: urban
-> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d–7.3f done, next 7.4. The records
-> are 16.10 and 17.9.
+> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d–7.4 done, next the PR. The
+> records are 16.10 and 17.9.
 
 ## 1. Decisions
 
@@ -3832,7 +3832,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.3d | The existing-school term: the config, the code, the tests, the check against the plan (17.7) | Opus 5.5 | a review subagent | x |
 | 7.3e | The EDA fixture and pins, notebook 01's cell, the docs, the full suite (17.7) | Sonnet 5.5 | no | x |
 | 7.3f | The user runs notebook 01 again and checks the sections 17.7 names | the user | no | x |
-| 7.4 | An independent review of the whole step against §16 and §17, with a mutation check, then the PR text | Opus 5.5 | is the review | |
+| 7.4 | An independent review of the whole step against §16 and §17, with a mutation check, then the PR text | Opus 5.5 | is the review | x |
 
 Why these models: 7.1 changes the join, two designs and many hand-built test frames together.
 7.2 has a fixed identity rule and tests with measured bounds. 7.3 is mechanical and follows
@@ -3877,17 +3877,17 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
 - [ ] `git status --short notebooks/` is empty afterwards.
 
 **7.4. Done when:**
-- [ ] The step is reviewed against 16.1–16.6 and 17.1–17.6 as a new reader, and for simplicity;
+- [x] The step is reviewed against 16.1–16.6 and 17.1–17.6 as a new reader, and for simplicity;
       each finding is reproduced, then fixed.
-- [ ] Each mutation fails a test, or the gap is recorded: the count term's sign flipped; the same
+- [x] Each mutation fails a test, or the gap is recorded: the count term's sign flipped; the same
       dropped; the cohort term's sign flipped; the same dropped; the indicator inverted; the
       column not joined; every building column joined; the building SD left at 0.25; the
       neighborhood SD left at 0.20; the cohort SD left at 0.20 (16.5's recorded gap); `new_area`
       missing from the recovery's `expected` dict.
-- [ ] The same for §17's mutations: the existing-school term dropped; flipped; put on the
+- [x] The same for §17's mutations: the existing-school term dropped; flipped; put on the
       planned indicator; the intercept left at 1.8; the planned term at −0.5.
-- [ ] `docs/README.md`'s row for this plan names steps 6 and 7 (7.3's lead).
-- [ ] The PR title, body, squash text, branch deletion and the commands for the next branch are
+- [x] `docs/README.md`'s row for this plan names steps 6 and 7 (7.3's lead).
+- [x] The PR title, body, squash text, branch deletion and the commands for the next branch are
       printed in the chat.
 
 ### 16.9 Session prompts
@@ -4190,6 +4190,74 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
   formula yet; step 6's list (15.10) adds it. It must be 17.1's formula, with the intercept 1.2.
 - **Not run:** any code change, the tests, the EDA fixture.
 - Next: 7.3d (Opus 5.5).
+
+#### 7.4 (2026-11-30, Opus 5.5; plan review Fable 5.2)
+The whole step (`git diff main`, 22 files) read against 16.1–16.6, 17.1–17.6 and R44–R51 as a new
+reader, and for simplicity and readability. Fable 5.2 reviewed the review plan (the user's ask):
+rows 12–13 edit the code (the formula test and the replay read the coefficient from the config,
+so a YAML edit moves the expectation too), every edit written out, 5a and 5b anchored on their
+unique lines, the docstring numbers checked against 17.2, a pass rule for rows 10 and 11.
+- **No defect in the model, the config or the tests' bounds.** `outcomes.py`, `apartment.py`,
+  `building.py`, `config.py` and the YAML follow 16.1, 16.4, 17.1 and 17.4; the tests follow 16.5
+  and 17.5; the docs follow 16.8's 7.3 list and 17.6.
+- **Fixed** (each reproduced first):
+  1. Five numbers in step 7's validation docstrings quoted §16's draw, from before §17.
+     `.mlflow-check/realism/s7_4_findings.py` (run once, `.out`) builds the two fixtures' draws
+     and prints, from the code, 17.2's values: log ratio +0.193 (was +0.209), explained 0.830
+     (0.828), large minus small −0.007 / +0.003 inside renewal / a new area (−0.001 / −0.003)
+     and +0.021 overall (+0.020), the youngest corner 0.382 / 0.231 (0.393 / 0.225). The
+     docstrings now give these and cite 17.2.
+  2. Notebook 01, section 5's project-type cell (the lead of 7.3e and 7.3f): "its correlations
+     with ... the cohort shares above are larger" was false for elementary (0.087, below
+     `n_apartments`' 0.130; `s7_3e_eda_project_type.out`). The user chose the fix: "the
+     kindergarten and high-school shares". Text only.
+  3. The recovery's `expected` dict could miss a term with no test failing (16.5). The user chose
+     the fix: `run_recovery_checks` asserts that its keys equal the design's columns, in order.
+  4. `docs/README.md`: the plan's row names step 7 (§16, §17, R44–R51, 7.0–7.4).
+  5. This plan's status header.
+- **Checked, left:** the replay test still passes rows 12–14 (17.9's Fable lead; it predates the
+  step, and the formula test fails all three); the formula test lists planned before existing; the
+  two-line `is_new_area` form.
+- **Static checks** (`s7_4_static_checks.out`): on `helpers.py`, the two validation files and
+  notebook 01 the ruff findings and format hunks equal `HEAD`'s (0/0, 0/0, 0/0, 32/32; 2/2, 0/0,
+  0/0, 39/39). `git diff --check` is clean. The two scripts pass ruff check.
+- **The mutation check** (`.mlflow-check/realism/s7_4_review_check.py`, run once after the fixes;
+  output `s7_4_review_check_output.txt`): a copy of `src`, `configs`, `tests`, `notebooks` and
+  `pyproject.toml` per row in `s7_mutants/`, the packages asserted inside each copy. CHILD: the
+  outcome stages' unit files, `test_config`, the children, cohort and recovery validation files
+  (113 tests, about 7 s). BLD: 6.4's SIM (80 tests, about 3 s). The pass criterion is that the
+  intended test fails.
+
+  | Mutation | Tests that fail |
+  |---|---|
+  | none (control), CHILD / BLD | 0 (113 passed) / 0 (80 passed) |
+  | 1. the count term flipped | its unit term; a new area holds more children; the explained share; the level |
+  | 2. the same dropped | its unit term; a new area holds more children |
+  | 3. the cohort term flipped | the term table; its unit term; a new area holds younger children; the level; the planned school (both) |
+  | 4. the same dropped | the term table; its unit term; a new area holds younger children; the level |
+  | 5a. the indicator inverted, count design | the dummy; its unit term; the count anchor; a new area holds more children |
+  | 5b. the same, cohort features | the dummy; the reference shares (both); the term table; its unit term; a new area holds younger children |
+  | 6. the column not joined | the join's columns, and 51 others (KeyError) |
+  | 7. every building column joined | the join's columns (the planted `n_apartments`) |
+  | 8. the building SD left at 0.25 | the explained share |
+  | 9. the neighborhood SD left at 0.20 | the explained share |
+  | 10. the cohort SD left at 0.20 | none: 16.5's recorded gap |
+  | 11. `new_area` missing from the `expected` dict | the recovery (fix 3) |
+  | 12. the existing-school term dropped | the formula; renewal likelier where a school exists; the renewal share |
+  | 13. the same flipped | the same three |
+  | 14. the same on the planned indicator | the formula; renewal likelier where a school exists |
+  | 15. the renewal intercept left at 1.8 | the renewal share |
+  | 16. the planned term at −0.5 | a planned school marks a new area |
+
+  - **One gap, the recorded one** (row 10).
+  - On rows 1–4 `test_a_config_without_a_new_area_coef_is_rejected` also fails: the YAML line it
+    removes has changed. Not counted.
+- **Tests:** the control rows are the fixed tree's run; the fixes are comments, one notebook
+  sentence and the one assert, which the CHILD control covers (`test_recovery` passes). 7.3e's
+  full suite stands: 1575 passed, 1 skipped, 1 xfailed.
+- **The user checks again before the PR:** notebook 01, section 5, the project-type cell's text.
+- The PR text is printed in the chat. Next: the PR; after the merge, merge `main` into
+  `docs/project-summary`, then AS1 (Opus 5.5).
 
 ## 17. Step 7, added: urban renewal is likelier where a school exists
 

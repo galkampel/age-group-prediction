@@ -112,9 +112,9 @@ def test_older_areas_hold_older_children(apartments: pd.DataFrame) -> None:
 def test_building_size_has_no_effect(
     apartments: pd.DataFrame, project_type: str
 ) -> None:
-    """Inside each project type: -0.001 / -0.003 here (16.5).
+    """Inside each project type: -0.007 / +0.003 here (17.2).
 
-    Overall the gap is +0.020, because new areas hold more of the large
+    Overall the gap is +0.021, because new areas hold more of the large
     buildings and younger children.
     """
     frame = apartments[apartments["project_type"] == project_type]
@@ -144,7 +144,7 @@ def test_a_new_area_holds_younger_children(apartments: pd.DataFrame) -> None:
 
 
 def test_the_youngest_corner_is_not_extreme(apartments: pd.DataFrame) -> None:
-    """A new area with a planned school: 0.393 / 0.225 here (16.2)."""
+    """A new area with a planned school: 0.382 / 0.231 here (17.2)."""
     corner = apartments[
         (apartments["project_type"] == "new_area")
         & (apartments["school_status"] == "planned")
