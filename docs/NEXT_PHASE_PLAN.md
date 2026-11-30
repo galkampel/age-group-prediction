@@ -555,6 +555,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   1438 passed. The review found nothing that must be fixed; every mutation of 16.5 fails a test.
   Next: 7.2 (Opus 5.5). Record: realism plan 16.10.
 
+- **7.2 (2026-11-30, Opus 5.5): done.** On the 31 benchmark seeds the code's per-seed table
+  equals `s7_level.out`'s line for line. The canonical config at seed 42 gives 0.806 / 0.522,
+  with recovery 0.113: no re-centring. 16.5's four validation tests are in, with the
+  building-size guard inside each project type and `new_area` in the recovery's `expected`.
+  `tests/validation/`: 65 passed. Next: 7.3 (Sonnet 5.5). Record: realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

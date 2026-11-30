@@ -3821,7 +3821,7 @@ children do); the three notebook pins are measured (the building counts hold).
 |---|---|---|---|---|
 | 7.0 | This plan and the design consult | Fable 5.2 | the consult; a plan review | x |
 | 7.1 | The config (16.4), `join_context` and the two design columns (16.1), the unit and config tests and the existing unit tests that change (16.5), a check script against 16.2 | Opus 5.5 | a review subagent | x |
-| 7.2 | The 31 seeds with the code against `s7_level.out` (16.3); the validation tests (16.5) | Opus 5.5 | no | |
+| 7.2 | The 31 seeds with the code against `s7_level.out` (16.3); the validation tests (16.5) | Opus 5.5 | no | x |
 | 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | |
 | 7.4 | An independent review of the whole step against §16, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
@@ -3842,10 +3842,10 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
       that change, the EDA fixture, the notebook pins (not run here).
 
 **7.2. Done when:**
-- [ ] `s7_2_level.py` prints the per-seed table of the 31 seeds from the code beside
+- [x] `s7_2_level.py` prints the per-seed table of the 31 seeds from the code beside
       `s7_level.out`'s, and the canonical config at seed 42.
-- [ ] 16.3's rules hold, or the sub-task stopped with the evidence. No re-centring.
-- [ ] The validation tests of 16.5 are written, with `new_area` in the recovery's `expected`
+- [x] 16.3's rules hold, or the sub-task stopped with the evidence. No re-centring.
+- [x] The validation tests of 16.5 are written, with `new_area` in the recovery's `expected`
       dict and the building-size guard inside each project type; `tests/validation/` passes
       (output shown).
 
@@ -4025,3 +4025,48 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
     the indicator as one wrapped expression (see the code bullet).
 - **Expected red until 7.2 and 7.3 (not run):** the validation tests that change, the EDA
   fixture, the notebook pins.
+
+#### 7.2 (2026-11-30, Opus 5.5)
+- **Identity** (`.mlflow-check/realism/s7_2_level.py`, run once, `.out`). The tree's code on the
+  31 benchmark seeds (150 neighborhoods, rate 9) prints its per-seed table with `s7_level.py`'s
+  expression. All 32 lines (the header and 31 seeds) equal `s7_level.out`'s, character for
+  character: the code and the plan agree.
+- **The canonical config at seed 42:**
+
+  | Quantity | Value | Rule |
+  |---|---|---|
+  | Mean | 0.806 (s7_level.out 0.806) | 0.75–1.00 |
+  | Zero share | 0.522 (0.522) | 0.45–0.60 |
+  | Recovery, max error | 0.113 | at most 0.20 |
+  | Recovery, `new_area` error | 0.011 | |
+
+  All rules pass; no re-centring.
+- **`tests/validation/helpers.py`:**
+  - `new_area` is in the recovery's `expected` dict. It went in before the script, so the
+    script's recovery covers the term.
+  - `in_mixed_neighborhoods` is a public helper for both statistics files.
+- **New validation tests** (1,000 neighborhoods, rate 9, seed 42; the bounds are 16.5's):
+
+  | Test | Bound | Decided (16.2) |
+  |---|---|---|
+  | `test_a_new_area_holds_more_children` | log ratio in 0.10–0.30 | +0.209 |
+  | `test_the_features_explain_most_of_the_total` | 0.81–0.88 | 0.828 |
+  | `test_a_new_area_holds_younger_children` | kindergarten > +0.04, high school < −0.04 | +0.090 / −0.106 |
+  | `test_the_youngest_corner_is_not_extreme` | kindergarten < 0.45, high school > 0.18 | 0.393 / 0.225 |
+
+  - The explained share is `s7_level.py`'s `realized_explained`. Each apartment's expected count
+    is `compute_log_mu` with the hidden effects at zero, times their mean multiplier
+    exp((sd_b² + sd_n²) / 2) from the config. The sums are per building, with the variance at
+    ddof 0. Before the run, the Fable plan review recomputed 0.828 on this draw.
+  - `test_building_size_has_no_effect` is parametrized over the two project types, with the
+    bound 0.03 inside each.
+  - The module docstrings name the new tests.
+- **Static checks** (`s7_2_static_checks.out`):
+  - The script: four ruff findings (three unused `noqa`, one format), fixed by hand.
+  - `helpers.py`: two `ruff format` findings, on lines this change does not touch.
+  - The two test files: clean.
+- **Tests:** `tests/validation/` once: 65 passed, 7 warnings, in 8 min 13 s
+  (`s7_2_pytest_output.txt`). The warnings come from tests outside step 7: one Bayesian
+  convergence diagnostic (`test_bayesian_recovery.py`) and six MLflow schema hints
+  (`test_tracking_real_models.py`).
+- **Not run:** the full suite, the EDA fixture, the notebook pins (all 7.3).

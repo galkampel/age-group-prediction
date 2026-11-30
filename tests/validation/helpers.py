@@ -114,6 +114,7 @@ def run_recovery_checks(
         "school_planned": total.planned_school_coef,
         "median_age_scaled": total.median_age_coef,
         "rooms_household_interaction": total.rooms_household_interaction_coef,
+        "new_area": total.new_area_coef,
     }
     oracle_estimates = dict(
         zip(design.columns, oracle_fit.params, strict=True)
@@ -142,3 +143,9 @@ def run_recovery_checks(
             observed={"estimates": naive_estimates},
         ),
     ]
+
+
+def in_mixed_neighborhoods(apartments: pd.DataFrame) -> pd.DataFrame:
+    """The apartments of the neighborhoods that hold both project types."""
+    n_types = apartments.groupby("neighborhood_id")["project_type"].transform("nunique")
+    return apartments[n_types == 2]
