@@ -38,7 +38,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > split (a new area: more and younger children), and smaller hidden effects (the features explain
 > 83% of a building's total, from 72%), planned in §16 on `feat/realistic-children-noise`;
 > decisions R44–R49. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T4). 7.0–7.3 done. Added in 7.3b–7.3c: urban
-> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d and 7.3e done, next 7.3f. The records
+> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d–7.3f done, next 7.4. The records
 > are 16.10 and 17.9.
 
 ## 1. Decisions
@@ -3831,7 +3831,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.3c | Plan the existing-school term of the renewal odds (the user's 7.3b decision; reopens R37) | Fable 5.2 | in the plan | x |
 | 7.3d | The existing-school term: the config, the code, the tests, the check against the plan (17.7) | Opus 5.5 | a review subagent | x |
 | 7.3e | The EDA fixture and pins, notebook 01's cell, the docs, the full suite (17.7) | Sonnet 5.5 | no | x |
-| 7.3f | The user runs notebook 01 again and checks the sections 17.7 names | the user | no | |
+| 7.3f | The user runs notebook 01 again and checks the sections 17.7 names | the user | no | x |
 | 7.4 | An independent review of the whole step against §16 and §17, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 7.1 changes the join, two designs and many hand-built test frames together.
@@ -4358,7 +4358,7 @@ Numbers at the building tests' draw (20,000 neighborhoods, rate 9, seed 20261125
 |---|---|---|---|---|
 | 7.3d | The config (17.4), the line in `_sample_project_type` (17.1), the tests (17.5), the check of 17.3 | Opus 5.5 | a review subagent | x |
 | 7.3e | The EDA fixture and the pins; notebook 01's cell and the docs (17.6); the full suite | Sonnet 5.5 | no | x |
-| 7.3f | The user runs notebook 01 again and checks the sections below | the user | no | |
+| 7.3f | The user runs notebook 01 again and checks the sections below | the user | no | x |
 
 Then 7.4 (16.8), which also covers this section. Why these models: 7.3d is one line of model
 code, but it carries the identity rule and tests with measured bounds; 7.3e is mechanical and
@@ -4379,7 +4379,7 @@ follows 7.3's scripts.
 - [x] The full test suite passes (output shown).
 
 **7.3f (the user). Done when:**
-- [ ] Notebook 01 is run on the clean tree and these sections are read again:
+- [x] Notebook 01 is run on the clean tree and these sections are read again:
       - section 3: the population's size;
       - section 5: the project-type count plot, the target summaries by school status and by
         project type, the project-type cell with its two tables and the new number;
@@ -4388,7 +4388,7 @@ follows 7.3's scripts.
       - section 11: the pins.
 
       The other sections move only by seed-level amounts.
-- [ ] The result is recorded in 17.9; `git status --short notebooks/` is empty afterwards.
+- [x] The result is recorded in 17.9; `git status --short notebooks/` is empty afterwards.
 
 ### 17.8 Session prompts
 
@@ -4528,3 +4528,16 @@ The planning entry is 16.10's 7.3c.
   larger". That holds for kindergarten and high school, not for elementary (0.09; 0.05 at 7.3).
   Not changed: 17.6 does not name that sentence.
 - Next: 7.3f (the user).
+
+#### 7.3f (2026-11-30, the user; Sonnet 5.5 helps)
+- **The run:** the user ran notebook 01 in edit mode on the clean tree (`654059d`), with the
+  session's section-by-section guide. The user's result: **all fine**.
+- `git status --short notebooks/` is empty afterwards.
+- **Two corrections to 17.7's checklist,** found while writing the guide (read from the
+  notebook's code):
+  - section 6's correlations hold the numeric columns and the targets only; the project type's
+    correlations are the last column of section 5's project-type table;
+  - section 11 shows no pins; they are the tests' counts, measured in 7.3e.
+- **Not changed:** the sentence of 7.3e's lead (elementary's correlation, 0.09). The guide showed
+  it and offered a fix; the user answered "all fine" and did not ask for it. It stays a lead for 7.4.
+- Next: 7.4 (Opus 5.5).

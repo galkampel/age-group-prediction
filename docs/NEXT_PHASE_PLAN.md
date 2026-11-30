@@ -593,6 +593,9 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   SD over the 31 seeds is 6.38 points; two docs updated. Full suite: 1575 passed, 1 skipped,
   1 xfailed. Next: 7.3f (the user), then 7.4 (Opus 5.5). Record: realism plan 17.9.
 
+- **7.3f (2026-11-30, the user): done.** Notebook 01 run in edit mode: all fine, the notebook
+  unchanged. Next: 7.4 (Opus 5.5). Record: realism plan 17.9.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
