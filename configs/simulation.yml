@@ -65,11 +65,13 @@ building:
   buildings_per_neighborhood_min: 1
   # Additional Poisson mean above minimum.
   buildings_per_neighborhood_rate: 3.0
-  # Urban-renewal log-odds at the reference median age, without a planned school: about 65%
-  # of new buildings are urban renewal.
-  urban_renewal_log_odds_intercept: 1.8
+  # Urban-renewal log-odds at the reference median age, with no school: about 65% of new
+  # buildings are urban renewal.
+  urban_renewal_log_odds_intercept: 1.2
   # Renewal sits in older neighborhoods: per scaled decade of median age.
   urban_renewal_median_age_coef: 1.0
+  # Renewal happens in built neighborhoods, which have their school.
+  urban_renewal_existing_school_coef: 1.0
   # A planned school marks a new area.
   urban_renewal_planned_school_coef: -2.0
   # Hidden neighborhood plan: a neighborhood is mostly renewed or mostly new.
@@ -119,8 +121,8 @@ apartment: {}
 
 # NB2 log-mean model for total children per apartment.
 total_children:
-  # Reference 3-room apartment log expected count.
-  intercept: -0.74
+  # Reference 3-room apartment in an urban-renewal building: log expected count.
+  intercept: -0.81
   # The SES U-shape comes through household size; a direct term would double count it.
   ses_quadratic_coef: 0.0
   # Household size with no children aged 3-18; must be below neighborhood.household_size_min.
@@ -136,12 +138,14 @@ total_children:
   # Crowding, on (rooms - 4) x the log household-size term: where households are
   # large, small apartments also hold many children.
   rooms_household_interaction_coef: -0.15
+  # A new area draws young families; urban renewal holds exp(-0.20) = 18% fewer children.
+  new_area_coef: 0.20
   # Facilities needed to reach 63% saturation.
   daycare_saturation_scale: 3.0
   # Unobserved building-level log-mean variation.
-  building_effect_sd: 0.25
+  building_effect_sd: 0.18
   # Unobserved neighborhood log-mean variation.
-  neighborhood_effect_sd: 0.20
+  neighborhood_effect_sd: 0.14
   # Variance is mu + mu^2 / phi.
   nb_dispersion_phi: 3.0
   # The count is clipped here: ten children inside a 16-year age span is about the limit.
@@ -164,15 +168,18 @@ cohort:
   household_size_coef: 0.05
   # A planned school marks a new, growing neighborhood: younger children.
   planned_school_coef: -0.25
+  # A new area's children are younger.
+  new_area_coef: -0.30
   # Unobserved building lifecycle variation.
-  building_effect_sd: 0.20
+  building_effect_sd: 0.15
   # Kindergarten weight falls with lifecycle.
   kindergarten_lifecycle_slope: -1.0
   # High-school weight rises with lifecycle.
   highschool_lifecycle_slope: 1.1
   # The reference apartment's probabilities (theta = 0: 4 rooms, no daycares, median age 31,
-  # household size 3.18, no planned school). The population's split is about 27 / 38 / 35%.
+  # household size 3.18, no planned school, an urban-renewal building). The population's split
+  # is about 27 / 38 / 35%.
   reference_shares:
-    kindergarten: 0.222
-    elementary: 0.384
-    highschool: 0.394
+    kindergarten: 0.186
+    elementary: 0.371
+    highschool: 0.443

@@ -522,6 +522,88 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - The PR text is printed in the chat. Next: the PR, then merge `main` into
     `docs/project-summary`, then 7.0 (Fable 5.2). Record: realism plan 15.10.
 
+- **7.0 (2026-11-30, Fable 5.2).** Step 7's plan is `docs/SIMULATOR_REALISM_PLAN.md` §16, decisions
+  R44–R49; its record is 16.10. No simulator change. Step 6 is marked merged (PR #35, `2ebd412`).
+  - **T4 re-measured after step 6:** the features explain 72.3% of the building total's variance
+    (A0.1: 70.7%); the noise is 48% building effect, 31% neighborhood effect, 19% the NB2 draw.
+  - **The project type's effects:** a main effect on one dummy, a new area, in both outcome
+    stages: +0.20 on the log count (renewal holds 18% fewer children) and −0.30 on the cohort
+    score. Renewal 0.81 children per apartment and 22 / 37 / 41; a new area 1.05 and
+    33 / 39 / 28.
+  - **Less noise:** the hidden SDs 0.18 / 0.14 (count) and 0.15 (cohort), each about 0.7 of
+    today's; φ stays. The features explain 82.7% of the total and 78 / 78 / 70% of the cohorts.
+  - **Re-centred:** intercept −0.81, reference shares 0.186 / 0.371 / 0.443. On 31 seeds the
+    mean is 0.871 and the split 27.0 / 38.0 / 35.0.
+  - **The user's choices** (two dialogs): the four values above; the new-area indicator; the SD
+    pair and the school terms left to the session (0.18 / 0.14 kept; no school term changes).
+  - **Measured** (`.mlflow-check/realism/s7_budget.py`, `s7_level.py`, each run once).
+  - **The Fable consult** agreed on the budget, the form, the cohort term and the cohort SD; its
+    count term (+0.25) and SD pair (0.20 / 0.10) were not taken. A Fable plan review: ten
+    findings, all taken.
+  - Reopened: R18, R30, and the values of R26 and R35. R36 and R40 are fulfilled.
+  - Next: 7.1 (Opus 5.5). Record: realism plan 16.10.
+
+- **7.1 (2026-11-30, Opus 5.5; review Fable 5.2): stopped before the code.** 16.3's count
+  anchor, −0.94, left out the crowding term at household size 3.0; the code gives −0.96
+  (−0.959). The plan is fixed (16.3 and the 7.1 prompt); no model value and no code changed.
+  Next: 7.1 again (Opus 5.5). Record: realism plan 16.10.
+
+- **7.1 (2026-11-30, Opus 5.5; review Fable 5.2): done.** The config follows 16.4. `join_context`
+  carries `project_type`, and both outcome stages get the design column `new_area` (+0.20 on the
+  count, −0.30 on the score). The unit and config tests of 16.5 are in, with the anchor at −0.96.
+  On seed 42 (1,000 neighborhoods) the code equals `s7_level.out` to four decimals. `tests/unit`:
+  1438 passed. The review found nothing that must be fixed; every mutation of 16.5 fails a test.
+  Next: 7.2 (Opus 5.5). Record: realism plan 16.10.
+
+- **7.2 (2026-11-30, Opus 5.5): done.** On the 31 benchmark seeds the code's per-seed table
+  equals `s7_level.out`'s line for line. The canonical config at seed 42 gives 0.806 / 0.522,
+  with recovery 0.113: no re-centring. 16.5's four validation tests are in, with the
+  building-size guard inside each project type and `new_area` in the recovery's `expected`.
+  `tests/validation/`: 65 passed. Next: 7.3 (Sonnet 5.5). Record: realism plan 16.10.
+
+- **7.3 (2026-11-30, Sonnet 5.5): done.** The EDA fixture is regenerated (5 fields changed; the
+  pins did not move), and the docs and notebook 01's text give the project type's direct
+  effects. Full suite: 1574 passed, 1 skipped, 1 xfailed. Added at the user's ask: 7.3b, their
+  own run of notebook 01 before 7.4. Next: 7.3b, then 7.4 (Opus 5.5). Record: realism plan
+  16.10.
+
+- **7.3b (2026-11-30): a decision during the user's run of notebook 01.** The simulator
+  changes now: renewal becomes more likely where a school exists (reopens R37), before 7.4.
+  Next: 7.3c, the plan (Fable 5.2). Record: realism plan 16.10.
+
+- **7.3c (2026-11-30, Fable 5.2): done.** Measured first: on a large draw renewal is 68.5% where
+  a school exists and 70.7% where none (a 2-point gap; seed 42's 11 is seed noise, SD 6 at the
+  notebook's size). Decided: an existing-school term of +1.0 in the renewal odds, the intercept
+  1.8 → 1.2 (R50); no re-centring of the children (R51). Planned as realism plan §17, with
+  7.3d (Opus 5.5), 7.3e (Sonnet 5.5) and 7.3f (the user) before 7.4. Next: 7.3d. Record:
+  realism plan 16.10.
+
+- **7.3d (2026-11-30, Opus 5.5; reviews Opus 5.5 and Fable 5.2): done.** The existing-school
+  term (+1.0) and the intercept 1.2 are in the config and `_sample_project_type`. On the 31
+  benchmark seeds the code's per-seed table equals `s7_3c_level.out`'s line for line (mean 0.8737, split
+  26.97 / 37.98 / 35.05); the canonical config at seed 42 gives 0.798 / 0.527, recovery 0.093:
+  no re-centring. 17.5's five test changes are in. `tests/unit`: 1438 passed;
+  `tests/validation`: 66 passed. Two reviews (Opus 5.5; Fable 5.2 at the user's ask) found
+  nothing to fix; two stale test comments were corrected; a lead for 7.4 (the replay test is
+  blind to the new term). Next: 7.3e (Sonnet 5.5). Record: realism plan 17.9.
+
+- **7.3e (2026-11-30, Sonnet 5.5; plan review Fable 5.2): done.** The EDA fixture is
+  regenerated (5 fields, all from 7.3d; the pins unchanged); notebook 01's project-type cell
+  shows both school tables and the single-type share (40% of 122 neighborhoods); the gap's
+  SD over the 31 seeds is 6.38 points; two docs updated. Full suite: 1575 passed, 1 skipped,
+  1 xfailed. Next: 7.3f (the user), then 7.4 (Opus 5.5). Record: realism plan 17.9.
+
+- **7.3f (2026-11-30, the user): done.** Notebook 01 run in edit mode: all fine, the notebook
+  unchanged. Next: 7.4 (Opus 5.5). Record: realism plan 17.9.
+
+- **7.4 (2026-11-30, Opus 5.5; plan review Fable 5.2): done.** No defect in the model or the
+  config. Fixed: five stale docstring numbers (now 17.2's, measured from the code), notebook 01's
+  sentence on the correlations (elementary excluded), a key check in the recovery's `expected`
+  dict, `docs/README.md`'s row. Mutation check: every row fails its intended test but the
+  recorded gap (the cohort SD). The user re-reads notebook 01's project-type cell before the PR.
+  Next: step 7's PR, then merge `main` into `docs/project-summary`, then AS1. Record: realism
+  plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

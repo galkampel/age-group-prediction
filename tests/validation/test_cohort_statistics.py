@@ -3,9 +3,11 @@
 The plan's real-world targets are approximate (docs/SIMULATOR_REALISM_PLAN.md,
 R10 and 13.2), so these tests assert directions and coarse ranges on realized
 shares, not exact numbers. The first four fail on the model before step 4
-(13.5); the last three are guards that pass on both. The band edges are fixed:
+(13.5); the next three are guards that pass on both. The band edges are fixed:
 the household-size bands are 13.2's, and the median-age bands reproduce 13.5's
-numbers.
+numbers. Step 7 (16.5) adds `test_a_new_area_holds_younger_children`, which
+fails on the model before it, and the guard
+`test_the_youngest_corner_is_not_extreme`.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import pytest
 
 from student_simulator import load_simulation_config
 from tests.unit.helpers import simulate_stages, with_overrides
+from tests.validation.helpers import in_mixed_neighborhoods
 
 N_NEIGHBORHOODS = 1_000
 BUILDINGS_RATE = 9.0
@@ -105,9 +108,18 @@ def test_older_areas_hold_older_children(apartments: pd.DataFrame) -> None:
     assert kindergarten.iloc[0] - kindergarten.iloc[-1] > 0.06, kindergarten
 
 
-def test_building_size_has_no_effect(apartments: pd.DataFrame) -> None:
-    large = apartments["n_apartments"] >= LARGE_BUILDING
-    kindergarten = kindergarten_share_by(apartments, large)
+@pytest.mark.parametrize("project_type", ["urban_renewal", "new_area"])
+def test_building_size_has_no_effect(
+    apartments: pd.DataFrame, project_type: str
+) -> None:
+    """Inside each project type: -0.007 / +0.003 here (17.2).
+
+    Overall the gap is +0.021, because new areas hold more of the large
+    buildings and younger children.
+    """
+    frame = apartments[apartments["project_type"] == project_type]
+    large = frame["n_apartments"] >= LARGE_BUILDING
+    kindergarten = kindergarten_share_by(frame, large)
 
     assert abs(kindergarten[True] - kindergarten[False]) < 0.03, kindergarten
 
@@ -120,3 +132,24 @@ def test_buildings_differ(apartments: pd.DataFrame) -> None:
     kindergarten = sums["n_kindergarten"] / sums["n_children_total"]
 
     assert 0.07 <= kindergarten.std() <= 0.14, kindergarten.describe()
+
+
+def test_a_new_area_holds_younger_children(apartments: pd.DataFrame) -> None:
+    mixed = in_mixed_neighborhoods(apartments)
+    new_area = mixed["project_type"] == "new_area"
+    difference = realized_shares(mixed[new_area]) - realized_shares(mixed[~new_area])
+
+    assert difference["n_kindergarten"] > 0.04, difference
+    assert difference["n_highschool"] < -0.04, difference
+
+
+def test_the_youngest_corner_is_not_extreme(apartments: pd.DataFrame) -> None:
+    """A new area with a planned school: 0.382 / 0.231 here (17.2)."""
+    corner = apartments[
+        (apartments["project_type"] == "new_area")
+        & (apartments["school_status"] == "planned")
+    ]
+    shares = realized_shares(corner)
+
+    assert shares["n_kindergarten"] < 0.45, shares
+    assert shares["n_highschool"] > 0.18, shares

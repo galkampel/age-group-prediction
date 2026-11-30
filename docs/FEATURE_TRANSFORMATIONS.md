@@ -588,10 +588,10 @@ Both stages take the **same 7 non-exposure numeric columns plus
 - **Why `school_status` is in:** schools attract and retain families, which
   shifts both the rate and the age mix.
 - **Why `project_type` is in:** it is known when a building is planned, and
-  the other features say little about it. In the simulator's step 6 it has no
-  direct term in the children's count or the cohort split, so its relation to
-  the children runs through median age, school status and size; step 7 gives
-  it a direct effect ([realism plan §15.6](SIMULATOR_REALISM_PLAN.md)).
+  the other features say little about it. The simulator gives it a direct
+  effect: +0.20 on the log expected count of children and −0.30 on the cohort
+  score (a new area's children are younger). No interaction is added
+  ([realism plan §16.6](SIMULATOR_REALISM_PLAN.md)).
 - **Why the composition stage keeps the same columns as the total stage:**
   every one of them is a plausible shifter of the *age mix*, not only of the
   *count*, so there is no a-priori basis for dropping any. Aligned matrices
@@ -719,7 +719,7 @@ before any domain reasoning starts:
    competes with the random effect for exactly the same signal.
 3. **Room shares and `project_type` are the building-level predictors**,
    because `n_apartments` becomes the offset rather than a feature.
-   `project_type` gets no interaction in this step (step 7 decides).
+   `project_type` gets no interaction: its simulated effect is direct.
 
 So the interactions worth considering are essentially **room shares × one
 neighborhood feature**, and the real question is *which moderator* — asked
@@ -848,8 +848,8 @@ variable at once.
 | `n_apartments` | Raw feature, and optionally the exposure (`use_exposure=True`) | Not a feature | Trees cannot extrapolate proportional growth; the feature still captures departures from proportionality |
 | Exposure | Raw $n$ passed as `fit(..., exposure=n)` / `predict(..., exposure=n)`; the model fits a weighted regression of the rate $y/n$ with weight $n$ (§3.3) | $\log n$ offset, coefficient 1, unscaled | Models the per-apartment rate; `log1p` adds a size-dependent bias of about $1/n$ |
 | `school_status` | One-hot, every level kept (required) | One-hot, reference `none`, unscaled | Already interpretable |
-| `project_type` | One-hot, every level kept (required) | One-hot, reference `urban_renewal`, unscaled | One dummy, a new area vs. renewal; no interaction until step 7 |
-| Interactions | None needed — splits represent them | **Total:** room share × household size, then × SES. **Composition:** room share × median age, then × daycare. One per candidate | Only room shares and `project_type` vary within a neighborhood, and `project_type` gets no interaction until step 7, so every well-powered interaction is room share × a neighborhood feature. Each phase takes the moderator matching its question — household size for *how many*, neighborhood age for *which ages* (Section 6) |
+| `project_type` | One-hot, every level kept (required) | One-hot, reference `urban_renewal`, unscaled | One dummy, a new area vs. renewal; its simulated effect is direct, so no interaction |
+| Interactions | None needed — splits represent them | **Total:** room share × household size, then × SES. **Composition:** room share × median age, then × daycare. One per candidate | Only room shares and `project_type` vary within a neighborhood, and `project_type` gets no interaction, so every well-powered interaction is room share × a neighborhood feature. Each phase takes the moderator matching its question — household size for *how many*, neighborhood age for *which ages* (Section 6) |
 
 ---
 

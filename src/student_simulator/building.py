@@ -172,8 +172,9 @@ class BuildingSimulator:
     ) -> np.ndarray:
         """Return whether each building is urban renewal (else a new area).
 
-        The log-odds read median age, a planned school and a hidden
-        neighborhood plan, which is not returned. There is no SES term.
+        The log-odds read median age, an existing or a planned school (no
+        school is the reference level) and a hidden neighborhood plan, which
+        is not returned. There is no SES term.
         """
         settings = self._settings
         # Context rows run neighborhood by neighborhood (see _build_rows), so
@@ -191,11 +192,13 @@ class BuildingSimulator:
             reference=self._transforms.median_age_reference,
             scale=self._transforms.median_age_scale,
         )
+        school_status = context["school_status"].to_numpy()
         log_odds = (
             settings.urban_renewal_log_odds_intercept
             + settings.urban_renewal_median_age_coef * median_age_scaled
-            + settings.urban_renewal_planned_school_coef
-            * (context["school_status"] == "planned").to_numpy()
+            + settings.urban_renewal_existing_school_coef
+            * (school_status == "existing")
+            + settings.urban_renewal_planned_school_coef * (school_status == "planned")
             + plan
         )
         return rng.random(len(context)) < expit(log_odds)

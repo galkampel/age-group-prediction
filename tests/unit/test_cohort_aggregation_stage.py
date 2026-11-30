@@ -75,6 +75,7 @@ def test_cohort_effect_is_returned_per_building_and_not_as_a_column() -> None:
         {
             "building_id": ["B_000001", "B_000002"],
             "neighborhood_id": ["N_001", "N_002"],
+            "project_type": ["urban_renewal", "new_area"],
         }
     )
     neighborhoods = pd.DataFrame(
@@ -112,7 +113,11 @@ def test_zero_child_apartment_receives_all_zero_cohorts() -> None:
         }
     )
     buildings = pd.DataFrame(
-        {"building_id": ["B_000001"], "neighborhood_id": ["N_001"]}
+        {
+            "building_id": ["B_000001"],
+            "neighborhood_id": ["N_001"],
+            "project_type": ["urban_renewal"],
+        }
     )
     neighborhoods = pd.DataFrame(
         {
@@ -173,6 +178,7 @@ def one_apartment_per_neighborhood(
     median_age: list[float],
     n_daycares_500m: list[int],
     school_status: list[str],
+    project_type: list[str],
 ) -> tuple[pd.DataFrame, pd.Series]:
     """Each apartment in its own building and neighborhood, with zero building effects."""
     building_ids = [f"B_{index:06d}" for index in range(1, len(rooms) + 1)]
@@ -186,7 +192,11 @@ def one_apartment_per_neighborhood(
         }
     )
     buildings = pd.DataFrame(
-        {"building_id": building_ids, "neighborhood_id": neighborhood_ids}
+        {
+            "building_id": building_ids,
+            "neighborhood_id": neighborhood_ids,
+            "project_type": project_type,
+        }
     )
     neighborhoods = pd.DataFrame(
         {
@@ -212,30 +222,32 @@ def test_the_reference_apartment_gets_the_reference_shares(school_status: str) -
         median_age=[31.0],
         n_daycares_500m=[0],
         school_status=[school_status],
+        project_type=["urban_renewal"],
     )
 
     theta = simulator.compute_theta(context, zero_effect)
 
     assert np.allclose(theta, [0.0])
-    assert np.allclose(simulator.cohort_probabilities(theta), [[0.222, 0.384, 0.394]])
+    assert np.allclose(simulator.cohort_probabilities(theta), [[0.186, 0.371, 0.443]])
 
 
 def test_each_score_term_follows_the_plan() -> None:
     # The reference apartment, then one apartment per term moved off its reference.
     simulator = make_cohort_simulator(load_simulation_config(_config_path()))
     context, zero_effect = one_apartment_per_neighborhood(
-        rooms=[4, 6, 4, 4, 4, 4],
-        avg_household_size=[3.18, 3.18, 3.18, 3.18, 3.93, 3.18],
-        median_age=[31.0, 31.0, 31.0, 41.0, 31.0, 31.0],
-        n_daycares_500m=[0, 0, 3, 0, 0, 0],
-        school_status=["none", "none", "none", "none", "none", "planned"],
+        rooms=[4, 6, 4, 4, 4, 4, 4],
+        avg_household_size=[3.18, 3.18, 3.18, 3.18, 3.93, 3.18, 3.18],
+        median_age=[31.0, 31.0, 31.0, 41.0, 31.0, 31.0, 31.0],
+        n_daycares_500m=[0, 0, 3, 0, 0, 0, 0],
+        school_status=["none", "none", "none", "none", "none", "planned", "none"],
+        project_type=["urban_renewal"] * 6 + ["new_area"],
     )
 
     theta = simulator.compute_theta(context, zero_effect)
 
-    # 13.1: 0.20 (r - 4) - 0.20 (1 - exp(-D / 3)) + 0.25 (M - 31) / 10
-    #       + 0.05 (H - 3.18) / 0.75 - 0.25 P
-    expected = [0.0, 0.40, -0.20 * (1 - np.exp(-1.0)), 0.25, 0.05, -0.25]
+    # 16.1: 0.20 (r - 4) - 0.20 (1 - exp(-D / 3)) + 0.25 (M - 31) / 10
+    #       + 0.05 (H - 3.18) / 0.75 - 0.25 P - 0.30 N
+    expected = [0.0, 0.40, -0.20 * (1 - np.exp(-1.0)), 0.25, 0.05, -0.25, -0.30]
     assert np.allclose(theta, expected)
 
 
@@ -247,12 +259,32 @@ def test_a_planned_school_lowers_the_score_and_shifts_the_split_younger() -> Non
         median_age=[35.0, 35.0],
         n_daycares_500m=[2, 2],
         school_status=["existing", "planned"],
+        project_type=["urban_renewal", "urban_renewal"],
     )
 
     theta = simulator.compute_theta(context, zero_effect)
     probabilities = simulator.cohort_probabilities(theta)
 
     assert np.isclose(theta[1] - theta[0], -0.25)
+    assert probabilities[1, 0] > probabilities[0, 0]
+    assert probabilities[1, 2] < probabilities[0, 2]
+
+
+def test_a_new_area_lowers_the_score_and_shifts_the_split_younger() -> None:
+    simulator = make_cohort_simulator(load_simulation_config(_config_path()))
+    context, zero_effect = one_apartment_per_neighborhood(
+        rooms=[4, 4],
+        avg_household_size=[3.4, 3.4],
+        median_age=[35.0, 35.0],
+        n_daycares_500m=[2, 2],
+        school_status=["existing", "existing"],
+        project_type=["urban_renewal", "new_area"],
+    )
+
+    theta = simulator.compute_theta(context, zero_effect)
+    probabilities = simulator.cohort_probabilities(theta)
+
+    assert np.isclose(theta[1] - theta[0], -0.30)
     assert probabilities[1, 0] > probabilities[0, 0]
     assert probabilities[1, 2] < probabilities[0, 2]
 

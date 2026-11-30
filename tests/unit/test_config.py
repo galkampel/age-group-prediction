@@ -395,3 +395,24 @@ def test_a_config_without_the_cohort_planned_school_coef_is_rejected(
 
     with pytest.raises(ConfigError, match=r"cohort.planned_school_coef"):
         load_simulation_config(cfg_path)
+
+
+@pytest.mark.parametrize(
+    ("removed_line", "path"),
+    [
+        ("  new_area_coef: 0.20\n", "total_children.new_area_coef"),
+        ("  new_area_coef: -0.30\n", "cohort.new_area_coef"),
+    ],
+)
+def test_a_config_without_a_new_area_coef_is_rejected(
+    tmp_path: Path, removed_line: str, path: str
+) -> None:
+    raw_text = _config_path().read_text()
+    text = raw_text.replace(removed_line, "", 1)
+    # The other section keeps its own field of the same name.
+    assert text.count("\n  new_area_coef:") == 1
+    cfg_path = tmp_path / "bad_missing_new_area.yml"
+    cfg_path.write_text(text)
+
+    with pytest.raises(ConfigError, match=path):
+        load_simulation_config(cfg_path)
