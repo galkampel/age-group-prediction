@@ -84,6 +84,9 @@ def test_join_context_adds_expected_columns() -> None:
         {
             "building_id": ["B_000001", "B_000002"],
             "neighborhood_id": ["N_001", "N_002"],
+            "project_type": ["urban_renewal", "new_area"],
+            # Any other building column must stay out of the context.
+            "n_apartments": [10, 20],
         }
     )
     neighborhoods = pd.DataFrame(
@@ -104,6 +107,7 @@ def test_join_context_adds_expected_columns() -> None:
         "building_id",
         "rooms",
         "neighborhood_id",
+        "project_type",
         "ses",
         "avg_household_size",
         "median_age",
@@ -112,6 +116,7 @@ def test_join_context_adds_expected_columns() -> None:
     ]
     assert len(out) == 2
     assert out["neighborhood_id"].tolist() == ["N_001", "N_002"]
+    assert out["project_type"].tolist() == ["urban_renewal", "new_area"]
 
 
 def test_join_context_enforces_many_to_one_cardinality() -> None:
@@ -126,6 +131,7 @@ def test_join_context_enforces_many_to_one_cardinality() -> None:
         {
             "building_id": ["B_000001", "B_000001"],
             "neighborhood_id": ["N_001", "N_001"],
+            "project_type": ["urban_renewal", "urban_renewal"],
         }
     )
     neighborhoods = pd.DataFrame(

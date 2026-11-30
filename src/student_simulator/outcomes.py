@@ -70,13 +70,15 @@ class TotalChildrenSimulator:
 
         Draws, in order: one Gaussian effect per building, one per
         neighborhood, then an NB2 count per apartment from the room, SES,
-        household-size, daycare, school and median-age terms plus both effects.
+        household-size, daycare, school, median-age and project-type terms plus
+        both effects.
         The count is clipped at `max_children`; the clip uses no draw.
 
         Args:
             apartment_context: Apartment rows joined to building and
                 neighborhood features. It must contain `building_id` and
-                `neighborhood_id` for latent-effect ownership.
+                `neighborhood_id` for latent-effect ownership, and
+                `project_type`.
             rng: Optional shared generator. When omitted, a fresh generator is
                 created from the configured simulation seed.
 
@@ -180,6 +182,8 @@ class TotalChildrenSimulator:
         design["rooms_household_interaction"] = (
             features["rooms_centered"] * features["log_household_size_excess"]
         )
+        is_new_area = apartment_context["project_type"] == "new_area"
+        design["new_area"] = is_new_area.astype(float)
         return design.loc[:, list(self._feature_coefficients())]
 
     def _build_features(self, apartment_context: pd.DataFrame) -> pd.DataFrame:
@@ -224,6 +228,7 @@ class TotalChildrenSimulator:
             "rooms_household_interaction": (
                 self._settings.rooms_household_interaction_coef
             ),
+            "new_area": self._settings.new_area_coef,
         }
 
     def _sample_nb2(
@@ -265,11 +270,12 @@ class CohortCompositionSimulator:
         Draws, in order: one Gaussian effect per building, then per apartment a
         multinomial split of `n_children_total` with probabilities from the
         lifecycle score (rooms, daycares, median age, household size, a
-        planned school, effect).
+        planned school, a new area, effect).
 
         Args:
             apartment_context: Apartment rows joined to building and
-                neighborhood features, including `n_children_total`.
+                neighborhood features, including `project_type` and
+                `n_children_total`.
             rng: Optional shared generator. When omitted, a fresh generator is
                 created from the configured simulation seed.
 
@@ -377,6 +383,8 @@ class CohortCompositionSimulator:
         features["school_planned"] = (
             apartment_context["school_status"] == "planned"
         ).astype(float)
+        is_new_area = apartment_context["project_type"] == "new_area"
+        features["new_area"] = is_new_area.astype(float)
         return features
 
     def _feature_coefficients(self) -> dict[str, float]:
@@ -387,5 +395,6 @@ class CohortCompositionSimulator:
             "median_age_scaled": self._settings.median_age_coef,
             "household_size_scaled": self._settings.household_size_coef,
             "school_planned": self._settings.planned_school_coef,
+            "new_area": self._settings.new_area_coef,
         }
 

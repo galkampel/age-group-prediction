@@ -3820,7 +3820,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | # | Sub-task | Model | Review | Done |
 |---|---|---|---|---|
 | 7.0 | This plan and the design consult | Fable 5.2 | the consult; a plan review | x |
-| 7.1 | The config (16.4), `join_context` and the two design columns (16.1), the unit and config tests and the existing unit tests that change (16.5), a check script against 16.2 | Opus 5.5 | a review subagent | |
+| 7.1 | The config (16.4), `join_context` and the two design columns (16.1), the unit and config tests and the existing unit tests that change (16.5), a check script against 16.2 | Opus 5.5 | a review subagent | x |
 | 7.2 | The 31 seeds with the code against `s7_level.out` (16.3); the validation tests (16.5) | Opus 5.5 | no | |
 | 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | |
 | 7.4 | An independent review of the whole step against §16, with a mutation check, then the PR text | Opus 5.5 | is the review | |
@@ -3830,15 +3830,15 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
 6.3a's scripts. 7.4 is the one read not anchored on the implementation.
 
 **7.1. Done when:**
-- [ ] `configs/simulation.yml`, `TotalChildrenSettings` and `CohortSettings` follow 16.4, with
+- [x] `configs/simulation.yml`, `TotalChildrenSettings` and `CohortSettings` follow 16.4, with
       the intercept −0.81 and the shares 0.186 / 0.371 / 0.443.
-- [ ] `join_context` and `outcomes.py` follow 16.1; ruff and mypy as on `main`.
-- [ ] The new unit and config tests of 16.5 pass, and the existing unit tests that change are
+- [x] `join_context` and `outcomes.py` follow 16.1; ruff and mypy as on `main`.
+- [x] The new unit and config tests of 16.5 pass, and the existing unit tests that change are
       updated; `tests/unit` passes (output shown).
-- [ ] `.mlflow-check/realism/s7_1_outcome_check.py` prints, from the simulator itself at seed 42
+- [x] `.mlflow-check/realism/s7_1_outcome_check.py` prints, from the simulator itself at seed 42
       (1,000 neighborhoods, rate 9), children per apartment and the split by project type
       beside 16.2's numbers.
-- [ ] Review findings reproduced and fixed. Expected red until 7.2 and 7.3: the validation tests
+- [x] Review findings reproduced and fixed. Expected red until 7.2 and 7.3: the validation tests
       that change, the EDA fixture, the notebook pins (not run here).
 
 **7.2. Done when:**
@@ -3967,3 +3967,61 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
   frame at `test_design.py:110`.
 - **Not run:** any code change, the check script, the static checks, the tests. 7.1's boxes in
   16.8 stay unticked.
+
+#### 7.1 (2026-11-30, Opus 5.5; review Fable 5.2): done
+- **Code:** `configs/simulation.yml`, `TotalChildrenSettings` and `CohortSettings` follow 16.4
+  (`new_area_coef` after `rooms_household_interaction_coef` and after `planned_school_coef`).
+  `join_context` selects the two ids and `project_type` by name. `outcomes.py`: the column
+  `new_area` last in both designs and both coefficient maps, the order of 16.1's formula; three
+  docstrings. The indicator is a local `is_new_area`, not one wrapped expression: the wrapped
+  form is what `ruff format` would rewrite.
+- **Not bit-identical to the patch, identical in draws:** the term is summed before the hidden
+  effects (the patch added it after them).
+- **Tests:** 16.5's unit and config tests.
+  - The dummy in both designs (`test_design.py`).
+  - The count term +0.20 (`test_total_children_stage.py`); the anchor −0.96 with 16.3's formula
+    in its comment; `_one_neighborhood_context` takes `project_type`, urban renewal by default.
+  - The cohort term −0.30, mirroring the planned-school test; the term table's seventh row; the
+    share literal 0.186 / 0.371 / 0.443 (`test_cohort_aggregation_stage.py`).
+  - The join's exact column list with `project_type` and a planted `n_apartments` that stays out
+    (`test_apartment_stage.py`).
+  - A missing `new_area_coef` rejected in either section (`test_config.py`).
+  - Every hand-built building frame gains `project_type`.
+- **16.5's reference-apartment row:** the reference test asserts the shares in urban renewal. A
+  new area misses them because its θ is −0.30 (the term table's seventh row), so no separate
+  assertion was added.
+- **Check** (`.mlflow-check/realism/s7_1_outcome_check.py`, run once, `.out`; the simulator
+  itself at seed 42, 1,000 neighborhoods, rate 9, 406,169 apartments). Equal to `s7_level.out`
+  section 4 to four decimals:
+
+  | Quantity | Value |
+  |---|---|
+  | Mean | 0.8930 |
+  | Zero share | 0.5004 |
+  | Children per apartment, renewal / new area | 0.8046 / 1.0304 |
+  | New area with a planned school, kindergarten / high school | 0.3931 / 0.2252 |
+
+  The split by project type, realized against 16.2's expected (shares solved on this one draw,
+  so close, not equal):
+
+  | Project type | Realized | 16.2 |
+  |---|---|---|
+  | Renewal | 22.3 / 37.3 / 40.4 | 22.1 / 37.4 / 40.5 |
+  | New area | 33.2 / 38.9 / 27.9 | 33.0 / 38.7 / 28.3 |
+- **Static checks** (`s7_1_static_checks.out`):
+  - ruff check: 5 findings, all in import blocks the change does not touch; `main`'s copies of
+    the same files give 7.
+  - ruff format: the only new findings were the two indicator lines, fixed as above.
+  - mypy (`--cache-dir` in `.mlflow-check/realism/`): no issues in 28 files.
+- **Tests:** `tests/unit` once: 1438 passed, 1 skipped, 1 xfailed (`s7_1_pytest_output.txt`).
+  After the review fix, `test_total_children_stage.py`: 16 passed; ruff format on the two
+  touched files: nothing on the changed lines (`s7_1_after_review.txt`).
+- **The review** (Fable 5.2, independent; mutations as in-memory monkeypatches in
+  `.mlflow-check/realism/s7_1_review/`). No must-fix.
+  - Every mutation in 16.5's "Fails when" column fails a test: either term's sign flipped or
+    dropped, either indicator inverted, the column not joined, every building column merged.
+  - Taken: the helper's docstring rewritten (its closing quotes sat on the text line).
+  - Not taken: an assertion that a new area misses the reference shares (see the row above);
+    the indicator as one wrapped expression (see the code bullet).
+- **Expected red until 7.2 and 7.3 (not run):** the validation tests that change, the EDA
+  fixture, the notebook pins.

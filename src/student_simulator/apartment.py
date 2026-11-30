@@ -72,10 +72,11 @@ class ApartmentSimulator:
         """Join apartments with building and neighborhood context columns.
 
         This method uses explicit merge keys and cardinality validation to keep
-        relationship assumptions observable.
+        relationship assumptions observable. The project type is the only
+        building column the outcome stages read.
         """
         merged = apartments_df.merge(
-            buildings_df[["building_id", "neighborhood_id"]],
+            buildings_df[["building_id", "neighborhood_id", "project_type"]],
             on="building_id",
             how="left",
             validate="many_to_one",

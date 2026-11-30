@@ -226,6 +226,7 @@ class TotalChildrenSettings(_Settings):
     planned_school_coef: float
     median_age_coef: float
     rooms_household_interaction_coef: float
+    new_area_coef: float
     daycare_saturation_scale: float = Field(gt=0)
     building_effect_sd: float = Field(gt=0)
     neighborhood_effect_sd: float = Field(gt=0)
@@ -243,6 +244,7 @@ class CohortSettings(_Settings):
     median_age_coef: float
     household_size_coef: float
     planned_school_coef: float
+    new_area_coef: float
     building_effect_sd: float = Field(gt=0)
     kindergarten_lifecycle_slope: float
     highschool_lifecycle_slope: float

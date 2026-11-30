@@ -548,6 +548,13 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   (−0.959). The plan is fixed (16.3 and the 7.1 prompt); no model value and no code changed.
   Next: 7.1 again (Opus 5.5). Record: realism plan 16.10.
 
+- **7.1 (2026-11-30, Opus 5.5; review Fable 5.2): done.** The config follows 16.4. `join_context`
+  carries `project_type`, and both outcome stages get the design column `new_area` (+0.20 on the
+  count, −0.30 on the score). The unit and config tests of 16.5 are in, with the anchor at −0.96.
+  On seed 42 (1,000 neighborhoods) the code equals `s7_level.out` to four decimals. `tests/unit`:
+  1438 passed. The review found nothing that must be fixed; every mutation of 16.5 fails a test.
+  Next: 7.2 (Opus 5.5). Record: realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
