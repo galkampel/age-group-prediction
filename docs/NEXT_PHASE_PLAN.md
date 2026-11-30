@@ -504,6 +504,14 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - Decided after 6.3b (the user): one `OneHot` over both categoricals with an optional
     `drop` (R43), the trees keeping every level; Fable 5.2 reviewed the design.
   - Next: 6.3c (Opus 5.5), then 6.4. Record: realism plan 15.10.
+- **6.3c (2026-11-30, Opus 5.5; design and code reviews Fable 5.2).** One `OneHot` encodes both
+  categoricals: a mapping of columns to levels, the first the reference, and `drop` (R43).
+  - The trees keep every level; the linear variants drop the reference, so their matrices are
+    unchanged. `Plan.check_columns` refuses a one-hot plan applied to other columns or in
+    another order; a pin checks drop per family.
+  - Fable found no bugs; its findings are taken. Full suite: 1564 passed, 1 skipped, 1 xfailed.
+  - Part B must delete the LightGBM studies of the current config hash before the rerun.
+  - Next: 6.4 (Opus 5.5). Record: realism plan 15.10.
 
 ## 10. Verification
 

@@ -47,7 +47,7 @@ _ONE_OF_EACH_TRANSFORM = (
     DomainMinMax(minimum=0.0, maximum=8.0),
     CenterByReferencePoint(reference_point=0.0),
     RelativeSaturation(),
-    OneHot(categories=("none", "existing", "planned"), reference_category="none"),
+    OneHot(categories={"school_status": ("none", "existing", "planned")}),
 )
 
 
@@ -220,20 +220,8 @@ def test_repeated_columns_in_one_plan_are_rejected_when_fitted() -> None:
         FeatureTransformer(column_plans=(_pair("dup", "ses", "ses"),)).fit(_frame())
 
 
-def test_a_one_hot_over_two_columns_is_rejected_when_fitted() -> None:
-    # The spec carries one categories list and one reference, so it describes
-    # a single column; two categoricals belong in two plans.
-    encoder = OneHot(categories=("none", "existing"), reference_category="none")
-    with pytest.raises(ValueError, match="Shape mismatch"):
-        FeatureTransformer(
-            column_plans=(
-                _pair("cats", "school_status", "zone", transforms=(encoder,)),
-            )
-        ).fit(_frame())
-
-
 def test_a_one_hot_chained_with_another_transform_is_rejected_when_fitted() -> None:
-    encoder = OneHot(categories=("none", "existing"), reference_category="none")
+    encoder = OneHot(categories={"school_status": ("none", "existing", "planned")})
     with pytest.raises(ValueError, match="could not convert string to float"):
         FeatureTransformer(
             column_plans=(
@@ -267,6 +255,41 @@ def test_a_plan_round_trips_with_its_transform_subclasses_intact() -> None:
 
 
 # --- FeatureTransformer: rules that span plans -------------------------------
+
+
+_SCHOOL_AND_ZONE = OneHot(
+    categories={"school_status": ("none", "existing", "planned"), "zone": ("a", "b")},
+    drop="first",
+)
+
+
+def test_a_one_hot_encodes_the_columns_it_declares() -> None:
+    transformer = FeatureTransformer(
+        column_plans=(
+            _pair("one_hot", "school_status", "zone", transforms=(_SCHOOL_AND_ZONE,)),
+        )
+    ).fit(_frame())
+    assert list(transformer.get_feature_names_out()) == [
+        "school_status_existing",
+        "school_status_planned",
+        "zone_b",
+    ]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [("school_status", "zone", "ses"), ("school_status",), ("zone", "school_status")],
+    ids=["extra", "missing", "swapped"],
+)
+def test_a_one_hot_applied_to_other_columns_is_rejected_when_fitted(
+    columns: tuple[str, ...],
+) -> None:
+    # The encoder matches levels to columns by position: swapped columns that
+    # share levels would swap references silently.
+    with pytest.raises(ValueError, match="one-hot encodes"):
+        FeatureTransformer(
+            column_plans=(_pair("one_hot", *columns, transforms=(_SCHOOL_AND_ZONE,)),)
+        ).fit(_frame())
 
 
 def _transformer(**overrides) -> FeatureTransformer:

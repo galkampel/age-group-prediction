@@ -124,7 +124,7 @@ All 8 numeric columns (`ses`, `avg_household_size`, `median_age`,
 | Transform | Effect on the trees | Decision |
 |---|---|---|
 | Z-scoring, min-max, fixed anchors | None: monotone, identical splits | **Not used.** Keep raw |
-| One-hot `school_status` (reference `none` dropped) and `project_type` (reference `urban_renewal` dropped) | Required, because LightGBM needs numeric input. `none` is the row with both dummies at 0, so isolating it takes two splits. Dropping a reference is unnecessary for trees but harmless. | **Keep.** These are the only required transforms. Alternatives for `school_status`: an ordinal code `none`=0 < `planned`=1 < `existing`=2, or native categorical support; with 3 levels the difference is negligible |
+| One-hot `school_status` and `project_type`, every level kept | Required, because LightGBM needs numeric input. A tree needs no reference level, so none is dropped and each level, `none` included, is isolated by one split. | **Keep** (`drop=None`). These are the only required transforms. Alternatives for `school_status`: an ordinal code `none`=0 < `planned`=1 < `existing`=2, or native categorical support; with 3 levels the difference is negligible |
 | `log1p` daycares | None: monotone, so the partition of the training rows is identical. Only the thresholds move, which can change predictions for counts falling between observed values. | **Drop the `tree__daycare_log1p` candidate:** it can't be distinguished from the linear form |
 | `ses` squared | Adds a **non-monotone** column while keeping `ses`: $(\text{ses}-c)^2$ orders buildings by their distance from $c$, so one split isolates both tails where `ses` alone needs two. Useless if $c$ lies outside the data range, since $x^2$ is then monotone | **Keep as a candidate.** Center at the SES reference point 0.0 (Section 3.2) |
 | SES B-spline | **Removes `ses`** and replaces it with 5 overlapping basis columns ([fitted_features.py:285-290](../src/age_group_prediction/fitted_features.py#L285-L290)), so no column orders buildings by SES and a simple SES threshold has to be approximated across columns | **Rejected** |
@@ -433,9 +433,9 @@ only sets the unit.
 
 ### 4.6 `school_status` and `project_type`
 
-One-hot with the schema reference `none` dropped, unscaled. The dummies are
-already interpretable ("existing vs. no school"), and scaling them would only
-obscure that. The cost is that they are shrunk 4 to 6 times harder than the
+One-hot with the schema reference `none` dropped (`drop="first"`), unscaled.
+The dummies are already interpretable ("existing vs. no school"), and scaling
+them would only obscure that. The cost is that they are shrunk 4 to 6 times harder than the
 z-scored columns (Section 4.8), which is accepted.
 
 `project_type` is one-hot in the same way: the reference `urban_renewal` (the
@@ -847,8 +847,8 @@ variable at once.
 | Room shares (4, 5, 6; reference 3) | Raw | $(s_k-\bar s_k)/0.10$, one common unit | 10 pp substituted out of the 3-room reference; centering puts the baseline at the average mix |
 | `n_apartments` | Raw feature, and optionally the exposure (`use_exposure=True`) | Not a feature | Trees cannot extrapolate proportional growth; the feature still captures departures from proportionality |
 | Exposure | Raw $n$ passed as `fit(..., exposure=n)` / `predict(..., exposure=n)`; the model fits a weighted regression of the rate $y/n$ with weight $n$ (§3.3) | $\log n$ offset, coefficient 1, unscaled | Models the per-apartment rate; `log1p` adds a size-dependent bias of about $1/n$ |
-| `school_status` | One-hot (required) | One-hot, reference `none`, unscaled | Already interpretable |
-| `project_type` | One-hot (required) | One-hot, reference `urban_renewal`, unscaled | One dummy, a new area vs. renewal; no interaction until step 7 |
+| `school_status` | One-hot, every level kept (required) | One-hot, reference `none`, unscaled | Already interpretable |
+| `project_type` | One-hot, every level kept (required) | One-hot, reference `urban_renewal`, unscaled | One dummy, a new area vs. renewal; no interaction until step 7 |
 | Interactions | None needed — splits represent them | **Total:** room share × household size, then × SES. **Composition:** room share × median age, then × daycare. One per candidate | Only room shares and `project_type` vary within a neighborhood, and `project_type` gets no interaction until step 7, so every well-powered interaction is room share × a neighborhood feature. Each phase takes the moderator matching its question — household size for *how many*, neighborhood age for *which ages* (Section 6) |
 
 ---
@@ -893,13 +893,13 @@ when to choose it over its neighbour:
 | `Quadratic()` | $x^2$, as `<col>_squared` | Nothing | After a center; never on a raw column whose centre is far from zero |
 | `Log()`, `Log1p()` | $\log x$, $\log(1 + x)$ | Nothing | $x > 0$, or $x > -1$ for `Log1p`; never after a center |
 | `RelativeSaturation()` | $\log(1+x) - \log(1+\bar x)$, as `<col>_sat` | $\bar x$ | Diminishing returns on a count, read as an elasticity (§4.1); rather than `Center`, when the effect saturates |
-| `OneHot(categories, reference_category)` | Dummies, the reference dropped | Nothing | Declared levels keep the columns identical across folds |
+| `OneHot(categories, drop=None)` | One dummy per level; with `drop="first"`, each column's first level (its reference) dropped | Nothing | Declared levels keep the columns identical across folds. `categories` maps each column to its levels, so one plan encodes every categorical; its pair lists exactly those columns, in the mapping's order |
 
 `Log1pRatioScaler` is the fitted scikit-learn estimator `RelativeSaturation`
 builds. Import it directly for a pipeline of your own or an `isinstance` check;
 inside a `Plan`, declare `RelativeSaturation()`.
 
-Four rules that the declarations depend on:
+The rules the declarations depend on:
 
 - **A plan's chain is applied in order**, and only the last renaming step
   changes the column's name. `Center() → DomainScale(0.1)` leaves
@@ -924,6 +924,9 @@ Four rules that the declarations depend on:
   clears negatives (`Quadratic`) the plan is accepted, and a bad value is
   caught at fit or transform, by the step's own input check
   (`RelativeSaturation`) or the finite-output check.
+- **A one-hot plan's pair lists exactly its `OneHot`'s columns, in the
+  mapping's order.** The encoder matches levels to columns by position;
+  anything else is rejected at fit.
 
 ### 8.0 Shared column groups
 
@@ -946,17 +949,16 @@ center_scale_by_tenth = Plan(
     name="center_scale_by_0.1", transforms=(Center(), DomainScale(scale=0.1))
 )
 scale_by_two = Plan(name="scale_by_2", transforms=(DomainScale(scale=2.0),))
-one_hot = Plan(
-    name="one_hot",
-    transforms=(
-        OneHot(categories=("none", "existing", "planned"), reference_category="none"),
-    ),
-)
-one_hot_project_type = Plan(
-    name="one_hot_project_type",
-    transforms=(
-        OneHot(categories=("urban_renewal", "new_area"), reference_category="urban_renewal"),
-    ),
+# Each categorical's levels, the first its reference. The trees keep every
+# level; the linear models drop the reference.
+CATEGORIES = {
+    "school_status": ("none", "existing", "planned"),
+    "project_type": ("urban_renewal", "new_area"),
+}
+one_hot = Plan(name="one_hot", transforms=(OneHot(categories=CATEGORIES),))
+one_hot_drop_first = Plan(
+    name="one_hot_drop_first",
+    transforms=(OneHot(categories=CATEGORIES, drop="first"),),
 )
 ```
 
@@ -979,8 +981,7 @@ tree = FeatureTransformer(
                 "n_apartments",
             ],
         ),
-        (one_hot, ["school_status"]),
-        (one_hot_project_type, ["project_type"]),
+        (one_hot, list(CATEGORIES)),
     ),
 )
 ```
@@ -1061,8 +1062,7 @@ total_base = FeatureTransformer(
         (standardize, ["ses", "avg_household_size", "median_age"]),
         (center_scale_by_tenth, list(ROOM_SHARES)),
         (scale_by_two, ["n_daycares_500m"]),
-        (one_hot, ["school_status"]),
-        (one_hot_project_type, ["project_type"]),
+        (one_hot_drop_first, list(CATEGORIES)),
     ),
 )
 ```

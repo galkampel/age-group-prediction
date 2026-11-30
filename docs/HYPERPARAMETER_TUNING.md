@@ -155,7 +155,10 @@ glm_candidates = {
 ```
 
 Since the simulator's step 6 the table also holds `project_type`; these candidates do not
-declare it, so it is dropped. The notebooks declare it with a second `OneHot` plan
+declare it, so it is dropped. The code above is as it was run: `OneHot` now takes a mapping
+of columns to levels and an optional `drop` instead of `reference_category`. The notebooks
+encode both categoricals with one plan, every level kept for the trees and `drop="first"`
+for the linear models
 ([FEATURE_TRANSFORMATIONS.md §8.0](FEATURE_TRANSFORMATIONS.md#80-shared-column-groups)).
 
 ```python

@@ -31,7 +31,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > **Step 6 (2026-11-29):** the observed building column `project_type` (urban renewal or new
 > area), the tower odds on SES and project type, and the room mix without its Dirichlet layer,
 > planned in §15 on `feat/realistic-project-type`; decisions R36–R42. Ordered by
-> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3b done. Next: 6.3c (Opus 5.5), then 6.4. The record
+> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3c done. Next: 6.4 (Opus 5.5). The record
 > is 15.10.
 
 ## 1. Decisions
@@ -3008,7 +3008,7 @@ notebook pins are measured; the row counts should hold (the building counts do).
 | 6.2 | The level on 31 seeds with the paired difference (15.3); the validation statistics tests (15.5) | Opus 5.5 | no | x |
 | 6.3a | Regenerate the EDA fixture and measure the pins; the full test suite; the simulator docs | Sonnet 5.5 | no | x |
 | 6.3b | The column on the modeling side (15.6): notebooks 01–04, their pin tests, the three docs, the one-type fold check | Opus 5.5 | no | x |
-| 6.3c | One `OneHot` over both categoricals, `drop` optional (R43): src, its unit tests, notebooks 02–04 and a drop pin, the docs | Opus 5.5 | no (Fable 5.2 reviewed the design) | |
+| 6.3c | One `OneHot` over both categoricals, `drop` optional (R43): src, its unit tests, notebooks 02–04 and a drop pin, the docs | Opus 5.5 | no (Fable 5.2 reviewed the design) | x |
 | 6.4 | An independent review of the whole step against §15, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 6.1 changes the draw order, the config and the oracle together. 6.2 has fixed
@@ -3045,37 +3045,37 @@ is the one read not anchored on the implementation.
 - [x] The three docs follow; the one-type fold check is recorded.
 
 **6.3c. Done when** (R43; the design reviewed by Fable 5.2 against the code, 2026-11-30):
-- [ ] `transforms.py`: `OneHot(categories: dict[str, tuple[str, ...]], drop: Literal["first"] |
+- [x] `transforms.py`: `OneHot(categories: dict[str, tuple[str, ...]], drop: Literal["first"] |
       None = None)`; its validator: a non-empty mapping, at least one level per column, unique
       levels; `build()` gives `OneHotEncoder(categories=[...per column...], drop=self.drop,
       sparse_output=False, handle_unknown="error")`. `reference_category`, `ordered_categories`,
       `unknown_policy`, `UnknownCategoryPolicy` and `_SKLEARN_HANDLE_UNKNOWN` (with its comment)
       are gone.
-- [ ] `transformer.py`: `validate()` refuses a one-hot plan applied to other columns than
+- [x] `transformer.py`: `validate()` refuses a one-hot plan applied to other columns than
       `list(categories)`, in that order, naming both; one sentence each in `validate()`'s and
       `Plan`'s docstrings (a one-hot plan names its own columns).
-- [ ] Unit tests (`test_feature_transforms.py`, `test_transformer_spec.py`,
+- [x] Unit tests (`test_feature_transforms.py`, `test_transformer_spec.py`,
       `test_feature_transformer.py`, `test_inspection_shap.py`, `test_inspection_permutation.py`):
       the constructors (`drop="first"` where a linear model is fitted); the reference test
       deleted; per `drop` setting, the names out over two columns and the reference's all-zero
       row; an unsupported `drop` rejected; the wrong-columns check over an extra, a missing and a
       swapped column, and a two-column fit that works.
-- [ ] Notebooks 02, 03, 04, identically: `CATEGORIES` (`school_status`: none, existing, planned;
+- [x] Notebooks 02, 03, 04, identically: `CATEGORIES` (`school_status`: none, existing, planned;
       `project_type`: urban_renewal, new_area) and two plans in the plans cell, `one_hot_plan`
       (`drop=None`) and `one_hot_drop_first_plan`; one pair `(plan, list(CATEGORIES))` per
       variant, the trees (`tree`, `tree__ses_quadratic`) taking `one_hot_plan`, the other ten
       `one_hot_drop_first_plan`. 03 and 04 stay equal as text. The GLM and logistic design
       matrices are unchanged (the same columns in the same order).
-- [ ] A pin in `test_hyperparameter_tuning_notebook.py`: every LightGBM family's variant has
+- [x] A pin in `test_hyperparameter_tuning_notebook.py`: every LightGBM family's variant has
       `drop=None`, every other `drop="first"`.
-- [ ] Docs: `FEATURE_TRANSFORMATIONS.md` (§3.1's trees row: every level kept, so `none` takes one
+- [x] Docs: `FEATURE_TRANSFORMATIONS.md` (§3.1's trees row: every level kept, so `none` takes one
       split; §4.6; §7; §8.0's plans and §8.1/§8.2's pairs), `HYPERPARAMETER_TUNING.md` and
       `MODEL_INSPECTION.md` (their dated examples keep their code; one note each);
       `docs/FEATURE_ENGINEERING.md` and `MODELING_GUIDE.md` are the old stack's and stay.
-- [ ] Static checks (ruff; mypy on the two src files with `--cache-dir` in
+- [x] Static checks (ruff; mypy on the two src files with `--cache-dir` in
       `.mlflow-check/realism/`), the unit tests of the five files and the notebook pins, then
       the full suite, each once.
-- [ ] Recorded for part B: stored studies are not keyed on the feature transformers, so the
+- [x] Recorded for part B: stored studies are not keyed on the feature transformers, so the
       LightGBM studies of the current config hash must be deleted before the rerun; 04's guard
       refuses every earlier run (the one-hot dump changed).
 
@@ -3407,3 +3407,64 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
   - the mutation "the plan missing from one variant" is now caught by the guard test (03) or the
     pins (02, 04).
 - Next: 6.3c (Opus 5.5): one `OneHot` with an optional `drop` (R43, decided after 6.3b).
+
+#### 6.3c (2026-11-30, Opus 5.5; design and code reviews Fable 5.2)
+- **Design** (the user, after 6.3b: `drop="first"` optional, one plan for one-hot). Fable 5.2
+  read it against the code, and the user chose in the dialog (R43):
+  - a mapping of columns to levels with `drop`, over one-column `OneHot`s (4 plans, 2 pairs per
+    variant);
+  - `unknown_policy` removed;
+  - a sub-task of its own;
+  - a drop pin.
+- **src:**
+  - `OneHot(categories: dict[str, tuple[str, ...]], drop: Literal["first"] | None = None)`: the
+    first level is the reference, and an unknown level raises. `reference_category`,
+    `ordered_categories`, `unknown_policy`, `UnknownCategoryPolicy` and `_SKLEARN_HANDLE_UNKNOWN`
+    are gone.
+  - `Plan.check_columns` (called by `FeatureTransformer.validate()`) refuses a one-hot plan
+    applied to other columns than its mapping's, or in another order.
+- **Notebooks 02, 03, 04** (`s6_3c_edit_notebooks.py`, each match counted):
+  - `CATEGORIES` and two plans, `one_hot_plan` (every level) and `one_hot_drop_first_plan`;
+  - one pair `(plan, list(CATEGORIES))` per variant: the 2 trees take the first plan, the 10
+    linear variants the second;
+  - 03 and 04 equal as text;
+  - the linear design matrices unchanged (Fable: the same columns, in the same order).
+- **Tests:**
+  - `test_feature_transforms.py`: the mapping's validation, an unsupported `drop`, the names and
+    rows per `drop` setting over two columns (not in alphabetical order), an undeclared level;
+  - `test_transformer_spec.py`: a two-column fit, and the wrong columns (extra, missing, swapped)
+    under the spanning-rules header;
+  - `test_feature_transformer.py`: every level kept by default;
+  - the two inspection tests: the constructor;
+  - the pin `test_the_trees_keep_every_level_and_the_linear_models_drop_the_reference`.
+- **Docs** (`s6_3c_edit_docs.py`, `s6_3c_edit_docs_review.py`):
+  - `FEATURE_TRANSFORMATIONS.md`: §3.1's trees row, §4.6, §7, §8's vocabulary row and a rule,
+    §8.0's plans, §8.1's and §8.2's pairs;
+  - `HYPERPARAMETER_TUNING.md` and `MODEL_INSPECTION.md`: their dated examples keep their code,
+    with one note each after it.
+- **Code review** (Fable 5.2, read-only, before any test run): no bugs. Taken:
+  - the tests moved under the right header;
+  - the inspection note moved to its example;
+  - the comments' wording (only swapped columns that share levels are silent);
+  - the column-order test;
+  - the doc wording;
+  - an unused assert and import removed.
+
+  Fable proposed a module-level helper for the column check; it became `Plan.check_columns`, the
+  logic under its class.
+- **Static checks** (`s6_3c_static_checks.out`): ruff check found nothing on changed lines.
+  `ruff format` was run on the three files whose only hunks were the change's own. mypy on the
+  two src files: no issues. Rechecked after the review's fixes. 6.3b's filter script was reused,
+  so its raw ruff files now hold 6.3c's run.
+- **Tests:**
+  - the five unit files and the two notebook pin files: 275 passed, 1 skipped, 1 xfailed
+    (`s6_3c_targeted_output.txt`);
+  - the full suite, once: 1564 passed, 1 skipped, 1 xfailed, in 11 min 5 s
+    (`s6_3c_pytest_output.txt`; 6.3b: 1557, plus 7 tests).
+- **For part B:** stored studies are not keyed on the feature transformers. The LightGBM studies
+  of the current config hash must be deleted before the rerun. 04's guard refuses every earlier
+  run, because the one-hot dump changed. With every level kept, LightGBM's `colsample_bytree`
+  samples from 13 columns (14 with the SES square), two of them redundant.
+- **For 6.4:** two more mutations in 15.8's list: a tree variant given `drop="first"`, and a
+  one-hot plan applied in another order.
+- Next: 6.4 (Opus 5.5).

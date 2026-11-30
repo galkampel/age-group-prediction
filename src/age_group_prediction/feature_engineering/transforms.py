@@ -21,17 +21,6 @@ from sklearn.utils.validation import (
     validate_data,
 )
 
-# Declared here rather than imported, so the package depends on nothing in the
-# project and can be used against any frame.
-UnknownCategoryPolicy = Literal["error", "treat_as_reference"]
-
-# Our policy names are ours; sklearn's are sklearn's. Map explicitly so a
-# rename on either side fails loudly instead of silently changing behavior.
-_SKLEARN_HANDLE_UNKNOWN: dict[UnknownCategoryPolicy, str] = {
-    "error": "error",
-    "treat_as_reference": "ignore",
-}
-
 
 class _TransformBase(BaseModel):
     """One transformation.
@@ -239,50 +228,41 @@ class RelativeSaturation(_TransformBase):
 
 
 class OneHot(_TransformBase):
-    """One-hot encode one categorical column against a declared reference level.
+    """One-hot encode categorical columns, each against its declared levels.
 
-    The reference is dropped, so the remaining coefficients read as contrasts
-    against it. Declaring ``categories`` rather than learning them keeps the
-    columns identical across folds when a rare level is missing from one.
+    ``categories`` maps each column to its levels; the mapping's order is the
+    column order, and each column's first level is its reference. Declaring the
+    levels rather than learning them keeps the columns identical across folds
+    when a rare level is missing from one. ``drop="first"`` drops each
+    reference, so a linear model's coefficients read as contrasts against it;
+    ``None`` keeps every level, as trees need no reference. A level outside
+    the declared ones raises.
     """
 
     kind: Literal["ohe"] = "ohe"
     negative_output = "never"
-    categories: tuple[str, ...]
-    reference_category: str
-    unknown_policy: UnknownCategoryPolicy = "error"
+    categories: dict[str, tuple[str, ...]]
+    drop: Literal["first"] | None = None
 
     @model_validator(mode="after")
-    def _check_reference(self) -> OneHot:
+    def _check_categories(self) -> OneHot:
         if not self.categories:
-            raise ValueError("ohe needs at least one category")
-        if len(self.categories) != len(set(self.categories)):
-            raise ValueError(f"ohe categories must be unique; got {self.categories}")
-        if self.reference_category not in self.categories:
-            raise ValueError(
-                f"ohe reference_category {self.reference_category!r} must be one "
-                f"of the declared categories {self.categories}"
-            )
+            raise ValueError("ohe needs at least one column")
+        for column, levels in self.categories.items():
+            if not levels:
+                raise ValueError(f"ohe column {column!r} needs at least one level")
+            if len(levels) != len(set(levels)):
+                raise ValueError(
+                    f"ohe levels of {column!r} must be unique; got {levels}"
+                )
         return self
-
-    @property
-    def ordered_categories(self) -> tuple[str, ...]:
-        """The declared levels with the reference first, for ``drop='first'``."""
-        return (
-            self.reference_category,
-            *(
-                category
-                for category in self.categories
-                if category != self.reference_category
-            ),
-        )
 
     def build(self) -> TransformerMixin:
         return OneHotEncoder(
-            categories=[list(self.ordered_categories)],
-            drop="first",
+            categories=[list(levels) for levels in self.categories.values()],
+            drop=self.drop,
             sparse_output=False,
-            handle_unknown=_SKLEARN_HANDLE_UNKNOWN[self.unknown_policy],
+            handle_unknown="error",
         )
 
 

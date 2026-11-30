@@ -25,6 +25,7 @@ import pytest
 from optuna.samplers import RandomSampler
 from sklearn.utils import Bunch
 
+from age_group_prediction.feature_engineering import OneHot
 from age_group_prediction.hyperparameter_tuning import (
     suggest_independent_cohorts_components,
     suggest_total_times_probability_components,
@@ -817,6 +818,24 @@ def test_every_feature_variant_declares_every_feature(notebook_defs: dict) -> No
                 for _, plan_columns in transformer.column_plans:
                     declared.update(plan_columns)
                 assert features - declared <= {"n_apartments"}, (family, key)
+
+
+def test_the_trees_keep_every_level_and_the_linear_models_drop_the_reference(
+    notebook_defs: dict,
+) -> None:
+    # Trees need no reference level; a linear model's coefficients read against
+    # the dropped one (FEATURE_TRANSFORMATIONS.md §4.6). A swap fits silently.
+    for name in ("COUNT_FEATURE_TRANSFORMERS", "PROBABILITY_FEATURE_TRANSFORMERS"):
+        for family, candidates in notebook_defs[name].items():
+            expected_drop = None if family.startswith("lgbm") else "first"
+            for key, transformer in candidates.items():
+                drops = [
+                    transform.drop
+                    for plan, _ in transformer.column_plans
+                    for transform in plan.transforms
+                    if isinstance(transform, OneHot)
+                ]
+                assert drops == [expected_drop], (family, key)
 
 
 @pytest.mark.parametrize(("share_hyperparams", "share_feature_transformer"), SHARING)

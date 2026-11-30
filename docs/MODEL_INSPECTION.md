@@ -126,6 +126,9 @@ print(len(X_train), len(X_val), groups_val.nunique())
 908 311 30
 ```
 
+This example is as it was run. `OneHot` now takes a mapping of columns to levels and an
+optional `drop` instead of `reference_category` ([FEATURE_TRANSFORMATIONS.md §8.0](FEATURE_TRANSFORMATIONS.md#80-shared-column-groups)).
+
 ### The bootstrap
 
 ```python
