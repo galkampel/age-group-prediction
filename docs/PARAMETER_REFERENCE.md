@@ -226,8 +226,9 @@ how quickly that regime changes, without adding calendar year directly to the
 child-count model.
 
 > **Current simulator:** it has its own, simpler project type (`urban_renewal` or `new_area`),
-> drawn per building. See [SIMULATOR_REALISM_PLAN.md](SIMULATOR_REALISM_PLAN.md) §15, and §16 for its
-> direct effects on the children count and the cohort split.
+> drawn per building. See [SIMULATOR_REALISM_PLAN.md](SIMULATOR_REALISM_PLAN.md) §15, §16 for its
+> direct effects on the children count and the cohort split, and §17 for the existing-school term
+> of its odds.
 
 ### 5.3 Building count and zoning exposure
 

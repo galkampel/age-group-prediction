@@ -587,6 +587,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   nothing to fix; two stale test comments were corrected; a lead for 7.4 (the replay test is
   blind to the new term). Next: 7.3e (Sonnet 5.5). Record: realism plan 17.9.
 
+- **7.3e (2026-11-30, Sonnet 5.5; plan review Fable 5.2): done.** The EDA fixture is
+  regenerated (5 fields, all from 7.3d; the pins unchanged); notebook 01's project-type cell
+  shows both school tables and the single-type share (40% of 122 neighborhoods); the gap's
+  SD over the 31 seeds is 6.38 points; two docs updated. Full suite: 1575 passed, 1 skipped,
+  1 xfailed. Next: 7.3f (the user), then 7.4 (Opus 5.5). Record: realism plan 17.9.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

@@ -646,25 +646,51 @@ def _(cohort_target_columns, eda_final_df, mo, pd, room_columns):
         )
         .round(3)
     )
+    school_status_by_project_type_df = (
+        pd.crosstab(
+            eda_final_df["school_status"],
+            eda_final_df["project_type"],
+            normalize="columns",
+        )
+        .reindex(
+            index=["none", "planned", "existing"], columns=["urban_renewal", "new_area"]
+        )
+        .round(3)
+    )
+    _types = eda_final_df.groupby("neighborhood_id")["project_type"].agg(
+        ["nunique", "size"]
+    )
+    _is_single_type = _types.loc[_types["size"] >= 8, "nunique"] == 1
+    n_large_neighborhoods = len(_is_single_type)
+    single_type_share = _is_single_type.mean()
     mo.vstack(
         [
             mo.md("### Project type: what it relates to"),
             project_type_relation_df,
-            mo.md("### Project type by school status (row shares)"),
+            mo.md("### Urban-renewal share of each school status (rows sum to 1)"),
             project_type_by_school_df,
+            mo.md("### School status inside each project type (columns sum to 1)"),
+            school_status_by_project_type_df,
+            mo.md(
+                f"Of the {n_large_neighborhoods} neighborhoods with 8 or more "
+                f"buildings, {single_type_share:.0%} hold a single project type."
+            ),
             mo.md(
                 """
                 The project type is known when a building is planned, and the
                 other features say little about it (its correlations with them
-                above are small). Renewal sits in older neighborhoods without a
-                planned school, and a new area has more towers, so it relates to
-                median age, school status and size. The simulator also gives it a
-                direct effect: at the same features, a new-area apartment holds
-                more children (+0.20 on the log expected count) and younger ones
-                (-0.30 on the cohort score, where higher means older). So its
-                correlations with the children per apartment and the cohort
-                shares above are larger. No interaction with it is added to the
-                models.
+                above are small). Renewal sits in older neighborhoods and is
+                likelier where a school exists, a planned school marks a new
+                area, and a new area has more towers, so it relates to median
+                age, school status and size. From seed to seed, the gap
+                "existing minus none" in the table "Urban-renewal share of each
+                school status" has an SD of about 6 points. The simulator also
+                gives it a direct effect: at the same features, a new-area
+                apartment holds more children (+0.20 on the log expected count)
+                and younger ones (-0.30 on the cohort score, where higher means
+                older). So its correlations with the children per apartment and
+                the cohort shares above are larger. No interaction with it is
+                added to the models.
                 """
             ),
         ]

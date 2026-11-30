@@ -60,8 +60,9 @@ unnecessarily large.
 | `n_neighborhoods` | `60` | Provides enough neighborhood variation to estimate contextual effects |
 | `buildings_per_neighborhood_min` | `1` | Every simulated neighborhood contributes at least one building |
 | `buildings_per_neighborhood_rate` | `3.0` | Add a Poisson draw with mean 3, giving 4 buildings per neighborhood on average |
-| `urban_renewal_log_odds_intercept` | `1.8` | Urban-renewal log-odds at the reference median age without a planned school: about 65% of buildings are urban renewal |
+| `urban_renewal_log_odds_intercept` | `1.2` | Urban-renewal log-odds at the reference median age with no school: about 65% of buildings are urban renewal |
 | `urban_renewal_median_age_coef` | `1.0` | Renewal sits in older neighborhoods: per scaled decade of median age |
+| `urban_renewal_existing_school_coef` | `1.0` | Renewal happens in built neighborhoods, which have their school |
 | `urban_renewal_planned_school_coef` | `-2.0` | A planned school marks a new area |
 | `urban_renewal_plan_sd` | `3.0` | Hidden neighborhood plan: a neighborhood is mostly renewed or mostly new |
 | `tower_log_odds_intercept` | `-1.6` | Tower log-odds of a new-area building at SES 0 |
@@ -220,13 +221,14 @@ neighborhood draw a hidden plan, $p_j\sim\mathcal N(0,3.0^2)$. A building is urb
 with probability
 
 $$
-P(\text{urban renewal})=\operatorname{logistic}\left(1.8+1.0\,\tilde M_j
+P(\text{urban renewal})=\operatorname{logistic}\left(1.2+1.0\,\tilde M_j
++1.0\,\mathbb 1\{Z_j=\text{existing}\}
 -2.0\,\mathbb 1\{Z_j=\text{planned}\}+p_j\right),
 $$
 
 and is otherwise in a new area, where $\tilde M_j=(\text{median age}_j-31)/10$ and $Z_j$ is
-the school status. SES has no term. The strong plan makes one neighborhood's buildings mostly
-one type.
+the school status, with no school as the reference level. Renewal is likelier where a school
+exists. SES has no term. The strong plan makes one neighborhood's buildings mostly one type.
 
 Then draw two more hidden neighborhood effects, $r_j\sim\mathcal N(0,1.0^2)$ (tower
 propensity) and $t_j\sim\mathcal N(0,0.25^2)$ (texture). Each building is a tower with
@@ -310,8 +312,9 @@ the reruns. The building and room-mix model above follows `docs/SIMULATOR_REALIS
 composition follows 13.1 and 13.4; the household-size reference and the constants solved at it
 follow 14.1 and 14.4; the project type, the tower odds and the single multinomial follow 15.1 and
 15.4; the project type's direct effects, the smaller hidden effects, the intercept and the
-reference shares follow 16.1 and 16.4. Step 5 states its own centring (median age 31, household
-size 3.18 per 0.75).
+reference shares follow 16.1 and 16.4; the urban-renewal odds, with their existing-school term,
+follow 17.1 and 17.4. Step 5 states its own centring (median age 31, household size 3.18 per
+0.75).
 
 The multinomial guarantees that room counts sum exactly to the configured apartment total.
 

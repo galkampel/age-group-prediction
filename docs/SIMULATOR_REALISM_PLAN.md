@@ -38,7 +38,7 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 > split (a new area: more and younger children), and smaller hidden effects (the features explain
 > 83% of a building's total, from 72%), planned in §16 on `feat/realistic-children-noise`;
 > decisions R44–R49. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T4). 7.0–7.3 done. Added in 7.3b–7.3c: urban
-> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d done, next 7.3e. The records
+> renewal is likelier where a school exists, planned in §17 (R50, R51); 7.3d and 7.3e done, next 7.3f. The records
 > are 16.10 and 17.9.
 
 ## 1. Decisions
@@ -3830,7 +3830,7 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.3b | The user runs notebook 01 and reads it, after 7.3's commit and before 7.4 | the user (Sonnet 5.5 helps, in 7.3's session) | no | x (stopped at a decision; the notebook is read again in 7.3f) |
 | 7.3c | Plan the existing-school term of the renewal odds (the user's 7.3b decision; reopens R37) | Fable 5.2 | in the plan | x |
 | 7.3d | The existing-school term: the config, the code, the tests, the check against the plan (17.7) | Opus 5.5 | a review subagent | x |
-| 7.3e | The EDA fixture and pins, notebook 01's cell, the docs, the full suite (17.7) | Sonnet 5.5 | no | |
+| 7.3e | The EDA fixture and pins, notebook 01's cell, the docs, the full suite (17.7) | Sonnet 5.5 | no | x |
 | 7.3f | The user runs notebook 01 again and checks the sections 17.7 names | the user | no | |
 | 7.4 | An independent review of the whole step against §16 and §17, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
@@ -4357,7 +4357,7 @@ Numbers at the building tests' draw (20,000 neighborhoods, rate 9, seed 20261125
 | # | Sub-task | Model | Review | Done |
 |---|---|---|---|---|
 | 7.3d | The config (17.4), the line in `_sample_project_type` (17.1), the tests (17.5), the check of 17.3 | Opus 5.5 | a review subagent | x |
-| 7.3e | The EDA fixture and the pins; notebook 01's cell and the docs (17.6); the full suite | Sonnet 5.5 | no | |
+| 7.3e | The EDA fixture and the pins; notebook 01's cell and the docs (17.6); the full suite | Sonnet 5.5 | no | x |
 | 7.3f | The user runs notebook 01 again and checks the sections below | the user | no | |
 
 Then 7.4 (16.8), which also covers this section. Why these models: 7.3d is one line of model
@@ -4374,9 +4374,9 @@ follows 7.3's scripts.
 - [x] Review findings reproduced and fixed. Expected red until 7.3e: the EDA fixture (not run).
 
 **7.3e. Done when:**
-- [ ] The EDA fixture is regenerated and each diff explained in 17.9; the pins are measured.
-- [ ] Notebook 01's cell and the docs follow 17.6; the sentence's SD is measured.
-- [ ] The full test suite passes (output shown).
+- [x] The EDA fixture is regenerated and each diff explained in 17.9; the pins are measured.
+- [x] Notebook 01's cell and the docs follow 17.6; the sentence's SD is measured.
+- [x] The full test suite passes (output shown).
 
 **7.3f (the user). Done when:**
 - [ ] Notebook 01 is run on the clean tree and these sections are read again:
@@ -4471,3 +4471,60 @@ The planning entry is 16.10's 7.3c.
     first; the expected array follows the kinds' order.
 - **Not run:** the EDA fixture and the notebook pins (`tests/characterization/`; red until 7.3e).
 - Next: 7.3e (Sonnet 5.5).
+
+#### 7.3e (2026-11-30, Sonnet 5.5; plan review Fable 5.2)
+- **Plan review** (read-only, before approval): nothing blocking. Taken: static checks before
+  the runs, finding and hunk counts for the notebook's ruff comparison (the lines shift), the
+  new names pinned, the old heading in the grep, the exact expected test count.
+- **EDA fixture** (`s7_3e_fixture_diff.txt`): the writer reproduced the old file byte for byte;
+  5 fields changed, 47 unchanged. Since the old capture (`e73b125`) only 7.3d's three files
+  changed in `src` and `configs`, so every difference is 7.3d's.
+  - `config.content_sha256`: `configs/simulation.yml` changed.
+  - `final_dataframe.sha256`, `cohort_share_describe_sha256`,
+    `feature_target_correlations_sha256` and `summaries.targets`: a building whose project type
+    flips changes, and so does everything drawn after it (17.1). Against 7.3's fixture:
+
+    | Target | Mean | SD | Max | Zero share | Median |
+    |---|---|---|---|---|---|
+    | Kindergarten | 9.49 → 9.54 | 10.63 → 9.96 | 138 → 92 | 5.0% → 5.1% | 7 → 7 |
+    | Elementary | 13.17 → 13.08 | 11.23 → 11.22 | 120 → 96 | 1.3% → 1.4% | 10 → 10 |
+    | High school | 11.79 → 11.75 | 9.78 → 9.36 | 98 → 93 | 1.2% → 0.8% | 9 → 9 |
+    | Total | 34.46 → 34.37 | 28.77 → 27.70 | 327 → 240 | 0.1% → 0.1% | 27 → 27 |
+
+    The means move by at most 0.1 and the quartiles by at most 1. The maxima are single
+    buildings, and the narrower SDs go with them (a reading, not tested).
+  - **Not changed:** 1523 rows, the shape, columns and dtypes, and the other 47 fields. All
+    quality checks are true.
+- **Pinned counts** (`s7_3e_measure_pins_output.txt`): identical to 7.3's. No assert moved.
+- **The sentence's SD** (`s7_3e_school_gap_sd.py`, `.out`; 31 seeds, 150 neighborhoods, rate 9):
+  the gap "existing minus none" has mean +4.88 points, SD 6.38, positive on 25 of 31 seeds; seed
+  42 gives −0.08. The notebook says "about 6 points". It agrees with `s7_3c_level.out`.
+- **Notebook 01's cell** (17.6): the first table retitled; the new
+  `school_status_by_project_type_df`; the number from `n_large_neighborhoods` and
+  `single_type_share`; the text.
+- **The notebook as a script** (`s7_3e_eda_project_type.out`; no button, nothing logged):
+  - both school tables equal 17.2's seed 42 numbers (renewal share of existing / none / planned
+    68.0 / 68.0 / 39.0%);
+  - of the 122 neighborhoods with 8 or more buildings, 40% hold a single project type (the
+    validation draw: 44%);
+  - against 7.3's table, renewal / new area: children per apartment 0.796 / 1.019 → 0.795 /
+    1.019; kindergarten share 0.212 / 0.325 → 0.215 / 0.317; high school 0.409 / 0.286 →
+    0.416 / 0.292. The correlations with the new area are 0.22 (children per apartment), 0.40
+    (kindergarten) and −0.40 (high school); with the building and neighborhood columns at most
+    0.13 (was 0.11), median age −0.07 (was −0.11);
+  - new-area share of apartments: 0.393 → 0.412.
+- **Docs:** `SIMPLIFIED_MODEL_PLAN.md` (the intercept's row, the new row, the formula and its
+  sentence, the pointer to 17.1 and 17.4) and `PARAMETER_REFERENCE.md` (names §17). The YAML's
+  comments already follow 17.4. The grep (`s7_3e_docs_grep.txt`) finds no old formula and no
+  old heading.
+- **Static checks** (`s7_3e_static_checks.out`): ruff passes on the `s7_3e_` scripts. On
+  notebook 01 the findings by rule and the 39 format hunks equal `HEAD`'s (32 findings; the
+  `HEAD` copy, outside the source tree, adds one import-order finding). `git diff --check` is
+  clean.
+- **Full suite**, no marker filter, once: 1575 passed, 1 skipped, 1 xfailed, 13 warnings, in
+  10 min 43 s (`s7_3e_pytest_output.txt`). The NUTS recovery warning is step 5's (worst R-hat
+  1.086).
+- **Lead for 7.3f and 7.4:** the cell says the correlations with "the cohort shares above are
+  larger". That holds for kindergarten and high school, not for elementary (0.09; 0.05 at 7.3).
+  Not changed: 17.6 does not name that sentence.
+- Next: 7.3f (the user).
