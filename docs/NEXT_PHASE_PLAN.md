@@ -522,6 +522,27 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - The PR text is printed in the chat. Next: the PR, then merge `main` into
     `docs/project-summary`, then 7.0 (Fable 5.2). Record: realism plan 15.10.
 
+- **7.0 (2026-11-30, Fable 5.2).** Step 7's plan is `docs/SIMULATOR_REALISM_PLAN.md` §16, decisions
+  R44–R49; its record is 16.10. No simulator change. Step 6 is marked merged (PR #35, `2ebd412`).
+  - **T4 re-measured after step 6:** the features explain 72.3% of the building total's variance
+    (A0.1: 70.7%); the noise is 48% building effect, 31% neighborhood effect, 19% the NB2 draw.
+  - **The project type's effects:** a main effect on one dummy, a new area, in both outcome
+    stages: +0.20 on the log count (renewal holds 18% fewer children) and −0.30 on the cohort
+    score. Renewal 0.81 children per apartment and 22 / 37 / 41; a new area 1.05 and
+    33 / 39 / 28.
+  - **Less noise:** the hidden SDs 0.18 / 0.14 (count) and 0.15 (cohort), each about 0.7 of
+    today's; φ stays. The features explain 82.7% of the total and 78 / 78 / 70% of the cohorts.
+  - **Re-centred:** intercept −0.81, reference shares 0.186 / 0.371 / 0.443. On 31 seeds the
+    mean is 0.871 and the split 27.0 / 38.0 / 35.0.
+  - **The user's choices** (two dialogs): the four values above; the new-area indicator; the SD
+    pair and the school terms left to the session (0.18 / 0.14 kept; no school term changes).
+  - **Measured** (`.mlflow-check/realism/s7_budget.py`, `s7_level.py`, each run once).
+  - **The Fable consult** agreed on the budget, the form, the cohort term and the cohort SD; its
+    count term (+0.25) and SD pair (0.20 / 0.10) were not taken. A Fable plan review: ten
+    findings, all taken.
+  - Reopened: R18, R30, and the values of R26 and R35. R36 and R40 are fulfilled.
+  - Next: 7.1 (Opus 5.5). Record: realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
