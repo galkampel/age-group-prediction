@@ -126,6 +126,9 @@ print(len(X_train), len(X_val), groups_val.nunique())
 908 311 30
 ```
 
+This example is as it was run. `OneHot` now takes a mapping of columns to levels and an
+optional `drop` instead of `reference_category` ([FEATURE_TRANSFORMATIONS.md §8.0](FEATURE_TRANSFORMATIONS.md#80-shared-column-groups)).
+
 ### The bootstrap
 
 ```python
@@ -423,6 +426,9 @@ Model 1's three LightGBM models cost 90 s for 200 rows at 9 columns while
 Model 2 cost 4 s. `n_jobs` explains rows in parallel processes
 (`-1` for all cores): worth it for a run of minutes, slower than `1` for a run
 of seconds, because the processes take seconds to start.
+Notebook 04's models take ten columns since step 6: 1,024 evaluations per row, twice the
+nine-column cost and above permutation's default 500; the notebook keeps `"exact"` for
+unseeded, exact values.
 
 **Global importance** is `np.abs(values).mean(axis=0)` per column and
 cohort, as in the example. It credits a column the model uses even when

@@ -98,23 +98,53 @@ def test_towers_rise_with_ses(buildings: pd.DataFrame) -> None:
     assert share.iloc[0] < share.iloc[-1]
 
 
-def test_towers_rise_with_age_at_fixed_ses(buildings: pd.DataFrame) -> None:
-    # Median age rises with SES, so age is compared inside the middle SES tercile.
-    frame = buildings[pd.qcut(buildings["ses"], 3, labels=False) == 1]
-    tower = frame["n_apartments"] >= TOWER_SIZED
-    share = tower.groupby(pd.qcut(frame["median_age"], 3, labels=False)).mean()
+def test_most_buildings_are_urban_renewal(buildings: pd.DataFrame) -> None:
+    renewal = buildings["project_type"] == "urban_renewal"
+
+    assert 0.55 <= renewal.mean() <= 0.75
+
+
+def test_renewal_rises_with_median_age(buildings: pd.DataFrame) -> None:
+    # With the age slope dropped, renewal still rises 2 points across the terciles
+    # (a planned school is more common in younger neighborhoods); with it, 15.
+    renewal = buildings["project_type"] == "urban_renewal"
+    share = renewal.groupby(pd.qcut(buildings["median_age"], 3, labels=False)).mean()
 
     assert share.is_monotonic_increasing
-    assert share.iloc[0] < share.iloc[-1]
+    assert share.iloc[-1] - share.iloc[0] >= 0.08
 
 
-def test_a_planned_school_raises_the_tower_share(buildings: pd.DataFrame) -> None:
-    middle = pd.qcut(buildings["ses"], 3, labels=False) == 1
-    frame = buildings[middle]
-    tower = frame["n_apartments"] >= TOWER_SIZED
+def test_a_planned_school_marks_a_new_area(buildings: pd.DataFrame) -> None:
+    # Median age moves the planned-school share, so the comparison is made
+    # inside the middle median-age tercile.
+    frame = buildings[pd.qcut(buildings["median_age"], 3, labels=False) == 1]
+    renewal = frame["project_type"] == "urban_renewal"
     planned = frame["school_status"] == "planned"
 
-    assert tower[planned].mean() > tower[~planned].mean()
+    assert renewal[~planned].mean() - renewal[planned].mean() >= 0.10
+
+
+def test_neighborhoods_are_mostly_one_type(buildings: pd.DataFrame) -> None:
+    # Without the hidden plan, 18% of these neighborhoods hold one type; with it, 43%.
+    renewal = buildings["project_type"] == "urban_renewal"
+    by_neighborhood = renewal.groupby(buildings["neighborhood_id"])
+    per_neighborhood = by_neighborhood.agg(["mean", "size"])
+    share = per_neighborhood.loc[per_neighborhood["size"] >= 8, "mean"]
+
+    assert ((share == 0) | (share == 1)).mean() >= 0.30
+
+
+def test_a_new_area_has_more_towers(buildings: pd.DataFrame) -> None:
+    # Inside each SES tercile, so SES does not carry the difference. With the
+    # project-type term dropped the gaps are within a point of zero; with it,
+    # 6 to 14 points.
+    renewal = buildings["project_type"] == "urban_renewal"
+    tower = buildings["n_apartments"] >= TOWER_SIZED
+    terciles = pd.qcut(buildings["ses"], 3, labels=False)
+    for tercile in range(3):
+        in_tercile = terciles == tercile
+        gap = tower[in_tercile & ~renewal].mean() - tower[in_tercile & renewal].mean()
+        assert gap >= 0.03
 
 
 def test_apartments_grow_with_ses(buildings: pd.DataFrame) -> None:

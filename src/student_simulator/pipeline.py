@@ -43,11 +43,11 @@ def aggregate_to_buildings(
 ) -> pd.DataFrame:
     """Sum the apartments' child counts into one row per building.
 
-    Columns: `building_id`, the neighborhood columns, the building's room
-    counts and `n_apartments`, then the cohort counts. The total is their sum
-    and is left out. The accounting identities (room counts and apartment rows
-    against `n_apartments`, cohorts against each apartment's total) are
-    properties of the components and are tested there.
+    Columns: `building_id`, the neighborhood columns, the building's
+    project type, room counts and `n_apartments`, then the cohort counts.
+    The total is their sum and is left out. The accounting identities (room
+    counts and apartment rows against `n_apartments`, cohorts against each
+    apartment's total) are properties of the components and are tested there.
     """
     apartment_sums = (
         apartments_df.groupby("building_id")[list(COHORT_COLUMNS)]
@@ -58,14 +58,12 @@ def aggregate_to_buildings(
     df = buildings_df.merge(
         neighborhoods_df, on="neighborhood_id", how="left", validate="many_to_one"
     ).merge(apartment_sums, on="building_id", validate="one_to_one")
-    rooms_and_n_apartments = buildings_df.columns.drop(
-        ["building_id", "neighborhood_id"]
-    )
+    building_columns = buildings_df.columns.drop(["building_id", "neighborhood_id"])
     return df[
         [
             "building_id",
             *neighborhoods_df.columns,
-            *rooms_and_n_apartments,
+            *building_columns,
             *apartment_sums.columns,
         ]
     ]
