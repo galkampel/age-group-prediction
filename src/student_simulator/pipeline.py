@@ -45,9 +45,9 @@ def aggregate_to_buildings(
 
     Columns: `building_id`, the neighborhood columns, the building's
     project type, room counts and `n_apartments`, then the cohort counts.
-    The total is their sum and is left out. The accounting identities (room counts and apartment rows
-    against `n_apartments`, cohorts against each apartment's total) are
-    properties of the components and are tested there.
+    The total is their sum and is left out. The accounting identities (room
+    counts and apartment rows against `n_apartments`, cohorts against each
+    apartment's total) are properties of the components and are tested there.
     """
     apartment_sums = (
         apartments_df.groupby("building_id")[list(COHORT_COLUMNS)]

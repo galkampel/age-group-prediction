@@ -30,9 +30,10 @@ instead. This plan revises the simulator **step by step, one PR per step, neighb
 
 > **Step 6 (2026-11-29):** the observed building column `project_type` (urban renewal or new
 > area), the tower odds on SES and project type, and the room mix without its Dirichlet layer,
-> planned in §15 on `feat/realistic-project-type`; decisions R36–R42. Ordered by
-> `docs/NEXT_PHASE_PLAN.md` (A0.2, T1 and T3). 6.0–6.3c done. Next: 6.4 (Opus 5.5). The record
-> is 15.10.
+> and one `OneHot` over the categoricals on the modeling side, planned in §15 on
+> `feat/realistic-project-type`; decisions R36–R43. Ordered by `docs/NEXT_PHASE_PLAN.md` (A0.2,
+> T1 and T3). 6.0–6.4 done (6.4: the review and the PR description), awaiting the user's commit
+> and the PR. The record is 15.10.
 
 ## 1. Decisions
 
@@ -2715,7 +2716,7 @@ dialogs. Two changes to the building step:
 - **The room mix.** The Dirichlet layer between the expected shares and the room counts is
   removed.
 
-Decisions R36–R42 (§1). The step rewords R12, R13 and R14. R18 and R30 (no building-type term in
+Decisions R36–R43 (§1). The step rewords R12, R13 and R14. R18 and R30 (no building-type term in
 the children count or the cohort split) are reopened by step 7, which gives the project type its
 effects on the children; step 6 leaves them. §11's sentence "the Dirichlet concentration is kept"
 is superseded by R39.
@@ -3080,15 +3081,15 @@ is the one read not anchored on the implementation.
       refuses every earlier run (the one-hot dump changed).
 
 **6.4. Done when:**
-- [ ] The step is reviewed against 15.1–15.6 as a new reader, and for simplicity; each finding is
+- [x] The step is reviewed against 15.1–15.6 as a new reader, and for simplicity; each finding is
       reproduced, then fixed.
-- [ ] Each mutation fails a test, or the gap is recorded: the age slope flipped; the
+- [x] Each mutation fails a test, or the gap is recorded: the age slope flipped; the
       planned-school term dropped; an SES term added to the project type; the plan SD near zero;
       the tower's renewal term flipped; the same dropped; an old tower term (median age, the
       planned school) left in; the Dirichlet left in; the column missing under the override; the
       project-type plan missing from one feature variant of one notebook; a tree variant given
       `drop="first"`; a one-hot plan applied to its columns in another order.
-- [ ] The PR title, body, squash text, branch deletion and the commands for step 7's branch are
+- [x] The PR title, body, squash text, branch deletion and the commands for step 7's branch are
       printed in the chat.
 
 ### 15.9 Session prompts
@@ -3468,3 +3469,64 @@ After the PR is merged: merge `main` into `docs/project-summary`, then step 7
 - **For 6.4:** two more mutations in 15.8's list: a tree variant given `drop="first"`, and a
   one-hot plan applied in another order.
 - Next: 6.4 (Opus 5.5).
+
+#### 6.4 (2026-11-30, Opus 5.5; plan review Fable 5.2)
+The whole step (`git diff main`, 30 files) read against 15.1–15.6 and R36–R43 as a new reader, and
+for simplicity and readability. Fable 5.2 reviewed the review plan (the user's rule): the pass
+criterion names the intended test, row 12 swaps every linear pair, the anchors are written out, the
+fixes go before the copies, R43 in two places.
+- **No defect in the model, the config, the tests or the notebooks.**
+  - `building.py` follows 15.1 and its RNG order; the column is written outside the override
+    branch; the old tower terms and the Dirichlet loop are gone. The config matches 15.4, the
+    tests 15.5 and 6.2's margins, the pipeline 15.1's last bullets.
+  - `OneHot`, `Plan.check_columns`, the two plans and the drop pin match R43; the variants cell is
+    identical in 02, 03 and 04.
+- **Fixed** (each reproduced first):
+  1. `pipeline.py`: 6.1's rewrap left a docstring line of 101 characters (`main`'s file has none
+     over 88). Re-wrapped.
+  2. `building.py`: the context comment said "shared by both stages"; three draws read it now.
+  3. `docs/README.md`: the realism plan's row stopped at step 5 (6.3a's lead). Step 6 added.
+  4. This plan: the status header said "Next: 6.4", and it and §15's intro said R36–R42.
+- **Checked, left:** 01's `pd.get_dummies(drop_first=True)` drops the alphabetical first level
+  (`new_area`, as `existing` for school), only in the EDA's conditional model; the override
+  assertion is a subset check (the replay covers the values); the dated doc examples keep their run
+  code (6.3b, 6.3c).
+- **Static checks:** ruff check passes on the two fixed files; `ruff format` on `building.py`
+  reports only `main`'s lines (`s6_4_fmt_main.txt` against `s6_4_fmt_new.txt`).
+- **The mutation check** (`.mlflow-check/realism/s6_4_review_check.py`, run once after the fixes;
+  output `s6_4_review_check_output.txt`): a copy of `src`, `configs`, `tests`, `notebooks` and
+  `pyproject.toml` per row in `s6_mutants/`; both packages asserted inside each copy. Two groups:
+  SIM (`test_building`, `test_config`, `test_pipeline`, `test_building_statistics`, 77 tests,
+  about 3 s) and MOD (the three one-hot unit files and the three notebook pin files, 245 tests,
+  about 65 s). The pass criterion is that the intended test fails; the replay fails most simulator
+  rows by construction and does not count alone.
+
+  | Mutation | Tests that fail |
+  |---|---|
+  | none (control), SIM / MOD | 0 (77 passed) / 0 (243 passed, 1 skipped, 1 xfailed) |
+  | 1. the age slope flipped | the project-type formula; renewal rises with median age |
+  | 2. the planned-school term dropped | the formula; a planned school marks a new area; the replay |
+  | 3. an SES term of 0.1 in the project type | the formula (6.1's hardest case, now caught) |
+  | 4. the plan SD near zero | mostly one type; the renewal share (77% > 75%) |
+  | 5. the tower's renewal term flipped | the tower formula; a new area has more towers; the size and tower-share tests; the replay |
+  | 6. the same dropped | the tower formula; a new area has more towers; the size and tower-share tests |
+  | 7a. the old median-age tower term left in | the tower formula |
+  | 7b. the old planned-school tower term left in | the tower formula; the replay |
+  | 8. the Dirichlet left in | the replay |
+  | 9. the column missing under the override | `test_building_exact_overrides_are_respected` |
+  | 10. the tree's one-hot pair removed (02, 03, 04) | every variant declares every feature; the drop pin (the pair also held `school_status`) |
+  | 11. the SES-quadratic tree given `drop="first"` (02, 03, 04) | the drop pin |
+  | 12. the ten linear pairs in another order (02, 03, 04) | 12 errors: 04's tests whose shared fixture fits the models |
+  | 13. the order check removed | the extra, missing and swapped cases of `test_transformer_spec.py` |
+
+  - **No gap.**
+  - The notebook rows edit all three notebooks alike, so the cross-notebook pins stay quiet and
+    only the semantic tests can catch them.
+  - Row 12's error text was not kept (the script prints the test ids). The fixture fits the
+    linear models, and the swap is refused at `validate()`.
+  - Rows 1, 3, 6 and 7a leave the replay passing (its 3 neighborhoods, kept in 6.1); the formula
+    tests carry them, as 6.1 expected.
+- **Tests:** none rerun; the fixes are a comment and a docstring. The control rows cover the tree
+  as it will be committed. 6.3c's full suite stands: 1564 passed, 1 skipped, 1 xfailed.
+- The PR text is printed in the chat. Next: the PR; after the merge, merge `main` into
+  `docs/project-summary`, then 7.0 (Fable 5.2), planned here as §16.

@@ -512,6 +512,15 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - Fable found no bugs; its findings are taken. Full suite: 1564 passed, 1 skipped, 1 xfailed.
   - Part B must delete the LightGBM studies of the current config hash before the rerun.
   - Next: 6.4 (Opus 5.5). Record: realism plan 15.10.
+- **6.4 (2026-11-30, Opus 5.5; plan review Fable 5.2).** The independent review found no defect in
+  the model, the config, the tests or the notebooks.
+  - Mutation check (`s6_4_review_check.py`, 15 mutations plus two controls): every mutation of
+    15.8's list fails its intended test; no gap. The order swap in the notebooks is refused when
+    04's fixture fits the models.
+  - Fixed: a long docstring line (`pipeline.py`), a stale comment (`building.py`), the README row,
+    the plan's status header and R43 in two places.
+  - The PR text is printed in the chat. Next: the PR, then merge `main` into
+    `docs/project-summary`, then 7.0 (Fable 5.2). Record: realism plan 15.10.
 
 ## 10. Verification
 

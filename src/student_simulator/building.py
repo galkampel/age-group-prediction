@@ -77,7 +77,7 @@ class BuildingSimulator:
             neighborhoods_df,
             buildings_per_neighborhood,
         )
-        # One row of neighborhood context per building, shared by both stages.
+        # One row of neighborhood context per building, shared by the draws below.
         context = buildings_df.merge(
             neighborhoods_df[
                 [
