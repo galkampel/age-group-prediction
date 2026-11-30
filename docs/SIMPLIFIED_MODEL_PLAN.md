@@ -42,8 +42,9 @@ neighborhood.
 
 Only variables expected to be available at prediction time are predictors.
 
-The building's project type (urban renewal or a new area) is also observed and in the dataset. It has
-no term in the children count or the cohort split until step 7 of `docs/SIMULATOR_REALISM_PLAN.md`.
+The building's project type (urban renewal or a new area) is also observed and in the dataset. At the
+same features, a new area holds more children (+0.20 on the log expected count) and younger ones
+(-0.30 on the cohort score).
 
 ## 3. Configuration
 
@@ -74,7 +75,7 @@ unnecessarily large.
 | `apartments_per_building_min` | `8` | Avoids unrealistically tiny buildings |
 | `apartments_per_building_max` | `160` | Prevents rare draws from creating implausibly large towers |
 | `nb_dispersion_phi` | `3.0` | Allows household child counts to vary more than a Poisson model |
-| `target_cohort_shares` | `(0.222, 0.384, 0.394)` | Reference apartment's shares for kindergarten, elementary, and high school; the population's split is about 27 / 38 / 35% |
+| `target_cohort_shares` | `(0.186, 0.371, 0.443)` | Reference apartment's shares for kindergarten, elementary, and high school; the population's split is about 27 / 38 / 35% |
 
 The optional `buildings_per_neighborhood` list contains one exact count per
 neighborhood. The optional `apartments_per_building` list contains one exact
@@ -308,7 +309,9 @@ the reruns. The building and room-mix model above follows `docs/SIMULATOR_REALIS
 11.4 and 12.4, Step 4's total-children model follows 12.1 and 12.4, and Step 5's cohort
 composition follows 13.1 and 13.4; the household-size reference and the constants solved at it
 follow 14.1 and 14.4; the project type, the tower odds and the single multinomial follow 15.1 and
-15.4. Step 5 states its own centring (median age 31, household size 3.18 per 0.75).
+15.4; the project type's direct effects, the smaller hidden effects, the intercept and the
+reference shares follow 16.1 and 16.4. Step 5 states its own centring (median age 31, household
+size 3.18 per 0.75).
 
 The multinomial guarantees that room counts sum exactly to the configured apartment total.
 
@@ -325,14 +328,15 @@ $$S(D_j)=1-\exp(-D_j/3)$$
 
 Draw latent shared effects once:
 
-$$u_b\sim\mathcal N(0,0.25^2),
-\qquad w_j\sim\mathcal N(0,0.20^2)$$
+$$u_b\sim\mathcal N(0,0.18^2),
+\qquad w_j\sim\mathcal N(0,0.14^2)$$
 
-The expected total count is:
+Let $NewArea_b=1$ where building $b$ is in a new area and 0 in urban renewal. The expected total
+count is:
 
 $$
 \begin{aligned}
-\log\mu_i={}&-0.74
+\log\mu_i={}&-0.81
 +0.43\mathbb{1}\{R_i=4\}
 +0.76\mathbb{1}\{R_i=5\}
 +0.89\mathbb{1}\{R_i=6\}\\
@@ -340,7 +344,7 @@ $$
 +0.12S(D_j)\\
 &+0.10Existing_j+0.04Planned_j
 -0.06Age_{10,j}\\
-&-0.15\,Room_{c,i}\,x_j+u_b+w_j.
+&-0.15\,Room_{c,i}\,x_j+0.20NewArea_b+u_b+w_j.
 \end{aligned}
 $$
 
@@ -355,7 +359,7 @@ fixed, a coefficient $\beta$ multiplies expected children by $e^\beta$.
 
 | Term | $\beta$ | Practical interpretation |
 |---|---:|---|
-| Intercept | -0.74 | A reference 3-room apartment in the reference neighborhood has $e^{-0.74}=0.48$ expected children before school, daycare, and random effects |
+| Intercept | -0.81 | A reference 3-room apartment in an urban-renewal building in the reference neighborhood has $e^{-0.81}=0.44$ expected children before school, daycare, and random effects |
 | 4 rooms | 0.43 | Multiplies the 3-room expectation by 1.54, a 54% increase |
 | 5 rooms | 0.76 | Multiplies it by 2.14, a 114% increase |
 | 6 rooms | 0.89 | Multiplies it by 2.44, a 144% increase; the gain flattens after 5 rooms |
@@ -367,10 +371,11 @@ fixed, a coefficient $\beta$ multiplies expected children by $e^\beta$.
 | Planned school | 0.04 | Multiplies the no-school reference by 1.04; weaker because it is not yet operating |
 | Median age | -0.06 | A 10-year older neighborhood multiplies expected children by 0.94, after holding the other neighborhood covariates fixed |
 | Rooms by household size (crowding) | -0.15 | On $Room_{c,i}\,x_j$: the household-size slope in $x_j$ is 1.15, 1.00, 0.85, and 0.70 for 3, 4, 5, and 6 rooms; the room gap shrinks where households are large and widens where they are small |
-| Building-effect SD | 0.25 | A typical one-SD building difference changes the mean by a factor of about 1.28 up or 0.78 down |
-| Neighborhood-effect SD | 0.20 | A typical one-SD neighborhood difference changes the mean by about 1.22 up or 0.82 down |
+| New area | 0.20 | A new area draws young families: it multiplies expected children by 1.22, so urban renewal holds 18% fewer |
+| Building-effect SD | 0.18 | A typical one-SD building difference changes the mean by a factor of about 1.20 up or 0.84 down |
+| Neighborhood-effect SD | 0.14 | A typical one-SD neighborhood difference changes the mean by about 1.15 up or 0.87 down |
 | NB2 dispersion $\phi$ | 3.0 | Adds variance $\mu^2/3$ beyond Poisson; smaller values create more household-to-household variation |
-| Cap | 10 | The count is clipped here; about 0.07% of apartments sit at the cap |
+| Cap | 10 | The count is clipped here; about 0.05% of apartments sit at the cap |
 
 Rooms have a nonlinear, flattening effect. Household size is the strongest
 contextual driver. Daycare has diminishing returns. The interaction is
@@ -407,7 +412,7 @@ school access and then become genuine confounders.
 
 Create one ordered lifecycle index. Draw one composition effect per building:
 
-$$v_b\sim\mathcal N(0,0.20^2)$$
+$$v_b\sim\mathcal N(0,0.15^2)$$
 
 $$
 \theta_i=
@@ -416,19 +421,20 @@ $$
 +0.25Age_{10,j}
 +0.05HH_{0.75,j}
 -0.25P_j
+-0.30NewArea_b
 +v_b
 $$
 
 where $Room_c=R-4$, $Age_{10}=(Age-31)/10$, $HH_{0.75}=(HH-3.18)/0.75$ and $P_j=1$ where the
-neighborhood's school is planned, else 0.
+neighborhood's school is planned, else 0; $NewArea_b$ is Step 4's.
 
 Start from the configured reference cohort shares and apply the lifecycle index:
 
-$$a_{kg,i}=0.222\exp(-1.0\theta_i)$$
+$$a_{kg,i}=0.186\exp(-1.0\theta_i)$$
 
-$$a_{el,i}=0.384$$
+$$a_{el,i}=0.371$$
 
-$$a_{hs,i}=0.394\exp(1.1\theta_i)$$
+$$a_{hs,i}=0.443\exp(1.1\theta_i)$$
 
 $$
 p_{k,i}=\frac{a_{k,i}}{a_{kg,i}+a_{el,i}+a_{hs,i}}
@@ -439,12 +445,13 @@ $$
 \sim\operatorname{Multinomial}(N_i,\mathbf p_i)
 $$
 
-When $\theta=0$, probabilities are exactly 22.2%, 38.4%, and 39.4%. Positive
+When $\theta=0$, probabilities are exactly 18.6%, 37.1%, and 44.3%. Positive
 $\theta$ means an older family lifecycle: it lowers kindergarten and raises
-high school while elementary stays between them. The reference apartment has 4 rooms, no
-daycares, median age 31, household size 3.18 and no planned school. The population's split is about
-27% / 38% / 35%, because the average neighborhood has daycares (about $-0.12$ on $\theta$) and a
-fifth have a planned school (about $-0.05$).
+high school while elementary stays between them. The reference apartment has 4 rooms in an
+urban-renewal building, no daycares, median age 31, household size 3.18 and no planned school. The
+population's split is about 27% / 38% / 35%, because the average neighborhood has daycares (about
+$-0.12$ on $\theta$), a fifth have a planned school (about $-0.05$) and about 40% of apartments
+are in a new area (about $-0.12$).
 
 | Term | Coefficient | Practical interpretation |
 |---|---:|---|
@@ -453,7 +460,8 @@ fifth have a planned school (about $-0.05$).
 | Median age | 0.25 | A 10-year older neighborhood moves the index 0.25 toward older cohorts |
 | Household size | 0.05 | An additional 0.75 people moves the index 0.05 toward older cohorts |
 | Planned school | -0.25 | A planned school marks a new, growing neighborhood of young families and moves the index 0.25 toward younger cohorts |
-| Building composition SD | 0.20 | Allows otherwise similar buildings to differ modestly in lifecycle |
+| New area | -0.30 | A new area's families are young: it moves the index 0.30 toward younger cohorts |
+| Building composition SD | 0.15 | Allows otherwise similar buildings to differ modestly in lifecycle |
 | Kindergarten lifecycle slope | -1.0 | A one-unit increase in $\theta$ multiplies kindergarten-to-elementary odds by 0.37 |
 | High-school lifecycle slope | 1.1 | A one-unit increase in $\theta$ multiplies high-school-to-elementary odds by 3.00 |
 
@@ -470,7 +478,7 @@ plain multinomial is sufficient for this first version; add a
 Dirichlet-multinomial only if composition remains overdispersed after accounting
 for $v_b$.
 
-The 22.2%/38.4%/39.4% values are **reference shares**, not a requirement that the
+The 18.6%/37.1%/44.3% values are **reference shares**, not a requirement that the
 whole generated sample have exactly those shares. The sample average can differ
 because its apartments and neighborhoods do not all have $\theta=0$. This
 removes the need for a separate, hard-to-interpret intercept-calibration loop.
@@ -497,7 +505,7 @@ available. That does not mean every feature is a causal quantity.
 | Daycares | Proxy for family infrastructure and neighborhood family orientation |
 | School status | Proxy for education access; availability is not the same as quality or capacity |
 | Median age | Proxy for neighborhood lifecycle and household turnover |
-| Project type | Observed building attribute; no term in the children count or the cohort split yet |
+| Project type | Observed building attribute with a direct effect on the children count and the cohort split |
 | $u_b,w_j,v_b$ | Internal shared heterogeneity creating within-group dependence |
 
 The synthetic random effects are independent of observed predictors, so Stage 1
@@ -536,7 +544,7 @@ private implementation state.
 | Mean children per apartment | 0.40-0.60 |
 | Apartments with zero children | 60-75% |
 | Apartment variance/mean | Clearly above 1 |
-| Reference composition | At $\theta=0$, exactly 22.2%/38.4%/39.4% |
+| Reference composition | At $\theta=0$, exactly 18.6%/37.1%/44.3% |
 | Simulated mean composition | Report and monitor; do not force it to equal the reference shares |
 | Mean children rises from 3 to 5 rooms | Required; 6-room increment may flatten |
 | Building variance/mean | Clearly above 1 |
@@ -625,8 +633,8 @@ initial filling. If the lag varies within a run or becomes shorter, add an
 explicit occupancy/fill curve rather than treating every building as full.
 
 Step 2 already draws an observed `project_type` (`urban_renewal` or `new_area`), but per
-building, with a hidden neighborhood plan, and with no term in the children count or the cohort
-split. The per-project design below is still future work.
+building, with a hidden neighborhood plan, and with one direct term in the children count and one
+in the cohort split. The per-project design below is still future work.
 
 Introduce a project table because one project can contain multiple phased
 buildings. Draw one project type and inherit it at the building level:

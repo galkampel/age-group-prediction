@@ -561,6 +561,12 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   building-size guard inside each project type and `new_area` in the recovery's `expected`.
   `tests/validation/`: 65 passed. Next: 7.3 (Sonnet 5.5). Record: realism plan 16.10.
 
+- **7.3 (2026-11-30, Sonnet 5.5): done.** The EDA fixture is regenerated (5 fields changed; the
+  pins did not move), and the docs and notebook 01's text give the project type's direct
+  effects. Full suite: 1574 passed, 1 skipped, 1 xfailed. Added at the user's ask: 7.3b, their
+  own run of notebook 01 before 7.4. Next: 7.3b, then 7.4 (Opus 5.5). Record: realism plan
+  16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

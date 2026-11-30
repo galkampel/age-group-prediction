@@ -3822,7 +3822,8 @@ children do); the three notebook pins are measured (the building counts hold).
 | 7.0 | This plan and the design consult | Fable 5.2 | the consult; a plan review | x |
 | 7.1 | The config (16.4), `join_context` and the two design columns (16.1), the unit and config tests and the existing unit tests that change (16.5), a check script against 16.2 | Opus 5.5 | a review subagent | x |
 | 7.2 | The 31 seeds with the code against `s7_level.out` (16.3); the validation tests (16.5) | Opus 5.5 | no | x |
-| 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | |
+| 7.3 | Regenerate the EDA fixture and measure the pins; the full test suite; the docs and notebook 01's text | Sonnet 5.5 | no | x |
+| 7.3b | The user runs notebook 01 and reads it, after 7.3's commit and before 7.4 | the user (Sonnet 5.5 helps, in 7.3's session) | no | |
 | 7.4 | An independent review of the whole step against §16, with a mutation check, then the PR text | Opus 5.5 | is the review | |
 
 Why these models: 7.1 changes the join, two designs and many hand-built test frames together.
@@ -3850,17 +3851,22 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
       (output shown).
 
 **7.3. Done when:**
-- [ ] The EDA fixture is regenerated and each diff explained in 16.10; the pins are measured.
-- [ ] The full test suite passes (output shown).
-- [ ] The docs follow 16.1 and 16.4:
+- [x] The EDA fixture is regenerated and each diff explained in 16.10; the pins are measured.
+- [x] The full test suite passes (output shown).
+- [x] The docs follow 16.1 and 16.4:
       - `docs/SIMPLIFIED_MODEL_PLAN.md`: the two formulas and every old value (the SDs 0.25,
         0.20, 0.20, the intercept, the reference shares);
       - `docs/FEATURE_TRANSFORMATIONS.md` (`:590-594`, `:722`, `:851-852`): the project type has
         a direct effect; no interaction is added (R49);
       - `notebooks/01_eda.py` (`:658-665`, `:2536`): the same two statements;
       - `docs/PARAMETER_REFERENCE.md`: its pointer names §16.
-- [ ] A grep of `docs/` (not `docs/archive/`, not the two plans) and `notebooks/` for "step 7"
+- [x] A grep of `docs/` (not `docs/archive/`, not the two plans) and `notebooks/` for "step 7"
       and for the old values is recorded.
+
+**7.3b (the user). Done when:**
+- [ ] Notebook 01 is run on the clean tree and read against 7.3's chat checklist; the result is
+      recorded in 16.10.
+- [ ] `git status --short notebooks/` is empty afterwards.
 
 **7.4. Done when:**
 - [ ] The step is reviewed against 16.1–16.6 as a new reader, and for simplicity; each finding is
@@ -3882,7 +3888,7 @@ Why these models: 7.1 changes the join, two designs and many hand-built test fra
 | 7.1 (Opus 5.5) | `Sub-task 7.1 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 (16.1 the model, 16.3, 16.4 the config, 16.5 the tests, 16.8 your done-when list, 16.10 the record), src/student_simulator/outcomes.py, apartment.py (join_context) and config.py, tests/unit/test_design.py, test_total_children_stage.py, test_cohort_aggregation_stage.py and test_apartment_stage.py, and .mlflow-check/realism/s7_common.py (the decided terms as an in-memory patch) with s7_level.out. The plan's values are decided: do not re-derive them; if one fails a check, stop and show the evidence. Implement: the config schema and values (16.4); join_context carrying project_type by name; the design column new_area in both outcome stages with its coefficient (16.1); the new unit and config tests and the existing unit tests that change (16.5: the column lists, the share literal and term table, the join's columns, the count anchor at -0.96, the hand-built building frames). Write and run once .mlflow-check/realism/s7_1_outcome_check.py: children per apartment and the split by project type at seed 42 (1,000 neighborhoods, rate 9) beside 16.2's numbers. Static checks (ruff; mypy with --cache-dir in .mlflow-check/realism/) before the tests; run tests/unit once (the validation tests that change, the EDA fixture and the notebook pins are red until 7.2 and 7.3: do not run or fix them). Run an independent review subagent before the stop. Tick 7.1's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 7.2 (Opus 5.5) | `Sub-task 7.2 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §16 (16.2's last two tables, 16.3, 16.5's validation tests, 16.8, 16.10), .mlflow-check/realism/s6_2_level.py as the form, s7_level.py and s7_level.out. Write and run once .mlflow-check/realism/s7_2_level.py: the 31 seeds (150 neighborhoods, rate 9) from the code, each seed's mean, zero share and split beside s7_level.out's per-seed table, then the canonical config at seed 42. Apply 16.3's rules: any difference from the table, or a failed calibration range, stops the sub-task with the evidence; no re-centring. Then write the validation tests of 16.5 (two in test_children_statistics.py, two in test_cohort_statistics.py, the building-size guard inside each project type, new_area in the expected dict of tests/validation/helpers.py) and run tests/validation/ once. Tick 7.2's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 | 7.3 (Sonnet 5.5) | `Sub-task 7.3 (Sonnet 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §16 (16.1, 16.4, 16.5 characterization, 16.6, 16.8's 7.3 list, 16.10) and 15.10's 6.3a entry, with .mlflow-check/realism/s6_regenerate_eda_fixture.py and s6_measure_pins.py as the form. Regenerate the EDA fixture and measure the three notebook pins with s7_ copies of those scripts; explain each diff; run the full test suite once. Update the docs and notebook 01's text exactly as 16.8's 7.3 list says (the project type has a direct effect of +0.20 on the log count and -0.30 on the cohort score; no interaction is added on the modeling side); do not click any notebook button and log nothing. Record a grep of docs/ (not docs/archive/, not the two plan documents) and notebooks/ for "step 7" and the old values. Keep the s7_ scripts as short and plain as step 6's. Tick 7.3's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
-| 7.4 (Opus 5.5) | `Sub-task 7.4 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 as a new reader, and 15.10's 6.4 entry with .mlflow-check/realism/s6_4_review_check.py as the form. Review the whole step (git diff main) against 16.1-16.6, and also for overcomplication and readability; reproduce each finding before fixing it. Run the mutation check of 16.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands for the next task (merge main into docs/project-summary, then AS1). Tick 7.4's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
+| 7.4 (Opus 5.5) | `Sub-task 7.4 (Opus 5.5). On feat/realistic-children-noise. Read docs/SIMULATOR_REALISM_PLAN.md §1 (R44-R49) and §16 as a new reader, and 15.10's 6.4 entry with .mlflow-check/realism/s6_4_review_check.py as the form. Review the whole step (git diff main) against 16.1-16.6, and also for overcomplication and readability; reproduce each finding before fixing it. Read 16.10's 7.3b entry (my own run of notebook 01) and review whatever it changed; if your fixes change notebook 01 or the simulator, name the sections of the notebook I must check again before the PR. Run the mutation check of 16.8's list on copies of the tree in .mlflow-check/realism/, once. Then print the PR title and body, the squash title and description, the branch deletion commands and the commands for the next task (merge main into docs/project-summary, then AS1). Tick 7.4's boxes, add its entry to 16.10 and a line to docs/NEXT_PHASE_PLAN.md §9.` |
 
 After the PR is merged: merge `main` into `docs/project-summary`, then the summary update
 (`docs/NEXT_PHASE_PLAN.md` §3.1, AS1 and AS2), then part B.
@@ -4070,3 +4076,57 @@ After the PR is merged: merge `main` into `docs/project-summary`, then the summa
   convergence diagnostic (`test_bayesian_recovery.py`) and six MLflow schema hints
   (`test_tracking_real_models.py`).
 - **Not run:** the full suite, the EDA fixture, the notebook pins (all 7.3).
+
+#### 7.3 (2026-11-30, Sonnet 5.5; plan review Fable 5.2)
+- **Plan review** (read-only, before approval): six findings, all taken (the doc symbol
+  `NewArea_b`, narrower grep patterns, the old-code check's paths, the expected field count, the
+  new-area share as approximate, a miscount).
+- **EDA fixture:** first, `main`'s code and config (`2ebd412`; `s7_main/`) reproduced the
+  committed fixture (`s7_old_sanity_output.txt`), so every difference is step 7's.
+  `s7_regenerate_eda_fixture.py` reproduced the old file byte for byte, then wrote the new one:
+  5 fields changed, 47 unchanged (`s7_fixture_diff.txt`).
+  - `config.content_sha256`: `configs/simulation.yml` changed (7.1).
+  - `final_dataframe.sha256`, `cohort_share_describe_sha256`,
+    `feature_target_correlations_sha256` and `summaries.targets`: other children. The draws up to
+    the apartments are the same (16.1); the intercept, the new-area terms, the hidden SDs and the
+    reference shares changed. Against step 6's fixture:
+
+    | Target | Mean | SD | Max | Zero share | Median |
+    |---|---|---|---|---|---|
+    | Kindergarten | 9.43 → 9.49 | 9.42 → 10.63 | 105 → 138 | 4.9% → 5.0% | 7 → 7 |
+    | Elementary | 13.24 → 13.17 | 11.72 → 11.23 | 141 → 120 | 1.4% → 1.3% | 10 → 10 |
+    | High school | 11.87 → 11.79 | 10.51 → 9.78 | 124 → 98 | 1.6% → 1.2% | 9 → 9 |
+    | Total | 34.54 → 34.46 | 29.43 → 28.77 | 355 → 327 | 0.0% → 0.1% | 27 → 27 |
+
+    The means hold (the re-centring) and the quartiles move by at most 1. The maxima are single
+    buildings. The wider kindergarten and narrower high-school spread fit new areas, whose
+    buildings are larger on average, now holding younger children (a reading, not tested).
+  - **Not changed:** 1523 rows, the shape, columns and dtypes, and the other 47 fields. All
+    quality checks are true.
+- **Pinned counts** (`s7_measure_pins_output.txt`): none changed (rows 1523 and 1561, split
+  913/305/305, `n_train_val` 1218, 974/244/305, 1142/381/305). No notebook assert moved.
+- **Notebook 01's project-type table** (`s7_eda_project_type.out`; the notebook as a script, no
+  button, nothing logged), step 6 → step 7, renewal / new area: children per apartment
+  0.868 / 0.922 → 0.796 / 1.019; kindergarten share 0.254 / 0.268 → 0.212 / 0.325; high school
+  0.364 / 0.349 → 0.409 / 0.286. The correlations with the new area are now 0.22, 0.42 and −0.39,
+  so "the correlations above are small" is now said of the building and neighborhood columns only
+  (at most 0.11). New-area share of apartments: 0.393.
+- **Docs** (`s7_edit_docs.py`, each old text matched once; then one paragraph rewrapped):
+  16.8's list. `PARAMETER_REFERENCE.md`'s project-type note names §15 and §16.
+- **Grep** (`s7_docs_grep.txt`; `docs/` without `archive/` and the two plans, and
+  `notebooks/*.py`): no old intercept or old project-type phrase is left. The other hits are
+  unrelated: other plans' own "Step 7" and notebook 01's own heading; SDs this step does not
+  change (household size, tower texture); the future model's parameters; measured results.
+- **Static checks** (`s7_3_static_checks.out`): on notebook 01, the ruff findings (32) and the
+  format diff lines equal `main`'s. The ignored `s7_` scripts keep style findings (the form of
+  step 6's). `git diff --check` is clean.
+- **Full suite**, no marker filter, once: 1574 passed, 1 skipped, 1 xfailed, 13 warnings, in
+  11 min 34 s (`s7_3_pytest_output.txt`; step 6: 1556 passed). The NUTS recovery warning is step
+  5's (worst R-hat 1.086).
+- **Added, the user's ask:** 7.3b, the user's own run of notebook 01, before 7.4. A Fable consult
+  put it after 7.4; the user asked for it before the Opus review, so that 7.4 also reviews any
+  fix from it. If 7.4 changes notebook 01 or the simulator, the user checks those sections again.
+- **Leads:** for 7.4, `docs/README.md`'s row for this plan stops at step 6. For 7.3b, notebook
+  01's fixed finding "Mean room shares vary little across building-size bins", left to be checked
+  at the reruns (R9).
+- Next: 7.3b (the user).

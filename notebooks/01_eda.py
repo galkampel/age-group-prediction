@@ -655,14 +655,16 @@ def _(cohort_target_columns, eda_final_df, mo, pd, room_columns):
             mo.md(
                 """
                 The project type is known when a building is planned, and the
-                other features say little about it (the correlations above are
-                small). Renewal sits in older neighborhoods without a planned
-                school, and a new area has more towers, so it relates to median
-                age, school status and size. In this step the simulator gives it
-                no direct term in the children's count or the cohort split: its
-                relation to the children runs through those features. The models
-                take it now, so the feature set is fixed before step 7 gives it
-                its direct effect.
+                other features say little about it (its correlations with them
+                above are small). Renewal sits in older neighborhoods without a
+                planned school, and a new area has more towers, so it relates to
+                median age, school status and size. The simulator also gives it a
+                direct effect: at the same features, a new-area apartment holds
+                more children (+0.20 on the log expected count) and younger ones
+                (-0.30 on the cohort score, where higher means older). So its
+                correlations with the children per apartment and the cohort
+                shares above are larger. No interaction with it is added to the
+                models.
                 """
             ),
         ]
@@ -2533,7 +2535,7 @@ def _(eda_config, mo, pd):
                 "type": "categorical (building level)",
                 "representation": "one-hot encode inside each training fold; use urban_renewal as the reference for statistical models",
                 "functional_form": "category effect",
-                "interaction_candidate": "none proposed from EDA (step 7 decides)",
+                "interaction_candidate": "none: the simulator's effect is direct, with no interaction",
             },
         ]
     )
