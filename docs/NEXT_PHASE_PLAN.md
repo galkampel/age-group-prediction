@@ -571,6 +571,13 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   changes now: renewal becomes more likely where a school exists (reopens R37), before 7.4.
   Next: 7.3c, the plan (Fable 5.2). Record: realism plan 16.10.
 
+- **7.3c (2026-11-30, Fable 5.2): done.** Measured first: on a large draw renewal is 68.5% where
+  a school exists and 70.7% where none (a 2-point gap; seed 42's 11 is seed noise, SD 6 at the
+  notebook's size). Decided: an existing-school term of +1.0 in the renewal odds, the intercept
+  1.8 → 1.2 (R50); no re-centring of the children (R51). Planned as realism plan §17, with
+  7.3d (Opus 5.5), 7.3e (Sonnet 5.5) and 7.3f (the user) before 7.4. Next: 7.3d. Record:
+  realism plan 16.10.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
