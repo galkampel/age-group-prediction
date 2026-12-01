@@ -707,6 +707,35 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     intervals have no external reference (the notebook's table has cohort rows only).
   - Next: C1c (Sonnet 5.5).
 
+- **C1c (2026-12-01, Sonnet 5.5; script reviewed by Fable 5.2 before its run, result after): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1c/c1c_tables.py` runs notebook 04 with no click on a
+  copy of the store (`c1c/mlflow_copy.db`; it needs `MLFLOW_EXPERIMENT_NAME` and
+  `AGE_GROUP_MLFLOW_ARTIFACT_LOCATION` from `.env` as well as the URI; the first start stopped on the unset
+  name before any computation) and writes `size_groups_true.csv`, `size_groups_predicted.csv`,
+  `feature_bins.csv`, `extreme_buildings.csv`, `extreme_summary.csv`. Groups are equal-count (77/76/76/76;
+  quintiles 61), ties at a border split by row order, so neighbouring groups share border values.
+  - **Checks (all pass):** the groups of every table sum to 305 per model, cohort and feature; the overall
+    scores (three cohorts and the composite; RMSE, MAE, bias, wMAPE) equal each best run's validation rows of
+    `scores.csv` (tolerance 1e-9).
+  - **By the true value (total, independent cohorts / total times probability):** bias +4.63 / +4.53 in the
+    smallest quarter, −5.22 / −5.02 in the largest; RMSE 5.8 → 17.0 in both; wMAPE 0.48 → 0.21. Kindergarten:
+    +1.98 → −4.20 (wMAPE 1.37 → 0.29). The same pattern in every cohort: regression to the mean.
+  - **By the predicted value:** total bias +1.72, −0.47, −1.74, +2.02 (independent) and +1.85, −0.47, −1.69,
+    +2.07; no monotone trend. Not zero in the lowest quarter (≈ 3.7 standard errors, about 15% of that group's
+    mean total of 11.5); the top quarter's +2.0 is within its standard error (≈ 1.8).
+  - **Feature bins (total):** RMSE grows with size, 6.0 (14–24 apartments) → 15.9 (44–160), wMAPE flat
+    0.20–0.30; by household size 6.3 → 13.5 and by median age 13.7 (18–27) → 6.7 (34–45), the younger buildings
+    having more children. wMAPE is 0.21–0.27 in every bin.
+  - **Best and worst five:** the worst five are the same buildings in both models (B_000722, B_001512,
+    B_000027, B_000735, B_000864; errors −46.6 to +42.4), mean 82 apartments and 94 children against 39 and 32 for
+    all; 4 of 5 are `urban_renewal` and 4 of 5 have an existing school; the hidden effects are small
+    (largest: B_000864's building cohort effect −0.49 with 153 apartments, over-predicted by 35–42). The best five
+    are mid-sized (mean 25–35 apartments) and arbitrary (the 6th best is 0.29 against the 5th's 0.28).
+  - **Fable 5.2 review of the result:** all five CSVs recomputed from `validation_table.csv` with plain
+    pandas, equal (difference 0, the summary 7e-15); the true-value pattern is regression to the mean, not a
+    defect by itself.
+  - Next: C2a (Fable 5.2).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
