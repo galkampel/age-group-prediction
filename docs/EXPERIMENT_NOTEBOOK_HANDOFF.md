@@ -124,6 +124,7 @@
   ([HYPERPARAMETER_TUNING.md](HYPERPARAMETER_TUNING.md) §4).
 - **The old studies** (50 journals of the old space) moved, unchanged, to
   `studies/retired/2026-11-20_lgbm-space-v1/`; `02` and `03` tune afresh on the next click.
+  (Deleted on 2026-12-01, with the previous data's studies.)
 - **Check C's baselines, re-recorded** (3 trials, both sharing flags off; the cv RMSE, exposure
   on / off). The 8 without LightGBM are 7.0's, unchanged; the 16 others:
   - Model 1: `lgbm_poisson` 4.6190 / 4.5403, `lgbm_gaussian` 4.5087 / 4.6285 (the deviance

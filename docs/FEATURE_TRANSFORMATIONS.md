@@ -431,6 +431,14 @@ only sets the unit.
   $(x-2.6)/0.25$ and $(x-37)/4$. Either choice is defensible; z-scoring is
   the pragmatic default.
 
+**A swap candidate for household size, in the count GLMs only.**
+`count__log_excess_household` replaces $z(H)$ with $z(\log(H - 1))$, where $H$
+is `avg_household_size`; the rest is the base. Under the log link the expected
+count is then a power of the excess, $(H - 1)^{\beta / s}$, with $s$ the SD of
+$\log(H - 1)$. The 1 is the one adult every household has, not the simulator's
+childless household size of 1.7: $H$ is clipped at 1.8, so $H - 1.7$ comes close
+to 0, and its log would be dominated by the neighborhoods with the smallest $H$.
+
 ### 4.6 `school_status` and `project_type`
 
 One-hot with the schema reference `none` dropped (`drop="first"`), unscaled.

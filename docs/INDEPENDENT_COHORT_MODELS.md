@@ -253,6 +253,18 @@ $[10^{-2}, 1]$ and `alpha` in $[10^{-3}, 1]$, both log. statsmodels' descent def
 iterations, tolerance $10^{-10}$) warned at small $a$; 200 at $10^{-6}$ gave the same path
 without a warning, 0.005–0.07 s per fit.
 
+**Re-measured on the rerun's data (2026-12-01).** On the 913 training rows with `glm_base`
+and the exposure, the maximum-likelihood dispersions are 0.074 (total), 0.087, 0.070 and
+0.091 (the cohorts). Unpenalized, the total's 5-fold Poisson deviance now moves with the
+dispersion: 3.478 at 0.001, 3.480 at 0.01, 3.517 at 0.074 and 3.609 at 3. Over the penalty
+at the maximum-likelihood dispersion, the total keeps 10 coefficients at 0.001, 6 at 0.1
+and 2 at 1 (each cohort 1 or 2), so 1 no longer zeroes them all; its deviance is flat up to
+0.01 (3.517) and rises from 0.03 (3.538) to 4.493 at 1. Of 84 penalized fits (four targets;
+dispersions 0.01, the maximum-likelihood one and 1; seven penalties from 0.001 to 1),
+statsmodels' defaults did not converge in 57. 200 iterations at $10^{-6}$ converged in all,
+within $3 \times 10^{-6}$ of the coefficients of 5,000 iterations at $10^{-9}$. The search
+ranges are unchanged. The solver comparison above (SLSQP) was not re-measured.
+
 **Why statsmodels' discrete NB, and not:** `GLM(family=NegativeBinomial(alpha))` ($\alpha$
 must be fixed: it is the fixed-dispersion stage above, never the estimate); PR #11's torch objective (no torch in `modeling/`); `glum` (not installed,
 $\theta$ fixed); a LightGBM / XGBoost custom objective (no NB objective; it would re-create

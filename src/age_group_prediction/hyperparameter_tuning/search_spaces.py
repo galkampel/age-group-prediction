@@ -100,8 +100,9 @@ class CountSearchSpace(ComponentSearchSpace):
 
     def suggest_nb2_hyperparams(self, trial: BaseTrial) -> NB2Params:
         prefix = self.prefix
-        # The estimated dispersions are 0.12 to 0.18; the penalty's path runs
-        # from the unpenalized fit at 1e-3 to all-zero coefficients at 1.
+        # The maximum-likelihood dispersions are 0.07 to 0.09; the penalty's path
+        # runs from near the unpenalized fit at 1e-3 to 1 or 2 of 10
+        # coefficients at 1.
         return NB2Params(
             dispersion=trial.suggest_float(f"{prefix}dispersion", 0.01, 1.0, log=True),
             alpha=trial.suggest_float(f"{prefix}alpha", 1e-3, 1.0, log=True),
@@ -115,7 +116,7 @@ class ProbabilitySearchSpace(ComponentSearchSpace):
     family: ProbabilityFamily
     # No isotonic: its lowest score block can hold no child of a cohort and
     # then maps a building there to probability 0, an infinite log loss
-    # (measured 2026-10-15 with the LightGBM classifier).
+    # (docs/HYPERPARAMETER_TUNING.md §4, with the LightGBM classifier).
     CALIBRATION_METHODS: ClassVar[tuple[CalibrationMethod | None, ...]] = (
         None,
         "temperature",
