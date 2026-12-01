@@ -443,6 +443,45 @@ def _(
 
 
 @app.cell
+def _(mo, pd, test_age_group, train_age_group, val_age_group):
+    _quantiles = {
+        "q_005": 0.005, "q_01": 0.01, "q_25": 0.25, "q_50": 0.5,
+        "q_75": 0.75, "q_99": 0.99, "q_995": 0.995,
+    }
+    _parts = {
+        "train": train_age_group.Y,
+        "validation": val_age_group.Y,
+        "test": test_age_group.Y,
+    }
+
+
+    def _describe(counts):
+        return {
+            "min": counts.min(),
+            **{name: counts.quantile(level) for name, level in _quantiles.items()},
+            "max": counts.max(),
+            "mean": counts.mean(),
+            "std": counts.std(),
+        }
+
+
+    _output = []
+    for _cohort in [*train_age_group.Y.columns, "total"]:
+        _table = pd.DataFrame(
+            {
+                _name: _describe(_Y.sum(axis=1) if _cohort == "total" else _Y[_cohort])
+                for _name, _Y in _parts.items()
+            }
+        ).T.rename_axis("dataset")
+        _output += [
+            mo.md(f"**{_cohort}**"),
+            mo.md(f"```text\n{_table.round(2).to_string()}\n```"),
+        ]
+    mo.vstack(_output)
+    return
+
+
+@app.cell
 def _(n_splits, seed, split_method, splitter, train_age_group):
     cv = splitter.cv(n_splits=n_splits, random_state=seed)
     # What cv.split takes: the training rows' groups, or None under random,

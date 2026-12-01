@@ -618,6 +618,56 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - For B2: `check_s2.py`'s "planned, not yet declared" check is expected to fail when it is re-run.
   - Next: B2 (the user clicks; Sonnet 5.5).
 
+- **B2 (2026-12-01, the user clicks; Sonnet 5.5; checks verified by Fable 5.2): done.** 24 new
+  tuning runs in `.mlflow-check/mlflow.db` at B1's commit `367bece` (`git_dirty` false; config
+  hash `8695d635`, 1,523 buildings, 913 / 305 / 305). Scripts and outputs: `.mlflow-check/rerun/b2_*`.
+  - **Before the clicks:** the old store is in `.mlflow-check/backup_da6afc9/`. The old studies,
+    `studies/retired/` and the `data=dd15b240` folder, are deleted (the user; the 24 journals of
+    the old results are also artifacts in the old store, the retired set has no copy). Pre-checks
+    passed: no offloaded file, a clean tree, no `studies/` folder for the new hash.
+  - **Run times:** the 8 studies 3.0 min in total (longest 0.8), the 16 studies 11.0 (1.2).
+  - **The split** (the user's ask, before tuning; labels only). Of 60 statistics, 5 fall outside
+    the 95% band of 10,000 random splits of the same sizes. Test's kindergarten mean is 10.89
+    (train 9.31, validation 8.89; 99.6th percentile). Of the 15 buildings with a total above 150,
+    9 are in train, 6 in test and none in validation (largest totals 198 / 133 / 240). The share
+    above the table's 90th percentile of the total is 11.0 / 5.9 / 11.5%. No sign of a split bug.
+    **Kept** (the user): the random split, seed 42. To state with the results: validation tests no
+    very large building, so test errors are likely to be larger (not measured; C1b, 7.4).
+  - **Notebook 03** has one new display-only cell under the split (the user): each cohort's and the
+    total's distribution per part. It is not in `367bece`. The notebook tests of 03 and 04 pass
+    (59).
+  - **Checks:** `check_store.py`, stage `tuning`: 0 failures. The §9 recipe: the best tuning run
+    rebuilt exactly; the best-runs and final runs do not exist yet. Notebook 04 without a click:
+    its guard passed.
+  - **Best runs, validation, composite (95% interval over neighborhoods):**
+
+    | Model | Best run | RMSE | MAE |
+    |---|---|---|---|
+    | independent cohorts | `lgbm_poisson`, exposure (`2d7a055611c142e7903ef6162276aafd`) | 4.989 (4.384–5.608) | 3.462 (3.119–3.844) |
+    | total × probability | `lgbm_poisson` + `logistic`, exposure (`aba4c8b3ebc749398e22d33fc35dc1ff`) | 4.913 (4.329–5.505) | 3.406 (3.070–3.776) |
+
+    RMSE per cohort (kindergarten / elementary / high school): 4.774 / 4.891 / 5.289 and
+    4.576 / 4.836 / 5.298. The paired difference comes at C5.
+  - **Range edges:** of 206 numeric best values, 22 are on a bound: `num_leaves` 4 (17 of 20,
+    both best runs), `min_child_samples` 5 (4, one in Model 2's best total), `n_estimators` 200
+    (1). 20 more are within 5% of a bound, none in a best run. The six tuned NB2 dispersions are
+    0.011–0.023, three of them within 5% of the bound 0.01 (no NB2 run is a best run). Measured
+    on train (5-fold CV RMSE, each run's other values kept, which favours the tuned value):
+    - `num_leaves` 3 against 4: −0.32% to +1.28% (best runs +0.20%, +0.08%); 2: −0.33% to
+      +9.28% (best runs +3.72%, +1.83%). **Accepted** (the user): the range stays 4–32.
+    - `min_child_samples` 1 against 5: Model 2's best −0.02% (3: +0.30%); the two runs without
+      the exposure gain 0.5% and 1.0% at 1; the classifier moves by at most 0.05%. The range stays.
+  - **The old range notes, re-measured** (the user): `HYPERPARAMETER_TUNING.md` §4 (the method is
+    there), the comments in `search_spaces.py` and `negative_binomial.py`, a paragraph in
+    `INDEPENDENT_COHORT_MODELS.md` §2.3. What changed: `min_child_samples` no longer favours low
+    values; the NB2 dispersions fell (0.12–0.18 → 0.07–0.09); a penalty of 1 no longer zeroes
+    every coefficient; isotonic still fails (1 of 913 in one of 8 settings). No range changed.
+    Not re-measured: the clause on whole studies against the old space (dropped: that space is
+    not in the code), the seed-to-seed range, the SLSQP comparison. After the comment edits: ruff
+    and mypy pass, the two modules' unit tests pass (49).
+  - **To do by the user:** tag `367bece` as `rerun-tuning` before the squash merge. Next: PR-B,
+    merge `main` into `docs/project-summary` (§4 B2.4), then C1a (Opus 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

@@ -433,28 +433,43 @@ D25.1), and `ProbabilitySearchSpace.suggest_calibration_method(trial)` draws fro
 
 | family | parameter | range |
 |---|---|---|
-| LightGBM (both losses, and the classifier) | `num_leaves` | 4–32, log (the complexity control: the scores turn at 4–16 leaves, 63 overfits) |
-| | `min_child_samples` | 5–40, log (it caps a regressor's leaves near 570 / value; the regressors score best low) |
-| | `learning_rate` | 0.005–0.2, log (with at most 200 trees a regressor needs rate × trees ≈ 4) |
-| | `n_estimators` | 50–200 (at 0.005–0.2 enough to fit; whole 100-trial studies matched the old space's best within 0.1%) |
-| | `reg_alpha`, `reg_lambda` | 1e-6–10, log (no effect below 1e-3) |
+| LightGBM (both losses, and the classifier) | `num_leaves` | 4–32, log (the complexity control: each swept model scores best at 3–8 leaves; 63 is 2–8% worse) |
+| | `min_child_samples` | 5–40, log (it caps a regressor's mean leaves near 570 / value on a 730-row fold; at 8 leaves it moves a score by at most 1.3%, with no common direction; at 32 leaves Model 1's regressors are best at 32–50) |
+| | `learning_rate` | 0.005–0.2, log (each swept model's best cell is rate 0.05 with 50 or 100 trees, rate × trees 2.5–5; at rate × trees 1 the regressors are 9–23% worse) |
+| | `n_estimators` | 50–200 (each swept model's best cell needs at most 100 trees; 200 leaves room for slower rates) |
+| | `reg_alpha`, `reg_lambda` | 1e-6–10, log (up to 1e-3 a penalty moves a score by at most 0.06%) |
 | | `min_split_gain` | 0–1 |
 | | `subsample`, `colsample_bytree` | 0.7–1 |
 | `poisson_glm` | `alpha` | 1e-4–10, log |
-| `nb2` | `dispersion` | 0.01–1, log (the estimated dispersions are 0.12–0.18) |
-| | `alpha` | 1e-3–1, log (from the unpenalized fit to all-zero coefficients) |
+| `nb2` | `dispersion` | 0.01–1, log (the maximum-likelihood dispersions are 0.07–0.09) |
+| | `alpha` | 1e-3–1, log (from near the unpenalized fit to 1 or 2 of 10 coefficients) |
 | `logistic` | `C` | 1e-3–100, log |
 | probability, any family | `calibration_method` | `None`, `"temperature"`, `"sigmoid"` |
 
 LightGBM's `max_depth` is not searched: `make_estimator` fixes it at `-1` (no cap), since the
 tree grows leaf-wise and `num_leaves` bounds it; with a searched depth a third of the trials
-had a `num_leaves` the depth made inert. The measurements behind every LightGBM row are in
-[TUNING_NOTEBOOK_REVISION_PLAN.md](TUNING_NOTEBOOK_REVISION_PLAN.md) Task B (2026-11-20).
+had a `num_leaves` the depth made inert.
+
+**The measurements in the table** were made again on 2026-12-01 on the rerun's data (config
+hash `8695d635`): the training part only (913 rows), 5-fold cross-validation, the composite
+RMSE for LightGBM (the NB2 rows: [INDEPENDENT_COHORT_MODELS.md](INDEPENDENT_COHORT_MODELS.md)
+§2.3). For LightGBM, one component starts at a fixed base (8 leaves, `min_child_samples` 10, rate 0.04, 100
+trees, penalties 1e-6, no subsampling, `tree`, no calibration) and one hyperparameter is
+swept (rate × trees as a grid), in four models: Model 1's Poisson and Gaussian regressors,
+and Model 2's Poisson total and its classifier, all with the exposure. Model 2's other
+component keeps a logged run's best values. A sweep from one base is not a search: the tuned runs mostly chose 4
+leaves, the lower bound. With each run's other best values, 3 leaves changed its
+cross-validated RMSE by −0.3% to +1.3% and 2 leaves by −0.3% to +9.3%
+([NEXT_PHASE_PLAN.md](NEXT_PHASE_PLAN.md) §9). The measurements the ranges were first
+chosen from are in [TUNING_NOTEBOOK_REVISION_PLAN.md](TUNING_NOTEBOOK_REVISION_PLAN.md)
+Task B (2026-11-20).
 
 Isotonic calibration is not a candidate: its lowest score block can hold no child of a
-cohort and then maps a building there to probability 0, an infinite log loss (measured with
-the LightGBM classifier). The search spaces read nothing back; a study's `best_params` is
-read by the components (§3).
+cohort and then maps a building there to probability 0, an infinite log loss (measured
+2026-12-01 out of fold with the LightGBM classifier and the `tree` features: 1 of the 913
+training buildings with the hyperparameters of one of the 8 tuned runs, none with the other
+7 or the base). The search spaces read nothing back; a study's `best_params` is read by the
+components (§3).
 
 ## 5. The Builders
 
@@ -669,8 +684,9 @@ hyperparameters, the cross-validated objective, trials, seconds) and their score
 - **A stored study is found by its name only** (§6): a change to the data, the folds, the
   search space or the code is not detected, and the stored study is loaded as it is. Delete
   its file, or change the name or the directory. A changed search space affects every study:
-  move the whole directory aside (2026-11-20: the old LightGBM space's studies are in
-  `studies/retired/2026-11-20_lgbm-space-v1/`), and both notebooks tune afresh.
+  move the whole directory aside, and both notebooks tune afresh (2026-11-20: the old
+  LightGBM space's studies went to `studies/retired/2026-11-20_lgbm-space-v1/`; deleted on
+  2026-12-01, with the previous data's studies).
 
 ## The notebooks
 

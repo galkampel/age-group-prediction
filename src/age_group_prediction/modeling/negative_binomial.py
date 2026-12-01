@@ -18,8 +18,9 @@ from statsmodels.tools.sm_exceptions import ConvergenceWarning
 __all__ = ["NegativeBinomialRegressor"]
 
 # The coordinate descent of the penalized fit. statsmodels' defaults (50
-# iterations, tolerance 1e-10) stop short on small penalties; these gave the
-# same path without a warning (measured, docs/INDEPENDENT_COHORT_MODELS.md §2.3).
+# iterations, tolerance 1e-10) often stop short, mostly on small penalties;
+# these converge with the coefficients of a much longer, tighter descent
+# (measured, docs/INDEPENDENT_COHORT_MODELS.md §2.3).
 _PENALIZED_MAX_ITER = 200
 _PENALIZED_TOL = 1e-6
 
