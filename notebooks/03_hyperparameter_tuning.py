@@ -54,6 +54,7 @@ def _():
         DomainScale,
         FeatureTransformer,
         Interaction,
+        Log,
         OneHot,
         Plan,
         Quadratic,
@@ -84,6 +85,7 @@ def _():
         ExposureTransformer,
         FeatureTransformer,
         Interaction,
+        Log,
         NeighborhoodSimulator,
         OneHot,
         Plan,
@@ -441,6 +443,45 @@ def _(
 
 
 @app.cell
+def _(mo, pd, test_age_group, train_age_group, val_age_group):
+    _quantiles = {
+        "q_005": 0.005, "q_01": 0.01, "q_25": 0.25, "q_50": 0.5,
+        "q_75": 0.75, "q_99": 0.99, "q_995": 0.995,
+    }
+    _parts = {
+        "train": train_age_group.Y,
+        "validation": val_age_group.Y,
+        "test": test_age_group.Y,
+    }
+
+
+    def _describe(counts):
+        return {
+            "min": counts.min(),
+            **{name: counts.quantile(level) for name, level in _quantiles.items()},
+            "max": counts.max(),
+            "mean": counts.mean(),
+            "std": counts.std(),
+        }
+
+
+    _output = []
+    for _cohort in [*train_age_group.Y.columns, "total"]:
+        _table = pd.DataFrame(
+            {
+                _name: _describe(_Y.sum(axis=1) if _cohort == "total" else _Y[_cohort])
+                for _name, _Y in _parts.items()
+            }
+        ).T.rename_axis("dataset")
+        _output += [
+            mo.md(f"**{_cohort}**"),
+            mo.md(f"```text\n{_table.round(2).to_string()}\n```"),
+        ]
+    mo.vstack(_output)
+    return
+
+
+@app.cell
 def _(n_splits, seed, split_method, splitter, train_age_group):
     cv = splitter.cv(n_splits=n_splits, random_state=seed)
     # What cv.split takes: the training rows' groups, or None under random,
@@ -466,6 +507,7 @@ def _(
     Center,
     CenterByReferencePoint,
     DomainScale,
+    Log,
     OneHot,
     Plan,
     Quadratic,
@@ -498,6 +540,15 @@ def _(
         name="square_around_0",
         transforms=(CenterByReferencePoint(reference_point=0.0), Quadratic()),
     )
+    # The log of the household's excess over one adult, standardized.
+    log_excess_household_plan = Plan(
+        name="log_excess_household",
+        transforms=(
+            CenterByReferencePoint(reference_point=1.0),
+            Log(),
+            Standardize(),
+        ),
+    )
     # §8.5.2: the column becomes <column>_sat.
     relative_saturation_plan = Plan(
         name="relative_saturation", transforms=(RelativeSaturation(),)
@@ -506,6 +557,7 @@ def _(
         CATEGORIES,
         ROOM_SHARES,
         center_scale_by_tenth_plan,
+        log_excess_household_plan,
         one_hot_drop_first_plan,
         one_hot_plan,
         passthrough_plan,
@@ -523,6 +575,7 @@ def _(
     Interaction,
     ROOM_SHARES,
     center_scale_by_tenth_plan,
+    log_excess_household_plan,
     one_hot_drop_first_plan,
     one_hot_plan,
     passthrough_plan,
@@ -592,6 +645,16 @@ def _(
         ),
         interactions=tuple(
             Interaction(left=share, right="avg_household_size") for share in ROOM_SHARES
+        ),
+    )
+    # z(log(H - 1)) in place of z(H) (docs/FEATURE_TRANSFORMATIONS.md §4.5).
+    count__log_excess_household = FeatureTransformer(
+        column_plans=(
+            (standardize_plan, ["ses", "median_age"]),
+            (log_excess_household_plan, ["avg_household_size"]),
+            (center_scale_by_tenth_plan, list(ROOM_SHARES)),
+            (scale_by_two_plan, ["n_daycares_500m"]),
+            (one_hot_drop_first_plan, list(CATEGORIES)),
         ),
     )
     # §6.2: the second choice; §6.5: the total-stage pair.
@@ -688,6 +751,7 @@ def _(
         "count__room_share_x_household_size_and_ses": (
             count__room_share_x_household_size_and_ses
         ),
+        "count__log_excess_household": count__log_excess_household,
     }
     COUNT_FEATURE_TRANSFORMERS = {
         "lgbm_poisson": _tree_candidates,
