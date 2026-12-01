@@ -683,6 +683,30 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     3.462284 for `2d7a0556…`, and 4.912521 and 3.405754 for `aba4c8b3…`, as in B2.
   - Next: C1b (Sonnet 5.5).
 
+- **C1b (2026-12-01, Sonnet 5.5; script reviewed by Fable 5.2 before its run): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1b/c1b_tables.py` runs notebook 04 with no
+  click on a copy of the store (`c1b/mlflow_copy.db`, the artifacts the real `mlartifacts`), and writes
+  `distributions.csv` (12 rows: train, val, test × three cohorts and the total) and `bias.csv` (8 rows:
+  two models × three cohorts and the total). `BootstrapEvaluator` is in `inspection/bootstrap.py`; the
+  script uses notebook 04's `bootstrap_evaluator` (1000 resamples, seed 42, groups `neighborhood_id`).
+  - **Checks (all pass):** each cohort's point bias equals the `bias` score in that best run's validation
+    rows of `scores.csv` exactly; the total's bias equals the sum of the cohorts'; the cohorts'
+    bootstrap statistics equal the `bias` rows of the notebook's `best_runs_val_scores_df` exactly;
+    part sizes 913 / 305 / 305. (The first run stopped at the last, added check, on a column name,
+    before any CSV was written; it was fixed and the script run again.)
+  - **Distributions:** children per apartment (total) is 0.842 train, 0.838 val, 0.883 test; the mean
+    total is 34.1 / 32.4 / 37.0, the maximum 198 / 133 / 240. Test is the heaviest part (SD 31.7 against
+    27.5 train), so its errors are likely larger than validation's.
+  - **Bias on validation** (predicted − true; 95% interval): independent cohorts, kindergarten −0.30
+    (−0.87, 0.25), elementary +0.26 (−0.34, 0.80), high school +0.43 (−0.19, 1.03), total +0.39
+    (−0.86, 1.67); total times probability, −0.23 (−0.78, 0.28), +0.31 (−0.26, 0.83), +0.37 (−0.29,
+    0.92), total +0.44 (−0.77, 1.59). Every interval contains 0: no bias is distinguishable from zero.
+  - **Fable 5.2 review of the result:** the biases and the validation distribution rows recomputed
+    from `validation_table.csv` match exactly; the total's bias is the sum of the cohorts' (to 1e-16).
+    Quantiles such as q90 = 19.6 are pandas' linear interpolation of integer counts. The total rows'
+    intervals have no external reference (the notebook's table has cohort rows only).
+  - Next: C1c (Sonnet 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
