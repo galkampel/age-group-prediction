@@ -668,6 +668,21 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - **To do by the user:** tag `367bece` as `rerun-tuning` before the squash merge. Next: PR-B,
     merge `main` into `docs/project-summary` (§4 B2.4), then C1a (Opus 5.5).
 
+- **C1a (2026-12-01, Opus 5.5; plan, script and result reviewed by Fable 5.2): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1a/c1a_validation_table.py` runs
+  notebook 04 with no click, with `MLFLOW_TRACKING_URI` pointed at a copy of the store
+  (`c1a/mlflow_copy.db`). So the read cell rebuilds both best runs (`read_tuning_run`,
+  `rebuild_best_run`, refit on train), its guard `check_best_run` does not raise, and nothing
+  predicts the test part.
+  - **The table:** `validation_table.csv` has 305 rows, one per validation building, and 27
+    columns. These are the ids, the 10 model features, the true counts (three cohorts and the
+    total), both models' predicted counts, and the hidden effects `building_total_count_effect`,
+    `building_cohort_effect` and `neighborhood_total_count_effect`. No value is missing.
+  - **Check:** the scores computed from the CSV as read back equal each best run's validation
+    rows of `scores.csv` exactly (24 per model). The composite RMSE and MAE are 4.989348 and
+    3.462284 for `2d7a0556…`, and 4.912521 and 3.405754 for `aba4c8b3…`, as in B2.
+  - Next: C1b (Sonnet 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
