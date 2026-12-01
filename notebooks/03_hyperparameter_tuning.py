@@ -54,6 +54,7 @@ def _():
         DomainScale,
         FeatureTransformer,
         Interaction,
+        Log,
         OneHot,
         Plan,
         Quadratic,
@@ -84,6 +85,7 @@ def _():
         ExposureTransformer,
         FeatureTransformer,
         Interaction,
+        Log,
         NeighborhoodSimulator,
         OneHot,
         Plan,
@@ -466,6 +468,7 @@ def _(
     Center,
     CenterByReferencePoint,
     DomainScale,
+    Log,
     OneHot,
     Plan,
     Quadratic,
@@ -498,6 +501,15 @@ def _(
         name="square_around_0",
         transforms=(CenterByReferencePoint(reference_point=0.0), Quadratic()),
     )
+    # The log of the household's excess over one adult, standardized.
+    log_excess_household_plan = Plan(
+        name="log_excess_household",
+        transforms=(
+            CenterByReferencePoint(reference_point=1.0),
+            Log(),
+            Standardize(),
+        ),
+    )
     # §8.5.2: the column becomes <column>_sat.
     relative_saturation_plan = Plan(
         name="relative_saturation", transforms=(RelativeSaturation(),)
@@ -506,6 +518,7 @@ def _(
         CATEGORIES,
         ROOM_SHARES,
         center_scale_by_tenth_plan,
+        log_excess_household_plan,
         one_hot_drop_first_plan,
         one_hot_plan,
         passthrough_plan,
@@ -523,6 +536,7 @@ def _(
     Interaction,
     ROOM_SHARES,
     center_scale_by_tenth_plan,
+    log_excess_household_plan,
     one_hot_drop_first_plan,
     one_hot_plan,
     passthrough_plan,
@@ -592,6 +606,16 @@ def _(
         ),
         interactions=tuple(
             Interaction(left=share, right="avg_household_size") for share in ROOM_SHARES
+        ),
+    )
+    # z(log(H - 1)) in place of z(H) (docs/FEATURE_TRANSFORMATIONS.md §4.5).
+    count__log_excess_household = FeatureTransformer(
+        column_plans=(
+            (standardize_plan, ["ses", "median_age"]),
+            (log_excess_household_plan, ["avg_household_size"]),
+            (center_scale_by_tenth_plan, list(ROOM_SHARES)),
+            (scale_by_two_plan, ["n_daycares_500m"]),
+            (one_hot_drop_first_plan, list(CATEGORIES)),
         ),
     )
     # §6.2: the second choice; §6.5: the total-stage pair.
@@ -688,6 +712,7 @@ def _(
         "count__room_share_x_household_size_and_ses": (
             count__room_share_x_household_size_and_ses
         ),
+        "count__log_excess_household": count__log_excess_household,
     }
     COUNT_FEATURE_TRANSFORMERS = {
         "lgbm_poisson": _tree_candidates,

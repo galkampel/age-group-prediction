@@ -604,6 +604,20 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   Next: step 7's PR, then merge `main` into `docs/project-summary`, then AS1. Record: realism
   plan 16.10.
 
+- **B1 (2026-12-01, planned and implemented on Sonnet 5.5; plan review Fable 5.2, change review
+  Opus): done.** On `feat/rerun-candidate`. `count__log_excess_household`, `z(log(H − 1))` in place
+  of `z(H)`, is the seventh and last count-GLM candidate in notebooks 02, 03 and 04, from existing
+  transforms (no `src` change); `FEATURE_TRANSFORMATIONS.md` §4.5 has a short note (the user).
+  - **Minimum H:** 1.8 over the 1,523 buildings of seed 42, the config floor; the validator rejects
+    a floor of 1 or below. On the same data the candidate equals `z(log(H − 1))` on train and the
+    other columns equal `glm_base`'s (`.mlflow-check/rerun/b1_check.py`).
+  - mypy passes; ruff's findings on the three notebooks are those of `HEAD`. The three notebook
+    test files: 66 passed.
+  - The review found nothing blocking. Its three prose findings are fixed; the declaration stays
+    before the §6.2 block (a nit).
+  - For B2: `check_s2.py`'s "planned, not yet declared" check is expected to fail when it is re-run.
+  - Next: B2 (the user clicks; Sonnet 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
