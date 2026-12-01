@@ -507,20 +507,21 @@ The counts would repeat the building's size, which the exposure carries; the sha
 mix. The 3-room share is dropped, since it equals $1 - s_{b4} - s_{b5} - s_{b6}$, so 3 rooms is
 the reference. It is the smallest size, so each share reads as larger apartments in place of the
 smallest, as 2.3's room terms do. A reference must also be present almost everywhere, which rules
-out only 6 rooms (missing in 34% of all buildings, against under 1% for each other size).
+out only 6 rooms (missing in 20% of all buildings, against under 1% for each other size).
 
 The **exposure** is the number of apartments, $A_b$. The count models use it when the exposure is
 switched on (section 4.1); the cohort-probability models never do.
 
 ### 3.2 Feature transformations
 
-The trees (LightGBM) take the features as they are, with school status as two indicators. The
-linear models are penalized, so their base numeric columns are scaled to about one standard
-deviation, and the penalty shrinks their effects alike. In $z(x) = (x - \bar x) / \hat\sigma_x$, and wherever
-a bar or hat is over a feature, it marks a mean or standard deviation learned on the rows a model
-is fitted on (local); the constants are fixed (global). Candidates are optional: tuning gives a
-model its base columns alone or with one candidate, and not every candidate is offered to every
-model (section 5).
+The trees (LightGBM) take the features as they are, with school status and project type one-hot,
+every level kept (three and two indicators): a tree needs no reference level. The linear models drop
+one reference level of each. They are penalized, so their base numeric columns are scaled to about
+one standard deviation, and the penalty shrinks their effects alike. In
+$z(x) = (x - \bar x) / \hat\sigma_x$, and wherever a bar or hat is over a feature, it marks a mean
+or standard deviation learned on the rows a model is fitted on (local); the constants are fixed
+(global). Candidates are optional: tuning gives a model its base columns alone or with one
+candidate, and not every candidate is offered to every model (section 5).
 
 #### SES
 
@@ -546,7 +547,7 @@ $z(M_j)$: standard scaling, local mean 30.7 and SD 5.6 years on the training par
 
 #### Daycares
 
-- $D_j / 2 \approx (D_j - 0) / \hat\sigma_D$, with $\hat\sigma_D = 1.93$: scaling that keeps 0
+- $D_j / 2 \approx (D_j - 0) / \hat\sigma_D$, with $\hat\sigma_D = 1.92$: scaling that keeps 0
   meaning no daycares.
 - Candidate, in its place: $\log(1 + D_j) - \log(1 + \bar D)$, for diminishing returns: the
   first daycare counts more than the eighth. It is 0 at the local mean ($\bar D = 2.98$), not at no
@@ -557,30 +558,36 @@ $z(M_j)$: standard scaling, local mean 30.7 and SD 5.6 years on the training par
 One-hot encoding with none as the reference: $\mathbb 1\lbrace Z_j = \text{existing}\rbrace$ and
 $\mathbb 1\lbrace Z_j = \text{planned}\rbrace$, left as 0 or 1.
 
+#### Project type
+
+One-hot encoding with urban renewal as the reference:
+$\mathbb 1\lbrace Y_b = \text{new area}\rbrace$, left as 0 or 1. The simulator gives it a
+direct effect on both the count and the cohort split (section 2.3).
+
 #### Room shares
 
 $\tilde s_{br} = (s_{br} - \bar s_r) / 0.10$: centered with the local mean and scaled by one
 common unit of 10 percentage points, so each coefficient reads as 10 points of the apartments
-moved from 3 rooms to $r$ rooms. The 6-room share varies least (SD 0.53 after scaling), so it is
+moved from 3 rooms to $r$ rooms. The 6-room share varies least (SD 0.43 after scaling), so it is
 shrunk harder.
 
 #### Number of apartments
 
-`n_apartments` is a feature for the trees only, as it is. With the exposure, the prediction is
-$A_b$ times a rate per apartment, and the feature lets that rate depend on the size, for example
-fewer children per apartment in large buildings; at fixed room shares and neighborhood values the
-simulator has no such dependence (section 2.4). Without the exposure, it is the trees' only size
-information. The tree classifier of the cohort probabilities receives it too, though the
-simulator's split has no size term (section 2.3). The linear models leave it out: size reaches
-them only through the exposure, and without it they predict a building's count without knowing its
-size.
+`n_apartments` is a feature for the trees only, as it is. With the exposure, the prediction is $A_b$
+times a rate per apartment, and the feature lets that rate depend on the size, for example fewer
+children per apartment in large buildings; at fixed room shares, neighborhood values and project
+type the simulator has no such dependence (section 2.4). Without the exposure, it is the trees' only
+size information. The tree classifier of the cohort probabilities receives it too, though the
+simulator's split has no size term (section 2.3). The linear models leave it out: size reaches them
+only through the exposure, and without it they predict a building's count without knowing its size.
 
 #### Interactions
 
 Each interaction is a candidate: the three scaled shares times one neighborhood value (three
 columns), so that the room mix's effect can change with that value. In the linear models only the
-shares differ between the buildings of a neighborhood, so only a product with them adds
-building-level variation.
+shares and the project type differ between the buildings of a neighborhood, so only a product with
+one of them adds building-level variation; the project type gets none, since its effect in the
+simulator is direct (section 2.3).
 
 - **Shares × household size**, $\tilde s_{br}\, z(H_j)$: does the room mix matter less where
   households are large? In the simulator it does, since the small apartments fill up too (the

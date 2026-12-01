@@ -21,7 +21,8 @@
 > realistic simulator, in a new session (Fable 5.2), from `main`; then S3a.** The implementation
 > record is §9. Replaced by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): simulator steps 5–7 merged
 > (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
-> simulator after steps 5–7). **Next: AS2 (sections 1 and 3, `check_s2.py`; Sonnet 5.5).**
+> simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). **Next: B1
+> (`docs/NEXT_PHASE_PLAN.md`; Opus 5.5), on `feat/rerun-candidate` from `main`.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1395,4 +1396,34 @@ lists of realism plan 14.10, 15.10, 16.10 and 17.1. Two choices of the user: the
     project type".
   - Not found: "nine features" and "why subtract 3" are not in sections 3–7.
 - **Other mismatch:** realism plan 15.10's "16 → 17 columns" is off by one: the dataset has 16.
+- Not run: the test suite (no file under `src/` or `notebooks/` changed).
+
+### AS2 (2026-12-01, Sonnet 5.5; plan and its Fable 5.2 review in an earlier session)
+`docs/NEXT_PHASE_PLAN.md`'s AS2: section 3 for the data after steps 5–7 (AS1's list). Section 1
+needed nothing more (AS1 corrected its apartment count); it and the P15 candidate's text are
+untouched.
+- **Section 3, changed** (old → new, seed 42: 1,523 buildings, 61,578 apartments, 913 training
+  rows):
+  - 3.1: buildings with no 6 rooms 34% → 20% (whole table); other sizes still under 1%;
+  - 3.2's opening: the trees take school status and project type one-hot, every level kept (three
+    and two indicators); the linear models drop one reference level of each ("The linear models
+    are penalized" is now "They are penalized");
+  - daycares: $\hat\sigma_D$ 1.93 → 1.92 (2 is still within 5%);
+  - a "Project type" subsection after "School status": reference urban renewal; a direct effect on
+    the count and on the split (2.3);
+  - the 6-room share's scaled SD 0.53 → 0.43 (still the smallest: 0.85, 0.80, 0.43);
+  - "Number of apartments": "at fixed room shares, neighborhood values and project type";
+  - **not on AS1's list:** "Interactions" said only the shares differ between the buildings of a
+    neighborhood; the project type does too. It gets no product: its effect in the simulator is
+    direct.
+- **Unchanged:** SES −0.06 / 0.82, household size 3.16 / 0.60, median age 30.7 / 5.6,
+  $\bar D = 2.98$, no daycares 7% (training), the minimum household size 1.8.
+- **`check_s2.py`:** the new sentences; indicator columns checked against (column, level) for
+  both model kinds; the interaction sentence; a new claim, that the base linear columns differing
+  within a neighborhood are the three shares and `project_type_new_area`; the eighth-daycare
+  check now records a problem when it fails. S2's output kept as `check_s2_s2.out`.
+- **Static:** `py_compile` clean. `ruff` reports 21 findings on lines this task did not edit
+  (import order, unused `noqa`, `re.M`, one unused import, `exec`, three single-element slices),
+  none on the new code; left as they are.
+- **Check, one run** (`check_s2.out`): 0 problems in every part.
 - Not run: the test suite (no file under `src/` or `notebooks/` changed).
