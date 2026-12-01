@@ -19,7 +19,9 @@
 > 5.2). Section 2 is complete. S2 done (2026-11-25: section 3 written, one subsection per feature;
 > a new count-GLM candidate decided, P15). **Next (P15): plan the rerun of notebooks 03 and 04 on the
 > realistic simulator, in a new session (Fable 5.2), from `main`; then S3a.** The implementation
-> record is §9.
+> record is §9. Replaced by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): simulator steps 5–7 merged
+> (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
+> simulator after steps 5–7). **Next: AS2 (sections 1 and 3, `check_s2.py`; Sonnet 5.5).**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1335,3 +1337,62 @@ point §3 at the new store, check section 3.2 against the merged declarations, t
     - the 0.84 correlation of the daycare products with the shares and the notation half-sentences
       are dropped as detail.
 - **Next (P15):** the rerun's planning session (Fable 5.2, from `main`); then S3a.
+
+### AS1 (2026-11-30, Opus 5.5; plan review Fable 5.2)
+`docs/NEXT_PHASE_PLAN.md`'s AS1: section 2 rewritten for the simulator after steps 5–7, from the
+lists of realism plan 14.10, 15.10, 16.10 and 17.1. Two choices of the user: the entry is here
+(Q12), and AS1 also corrects section 1's apartment count, which `check_s1c.py` checks.
+- **Measured first** (`.mlflow-check/summary/as1_numbers.py`, run once, `.out`), on the merged
+  code:
+  - seed 42: 150 neighborhoods, 1,523 buildings, **61,578 apartments** (was 61,450), split
+    913 / 305 / 305; `project_type` between `school_status` and `3_rooms`, 16 columns;
+  - large draws: mean household size 3.176; urban renewal 64.4% (20,000 neighborhoods); on 1,000
+    neighborhoods the split 27.4 / 38.1 / 34.6 and the features' share of a building total's
+    variance 0.830;
+  - 2.4's gap: 0.05% overall, at most 0.40% for one building (was 0.09% and 0.66%).
+- **Section 2, what changed:**
+  - the opening: the project type in the building bullet and its effect in the apartment bullet;
+    three hidden neighborhood values, no own room mix; the hidden values reach the children
+    through the project type and the room counts;
+  - 2.1: the reference household size 3.18, the mean; $0.18\,(S_j^2 - 1)$ and why; daycares 1.07
+    and $(H_j - 3.18)$; school weights 0.585 / 0.185 / 0.230;
+  - 2.2: the hidden plan $\kappa_j$ (SD 3.0); the project type $Y_b$ with 17.1's formula (1.2,
+    +1.0 per decade, +1.0 existing school, −2.0 planned) and "about 64%"; the tower odds
+    $-1.6 + 0.7\,S_j - 1.0\,\mathbb 1\{Y_b = \text{renewal}\} + \rho_j$ (17%); size larger "in
+    new areas"; $\tilde H_j$ on 3.18, "4.5 adds only 0.18"; the Dirichlet layer removed;
+  - 2.3: $L_j$ on 1.48; $u_b$, $w_j$ SDs 0.18 / 0.14; $\log\mu_i$ with −0.81, rooms
+    0.43 / 0.76 / 0.89 and $+0.20$ for a new area (a "Project type" bullet: 18% fewer in
+    renewal); the doubling and crowding numbers recomputed; "no building-size term" at a given
+    neighborhood and project type (both places); $v_b$ SD 0.15; $-0.30$ for a new area in the
+    score; reference shares 0.186 / 0.371 / 0.443; the new area's odds 0.53;
+  - 2.4: $x_b$ with the project type; $\bar\eta_{br}$, $\bar\theta_{br}$ per building (the
+    project type varies inside a neighborhood); 1.026; the gap; "the features explain about 83%";
+  - 2.5: the `project_type` row. Section 1: 61,578.
+  - Symbols: $Y_b$ (not $U_b$, beside $u_b$), $\kappa_j$.
+- **`check_s1c.py`:** the new formulas and keys (90 of 90 covered); the removed keys gone; the
+  3.0, 2.59 and SD literals read the config; the new-area term in the term lists; claims added:
+  the mean household size, the renewal share, size in new areas, a third of buildings in a new
+  area, the explained share; part 8 groups by building and rooms (by neighborhood it fails now:
+  spreads 0.20 / 0.30 inside a cell, found by the Fable review). Ruff and py_compile clean.
+  - **Run 1** (`check_s1c_run1.out`): one problem, a bug in the check: `0.15 / 0.20 == 0.75` is
+    False in floating point. Fixed with `math.isclose`; the user chose one more run.
+  - **Run 2** (`check_s1c.out`): 0 mismatches, 0 problems in every part.
+- **The Fable plan review** (before approval): sound; the grouping of part 8 and 2.4, the second
+  "no building-size term", the opening's bullets, $\rho_j$'s wording, the $U_b$ clash, the 2.59
+  literal and the missing new-area term in the check's term lists: all taken.
+- **For AS2** (section 3 against the data after steps 5–7, with `check_s2.py`):
+  - 3.1 (`:510`): "missing in 34% of all buildings": the Dirichlet layer is gone (about 21% on a
+    large draw, 15.2); re-measure;
+  - 3.2's opening (`:517`): the trees take school status as **three** indicators and the project
+    type as two (one-hot with every level, R43); the linear models drop the references (none,
+    urban renewal);
+  - a "Project type" subsection beside "School status": one-hot, reference urban renewal; it has
+    a direct effect on the count and on the split (2.3);
+  - the fitted numbers, all from the old data: SES −0.06 / 0.82 (`:527`), household size
+    3.16 / 0.60 (`:535`), median age 30.7 / 5.6 (`:545`), $\hat\sigma_D = 1.93$ (`:549`),
+    $\bar D = 2.98$ (`:552`), the 6-room share's SD 0.53 (`:564`), 7% with no daycares (`:594`);
+  - "Number of apartments" (`:571`): "at fixed room shares and neighborhood values" needs "and
+    project type".
+  - Not found: "nine features" and "why subtract 3" are not in sections 3–7.
+- **Other mismatch:** realism plan 15.10's "16 → 17 columns" is off by one: the dataset has 16.
+- Not run: the test suite (no file under `src/` or `notebooks/` changed).
