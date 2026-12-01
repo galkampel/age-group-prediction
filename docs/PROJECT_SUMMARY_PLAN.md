@@ -81,19 +81,22 @@ not described.
 
 | Section | Code | Existing doc to adapt |
 |---|---|---|
-| 2 | `src/student_simulator/{neighborhood,building,apartment,outcomes,features,pipeline}.py`, `configs/simulation.yml`, the overrides at `notebooks/03_hyperparameter_tuning.py:107-124` | `docs/SIMPLIFIED_MODEL_PLAN.md` §6 (LaTeX already) |
-| 3 | `src/age_group_prediction/preprocessing.py`, `feature_engineering/{transforms,transformer}.py`, the declarations at `notebooks/03_hyperparameter_tuning.py:475-703` | `docs/FEATURE_TRANSFORMATIONS.md` |
+| 2 | `src/student_simulator/{neighborhood,building,apartment,outcomes,features,pipeline}.py`, `configs/simulation.yml`, the overrides at `notebooks/03_hyperparameter_tuning.py:107-126` | `docs/SIMPLIFIED_MODEL_PLAN.md` §6 (LaTeX already) |
+| 3 | `src/age_group_prediction/preprocessing.py`, `feature_engineering/{transforms,transformer}.py`, the declarations at `notebooks/03_hyperparameter_tuning.py:505-774` | `docs/FEATURE_TRANSFORMATIONS.md` |
 | 4 | `modeling/{base,count_model,negative_binomial,independent_cohorts,cohort_probability,total_times_probability}.py`; Model 3: `models/bayesian_components.py:29-155` | `docs/INDEPENDENT_COHORT_MODELS.md`, `docs/TOTAL_TIMES_PROBABILITY_MODEL.md`, `docs/BAYESIAN_CONDITIONAL_MODEL_OVERVIEW.md` |
 | 5 | `hyperparameter_tuning/{cross_validation,search_spaces,builders,components,aggregation}.py`, `scoring.py`, `inspection/bootstrap.py`, `splitting/splitters.py` | `docs/HYPERPARAMETER_TUNING.md`, `docs/MLFLOW_RUNS.md` |
 | 6–7 | the final run's tables in `.mlflow-check/`, `inspection/{permutation,shap_values}.py` | `docs/EXPERIMENT_NOTEBOOK_HANDOFF.md` status block, `docs/MODEL_INSPECTION.md` |
 
 **The results' store.** `.mlflow-check/mlflow.db` with `.mlflow-check/mlartifacts/` (git-ignored),
-experiment `age-group-check`, 26 runs of 2026-11-22 at code `da6afc9`: 24 tuning runs, the best
-runs' run `bf9bc0f5ff9d44928ec251490d7e72ad`, the final (test) run
-`fff76eb93148408c93a7064ffe498664`. Model 1's best tuning run is
-`17ee770ff6ff46b69058a2158e8365cf`, Model 2's is `9ecae8a3b21346ea8ebf9c374dbe62ed`. The final
-run's tables: `test_scores`, `test_difference`, `val_against_test`, `test_importance`,
-`test_buildings`, `test_building_scores`, `test_shap_values`.
+experiment `age-group-check`: 24 tuning runs of 2026-12-01 at code `367bece` (tag
+`rerun-tuning`), config hash `8695d635`. Model 1's best tuning run is
+`2d7a055611c142e7903ef6162276aafd`, Model 2's is `aba4c8b3ebc749398e22d33fc35dc1ff`. There is
+no best runs' run or final run yet (`NEXT_PHASE_PLAN.md` C5 logs both), so a model is rebuilt
+from its tuning run (an example: `.mlflow-check/rerun/b2_recipe.py`). The old final run's
+tables were `test_scores`, `test_difference`, `val_against_test`, `test_importance`,
+`test_buildings`, `test_building_scores` and `test_shap_values`. The old store (26 runs at
+`da6afc9`, old data) is in `.mlflow-check/backup_da6afc9/`; MLflow reads it only if moved back
+(its artifact paths are absolute).
 
 **Doc/code disagreements the summary must not copy.** Code wins; fixing these docs is out of scope.
 
@@ -107,7 +110,7 @@ run's tables: `test_scores`, `test_difference`, `val_against_test`, `test_import
 - `SIMPLIFIED_MODEL_PLAN.md` mentions a long room table and a stored building total; the dataset
   is wide (`3_rooms … 6_rooms`) and has no total column.
 - `FEATURE_TRANSFORMATIONS.md`'s reference statistics come from about 250 buildings; the
-  notebooks use 1,529.
+  notebooks use 1,523.
 
 ## 4. Facts found in the exploration (2026-11-23)
 
@@ -161,6 +164,8 @@ a refit on train + validation and one test evaluation. Bootstrap: 1,000 resample
 neighborhoods, percentile 95% CI, paired differences.
 
 **Results.**
+_The old store's numbers, on the old data: superseded (§3)._
+
 - Best runs: Model 1 `lgbm_gaussian` with exposure (validation RMSE 4.5858); Model 2
   `lgbm_poisson` + `logistic` with exposure (4.4941).
 - Test composite RMSE 4.2118 against 4.1603; the difference −0.0516, CI [−0.130, 0.027]. Only the
@@ -1427,3 +1432,18 @@ untouched.
   none on the new code; left as they are.
 - **Check, one run** (`check_s2.out`): 0 problems in every part.
 - Not run: the test suite (no file under `src/` or `notebooks/` changed).
+
+### The rerun, after PR-B's merge (2026-12-01, Sonnet 5.5; plan, script and result checked by Fable 5.2)
+The last part of `docs/NEXT_PHASE_PLAN.md`'s B2 (its record is that plan's §9). PR #37 is merged
+and `main` is merged in (`a91e0e0`).
+- **§3:** the results' store is the new one (24 tuning runs at `367bece`; no best runs' run or
+  final run before C5); 1,529 → 1,523; the two notebook line ranges. §4's "Results" is marked
+  superseded.
+- **`check_s2.py`** (git-ignored): two checks expected the candidate to be undeclared (the count
+  GLMs' candidate list and "planned, not yet declared"). The user chose to update them before the
+  run. The list has the seventh name, and the new check tests notebook 03's own
+  `count__log_excess_household`: `glm_base`'s columns, with only household size changed, to
+  z(log(H − 1)). The old version is `.mlflow-check/rerun/b2_check_s2_before.py`.
+- **One run** (`.mlflow-check/rerun/b2_check_s2.out`): 0 problems in every part.
+  `PROJECT_SUMMARY.md` is unchanged. Not run: the test suite (no code or test file changed).
+- Next: S3a and S3b can run; `NEXT_PHASE_PLAN.md`'s C1a on `feat/inspection-total-views`.
