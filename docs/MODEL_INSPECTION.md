@@ -411,10 +411,15 @@ The rate is one number per cohort; the apartment count is the building's. So:
 
 - a building with 100 apartments starts from a base five times that of a
   building with 20, before any column's bar;
-- the building's size, in its exposure role, is in the base and has no bar:
-  the bars explain only why this building's rate per apartment differs from
-  the average rate. This is one reason `n_apartments` ranks low in the SHAP
-  and permutation views;
+- the building's size, in its exposure role, is in the base, not in a bar.
+  The bars sum to the row's `n_apartments` × (its rate per apartment − the
+  mean background rate): they explain why this building's rate differs from
+  the average rate, in children. `n_apartments` is also a column of `X`, so
+  it still has a bar of its own: for a tree model, which takes it as a
+  feature too, the bar is how the rate per apartment changes with the
+  building's size; for a GLM, which takes it as the exposure only, the bar
+  is zero. This is one reason `n_apartments` ranks low in the SHAP and
+  permutation views;
 - without `exposure`, or for a model fitted with `use_exposure=False`, the
   base is the same for every row.
 
