@@ -880,6 +880,64 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     data, same file-name code).
   - Next: C3b (Opus 5.5).
 
+- **C3b (2026-12-02, Opus 5.5; plan, script and result reviewed by Fable 5.2 subagents): done; the
+  C-stop decided.** On `feat/inspection-total-views`. `.mlflow-check/summary/c3b/c3b_waterfalls_and_arms.py`
+  runs notebook 04 with no click on a copy of the store (`c3b/mlflow_copy.db`), both best runs
+  fitted on train, validation only. Outputs: `waterfalls.html`, `waterfall_buildings.csv`,
+  `arms.csv`. Only observable inputs (Q16); no simulator truth, so no "possible only in
+  simulation" check. Nothing predicts the test part.
+  - **Two waterfall prototypes** (the notebook's 100 SHAP rows, 50 training background rows):
+    (1) a fixed base, an average-size building (44.5 apartments, the background's mean) at the
+    background rate: 39.16 / 39.66 children for every building, then a "building size (more
+    apartments, same rate)" bar, rate × (n − 44.5), next to "n_apartments (effect on the rate)",
+    then the other nine bars; (2) children per apartment: `ShapExplainer` without an exposure,
+    from the background rate (0.879 / 0.890) to prediction ÷ `n_apartments`. Checked on all 100
+    rows and four counts: each sums to its prediction (1e-6), and the count's bars are
+    `n_apartments` × the rate's bars (to 1e-6) (the SHAP of a count at a fixed exposure is linear in it).
+  - **The three buildings (total, independent cohorts; total times probability in brackets):** B_000407 (117
+    apartments, true 11): fixed base 39.2, size bar +63.7, `n_apartments` bar −0.65, other nine
+    −84.4, predicted 17.8; per apartment 0.879 → 0.152 (0.139). B_001054 (14): size bar −26.9,
+    per apartment 0.879 → 0.686. B_000512 (32): size bar −11.0, 0.879 → 0.830. The fixed base keeps
+    large opposing bars for a big building, because the size is priced at the average rate and the
+    other bars at the building's own size; the per-apartment version puts every building on one
+    scale.
+  - **The arms of `n_apartments`** (best runs' hyperparameters, refit on train; paired differences
+    against "both", neighborhood bootstrap over the 133 validation neighborhoods, 1000 replicates,
+    95% interval). Composite RMSE, both = 4.989 / 4.913 (total 10.70 / 10.62, equal to C2a):
+    - The feature, given the exposure (exposure only − both): +0.014 (−0.016, 0.049) / −0.013
+      (−0.040, 0.017); total +0.008 / −0.052, intervals hold 0. No RMSE gain; in total times
+      probability exposure only is slightly better on MAE and wMAPE (composite MAE −0.019
+      (−0.035, −0.001), total MAE −0.071 (−0.132, −0.005); 7 of its 25 intervals exclude 0, all
+      correlated, none in independent cohorts).
+    - The exposure, given the feature (feature only − both, untuned refit): RMSE +0.20 (−0.03,
+      0.47) / −0.004 (−0.16, 0.14), but deviance excludes 0 in both models and MAE in
+      independent cohorts only: composite deviance +0.166
+      (0.074, 0.281) / +0.080 (0.008, 0.156), total MAE +0.50 (0.10, 0.94) / +0.28 (−0.07, 0.65).
+      The tuned no-exposure studies score 5.117 / 4.961 (no paired interval; in total times
+      probability the untuned refit, 4.909, beats it).
+    - Neither role: composite RMSE +2.09 / +1.94, total RMSE 17.96 / 17.61 against 10.70 / 10.62.
+    - So: size is essential in some role; either role alone recovers almost all of the RMSE gain,
+      and the exposure is still better on deviance (both models) and MAE (independent cohorts). Given the exposure, the feature role
+      adds nothing measurable, consistent with its small SHAP bar (C3a: rank 8–10). One split, one
+      seed, 305 buildings; "exposure only" has no tuned counterpart.
+  - **The C-stop dialog (the user's answers):**
+    - Views into notebook 04, beside Q9's total metrics, beeswarm and permutation: **bias with
+      intervals** per cohort and total (C1b), **size groups by the predicted value** (C1c), and the
+      **per-apartment waterfall** replacing the count waterfall, on **validation and test** (test:
+      the five worst, as logged today). Not added: the error against counting noise (C2a), the
+      fixed-base waterfall, the arms table (a section 7 finding). The user's rule: show only what
+      adds to the understanding. Validation, because every decision is made there; test once, as
+      the report.
+    - Model change before the test look: the user's rule, "only if consistently better and
+      explainable". Asked twice: the first question said "one interval among about 50", which the
+      result review corrected (7 of total times probability's 25 exposure-only intervals exclude 0,
+      none of independent cohorts'); asked again with the corrected numbers. Exposure only is
+      slightly better in total times probability (MAE −0.56% composite, −0.93% total; RMSE −0.013,
+      interval holding 0), not in independent cohorts (RMSE +0.014). Untuned, under 1%, on the
+      validation part that picked the hyperparameters, one model only. **No change**; the best runs
+      stand. "n_apartments as the exposure only" goes to section 7 as a finding and a future step.
+  - Next: C4a (Opus 5.5); C4b adds the chosen views.
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
