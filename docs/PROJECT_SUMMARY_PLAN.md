@@ -22,8 +22,8 @@
 > record is §9. Replaced by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): simulator steps 5–7 merged
 > (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
 > simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). B1–C5 and F1
-> done; C6 done (2026-12-02: section 6, per cohort first). **Next: C7 (`docs/NEXT_PHASE_PLAN.md`;
-> Fable 5.2), on this branch.**
+> done; C6 done (2026-12-02: section 6, per cohort first). C7 done (2026-12-02: section 7).
+> **Next: D1 (`docs/NEXT_PHASE_PLAN.md`; Opus 5.5), on this branch.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1527,3 +1527,48 @@ Dataless check: 0 files.
   the background is 50 training and validation buildings (the text says so).
 - Not run: the test suite (no file under `src/` or `notebooks/` changed).
 - Next: C7 (Fable 5.2).
+
+### C7, section 7 (2026-12-02, Fable 5.2; plan and script checked by Fable 5.2, draft reviewed by Opus 5.5)
+`docs/NEXT_PHASE_PLAN.md`'s C7 (S7a + S7b), on this branch. Dataless check: 0 files.
+- **Section 7 written**, four subsections: 7.1 which model when; 7.2 why the models fail (error
+  against counting noise per cohort, the total's three parts and the floor as a range, size,
+  validation against test, two open questions); 7.3 why `n_apartments` ranks low (what the methods
+  hold fixed, the SHAP base, the arms table); 7.4 four future steps, each with its finding. Per
+  cohort first; every number names validation or test; no code names or run ids (P11).
+- **The user's answers (dialog):** simulator truth in two labelled "possible only in simulation"
+  paragraphs, one closing 7.2 and one closing 7.3 (Q16); four future steps (Model 3, a split by
+  neighborhood with the random-split caveat, importance moving the feature and the exposure
+  together, `n_apartments` as the exposure only).
+- **Dropped from S7a/S7b's lists:** cost (not measured); reconciliation (in both models the total
+  is the cohorts' sum); distributional metrics (no finding); the total's bias as its own step (it
+  is the open question on the test under-prediction; only repeated splits would answer it).
+- **Check** (`.mlflow-check/summary/c7/check_c7.py`, git-ignored, in the form of `check_c6.py`):
+  the two tables' rows rebuilt from `c2a/poisson_reference.csv` and `c3b/arms.csv`; every prose
+  number rebuilt from C's CSVs and outputs and `rerun/b2_split_*`, or checked to be a number of
+  section 6; the claims tested (intervals excluding 0, orderings, overlaps). Truth is read only for
+  the two labelled paragraphs. ruff and py_compile clean. **One run** (`check_c7.out`): 227
+  numbers, 0 missing, 0 unexpected, 0 problems.
+- **Reviews, each finding reproduced before it was fixed:**
+  - the plan (Fable 5.2): "all 24 runs" was 12; the agreement numbers are C2a's, not section 6's;
+    "the exposure matters more than the model", the 19% spread as a prediction, a ranking of the
+    cohorts' building parts and "the arms show no loss" were stronger than their numbers; "a point
+    prediction cannot remove it" used the simulator's truth outside a labelled paragraph;
+  - the script before its run (Fable 5.2): the table header's "95" would have been reported as
+    unexpected; otherwise no mismatch;
+  - the draft (Opus 5.5; every number reproduced, none wrong): "the low-end over-prediction is
+    mostly the draw" did not follow from the overall bias (now "at least some"); "either role
+    alone recovers it" holds for the RMSE only, and the deviance per cohort excludes 0 for
+    elementary and high school in independent cohorts only; the size paragraph stated the curve's
+    assumption as a fact; high school goes against "larger on test"; "at the top of the range"
+    is "near the top" (the features-only value is not a strict floor); per-cohort numbers added
+    for SHAP, the no-size arm and the log loss; the cohorts' building coefficients given as
+    spreads (34% / 31%, 22% / 22%, 29% / 29%); added: the low end's standardised error excludes
+    0, children per apartment per part, the floor over redraws;
+  - the fixes (Fable 5.2): of the 5 split statistics outside the band, 4 are on validation and
+    one on test (now said); the sign of the standardised error explained.
+- **Not taken:** a relative size for the log-loss difference (no log-loss level in section 6).
+- **For C8:** C6's note stands (the waterfall's x label says "training background rows"; on test
+  the background is training and validation buildings). Sections 4 and 5 are still empty: 7.1
+  refers to 3.1 and 3.2 for the exposure, and 7.4 to 4.4 for Model 3.
+- Not run: the test suite (no file under `src/`, `tests/` or `notebooks/` changed).
+- Next: D1 (Opus 5.5).

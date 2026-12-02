@@ -835,10 +835,187 @@ probability: 20.4). The error is almost all in elementary, 7.3 against 2; kinder
 
 ## 7. Discussion
 
+Section 6 reports; this section interprets. Every number is from section 6, from a check of the
+split, or from the failure analysis on validation, and names its part. Only what an analyst of real data could see is used:
+the features, the true counts and the predictions. What the simulator alone knows appears in two
+paragraphs marked **possible only in simulation**. Pairs read independent cohorts / total times
+probability.
+
 ### 7.1 Which model when
+
+**By the error in children the two models are not told apart.** Of the paired RMSE differences
+(section 6.2), only kindergarten's on validation excludes 0 (−0.198 [−0.377, −0.016]), and on test
+it does not (−0.046 [−0.228, 0.146]). The elementary, high-school, composite and total intervals
+hold 0 on both parts.
+
+**They err on the same buildings.** On validation the two models' errors correlate 0.975 for
+kindergarten, 0.983 for elementary, 0.979 for high school and 0.989 for the total, and the squared
+difference between their predictions is 5.2%, 3.4%, 4.1% and 2.2% of the squared error. The five
+worst buildings are the same in both models, on validation and on test (section 6.3). Both models
+see the same features, so their agreement does not show that the error is unavoidable; section 7.2
+asks that.
+
+**Total times probability splits the children into cohorts better.** Its log loss is lower in
+every row of section 6.2. The interval excludes 0 for high school on both parts (−0.00137 on
+validation, −0.00127 on test), for kindergarten on validation, for elementary on test, and for the
+composite on both (−0.00251 and −0.00180).
+
+**The linear count models need the exposure.** It is their only information on the size
+(section 3.2). On validation the 12 runs with the exposure lie within 4.91–5.11 (composite RMSE,
+section 6.1). Without it the Poisson GLM and NB2 score 7.43–7.51, and the trees, which keep
+`n_apartments` as a feature, lose 0.05–0.36. These gaps have no intervals; section 7.3 tests the
+two roles of the size.
+
+For the counts, either model serves. Total times probability is the choice where the split into
+cohorts matters, and in no row of section 6.2 is it worse with an interval that excludes 0.
 
 ### 7.2 Why the models fail where they do
 
+**More than counting noise.** A count varies around its expected value even when that value is
+right: by a Poisson draw, the expected squared error equals the expected count. On validation, with the
+predicted count as the expected one:
+
+| Cohort | RMSE | RMSE of counting noise alone | Squared error, in multiples of counting noise [95% interval] |
+|---|---|---|---|
+| kindergarten | 4.77 / 4.58 | 2.93 / 2.94 | 2.7 [2.0, 3.4] / 2.4 [1.8, 3.1] |
+| elementary | 4.89 / 4.84 | 3.54 / 3.55 | 1.9 [1.5, 2.4] / 1.9 [1.5, 2.3] |
+| high school | 5.29 / 5.30 | 3.42 / 3.41 | 2.4 [1.8, 3.1] / 2.4 [1.7, 3.2] |
+| total | 10.70 / 10.62 | 5.73 / 5.73 | 3.5 [2.7, 4.3] / 3.4 [2.7, 4.2] |
+
+Every interval lies above 1: in each cohort the error holds more than counting noise.
+
+**What the rest is, read from the errors (the total, validation).** The total's squared error was
+fitted as a curve of the predicted count, with three parts: counting noise; extra noise between
+households, which also grows in proportion to the count; and a part that grows with the count's
+square, which the whole building shares. Their shares of the squared error are 29% [23, 37],
+21% [0, 45] and 50% [24, 73] (total times probability: 29% [24, 37], 17% [−4, 39] and
+54% [30, 76]). The household part's interval holds 0. The building's part is a spread of about
+19% / 20% between a building's count and its prediction (interval 12–25% / 14–25%). It is either
+factors the features do not hold or model error, and the errors cannot tell which. The unavoidable
+RMSE of the total is therefore a range: 5.7 if only counting noise is unavoidable,
+7.5 [5.6, 9.3] / 7.2 [5.2, 9.1] with the household noise, and up to the models' own 10.7 / 10.6 if
+the building's part is all unseen factors.
+
+Per cohort the curve was fitted with counting noise and the building's part only, so any
+household noise falls into the building's part: a spread of 34% / 31% for kindergarten, 22% / 22%
+for elementary and 29% / 29% for high school. Kindergarten's is the highest, and kindergarten has
+the largest wMAPE on both parts (section 6.2), but the three intervals overlap. How much of the building's part is common to its neighborhood was
+not measurable: estimated from 311 pairs of validation buildings that share a neighborhood, its
+interval holds 0.
+
+**Size.** In the fitted curve the counting noise grows with the square root of the count and the
+building's part in proportion to it, so the error in children grows with the size while the
+relative error falls. Section 6.3 shows both: in every cohort and on both parts the RMSE rises
+with the predicted count, and the wMAPE is lower in the largest quarter than in the smallest.
+Grouped by the true count on validation, small counts are over-predicted and large ones
+under-predicted; this is regression to the mean, which any prediction with error shows. On validation no segment of a feature or of the
+predicted total has more spread than the fitted curve expects. The test's largest quarters rest on
+few buildings: three of each quarter's 76 carry 33–54% of its squared error.
+
+**Validation against test.** The RMSE is higher on test for kindergarten (5.75 / 5.70 against
+4.77 / 4.58) and elementary (6.34 / 6.40 against 4.89 / 4.84), and not for high school
+(5.12 / 5.04 against 5.29 / 5.30), although the test part holds more children in every cohort
+(section 6.2). The composite's intervals overlap ([4.80, 6.74] against [4.38, 5.61], independent
+cohorts), and the composite wMAPE is not higher (0.308 / 0.305 against 0.320 / 0.315). Errors that
+grow with the count fit kindergarten and elementary: the test part holds 6 of the 15 buildings
+above 150 children, where validation holds none.
+
+Two findings stay open:
+
+- **The low end on validation.** The smallest quarter by predicted count is over-predicted in
+  every cohort (+0.4 / +0.2, +0.5 / +0.7 and +0.7 / +0.6 children; the total +1.7 / +1.8;
+  section 6.3). The total's standardised error there (true minus predicted, so negative is
+  over-prediction), −0.35 [−0.55, −0.18] / −0.38 [−0.57, −0.22], excludes 0 over resampled
+  neighborhoods of this part. The interval does not cover how the part itself was drawn, so the
+  cause stays open: the models or the draw.
+- **The under-prediction on test.** Every test bias is negative and kindergarten's interval
+  excludes 0 ([−1.82, −0.47] / [−1.79, −0.40]), where every validation interval holds 0
+  (section 6.2). Of 60 statistics of the three parts' labels, 5 fall outside the 95% band of
+  random splits of the same sizes: four on validation, all low, and on test the kindergarten mean
+  (10.9 against 9.3 on train and 8.9 on validation, the 99.6th percentile). Per
+  apartment the test part holds 0.260 kindergarten children against 0.230 on train, 0.332
+  elementary against 0.323 and 0.291 high-school against 0.290, the order of the three biases
+  (−1.11 / −1.04, −0.52 / −0.55 and −0.23 / −0.41). One split and one look at the test part cannot
+  tell the models from the draw.
+
+**Possible only in simulation.** The simulator knows each building's expected counts given its
+features alone, which is what a model of these features aims at. On the validation part their RMSE
+is 4.57, 4.70 and 5.33 for the three cohorts, 4.879 for the composite and 10.552 for the total.
+The models' composite RMSE is 2.3% / 0.7% above it and the total's 1.4% / 0.7%; for high school
+both models are slightly below it (5.29 / 5.30): on one draw it is not a strict floor. Over
+redraws of the counts the total's value is 11.62 [10.01, 13.74], so this validation draw is
+quieter than average. Almost all of the building's part is therefore unseen factors, and the unavoidable
+error sits near the top of the range above. The expected counts themselves over-predict this
+validation part (the total by 1.27 children, against the models' 0.39 / 0.44): the part holds
+fewer children than expected, which accounts for at least some of the low-end over-prediction.
+About 37% of the building's part is common to the neighborhood, which the estimate from pairs
+missed. The test part was not checked this way, so its under-prediction stays open.
+
 ### 7.3 Why `n_apartments` has low importance
 
+`n_apartments` is last by permutation on test (−0.017 / −0.054) and ninth of ten by SHAP
+(0.01 / 0.07 children for kindergarten, 0.10 / 0.10 for elementary and 0.09 / 0.09 for high
+school; section 6.4), yet the predictions cannot do without the size. Both hold, because the size acts in two roles and the two methods measure one.
+
+**What the methods hold fixed.** Both best runs predict a rate per apartment and multiply it by
+the exposure, the building's number of apartments (section 3.1); `n_apartments` is also a feature
+of the rate (section 3.2). Permutation shuffles the feature, and SHAP averages it over the
+background; both leave the exposure at the building's own size. They measure only how the rate per
+apartment changes with the size.
+
+**Where the size is.** In SHAP it is in the base (section 6.5). On validation the base, the size
+times one background rate, carries 42% / 40% of the differences between the buildings' predictions
+for kindergarten, 59% / 60% for elementary, 61% / 58% for high school and 61% / 61% for the total;
+the ten bars carry the rest. For the total, the base moves a building's prediction by 11.8 / 12.0
+children on average, the largest bar (household size) by 7.8 / 8.9, and the `n_apartments` bar by
+0.11 / 0.16.
+
+**The two roles, tested.** The best runs were refitted on train, with their tuned values, with the
+size in both roles, as the exposure only, as a feature only, and in neither. RMSE on validation:
+
+| The size enters as | Kindergarten | Elementary | High school | Composite | Total |
+|---|---|---|---|---|---|
+| the exposure and a feature (the best runs) | 4.77 / 4.58 | 4.89 / 4.84 | 5.29 / 5.30 | 4.99 / 4.91 | 10.70 / 10.62 |
+| the exposure only | 4.75 / 4.57 | 4.87 / 4.83 | 5.37 / 5.28 | 5.00 / 4.90 | 10.70 / 10.57 |
+| a feature only | 5.23 / 4.61 | 4.96 / 4.82 | 5.37 / 5.28 | 5.19 / 4.91 | 10.84 / 10.61 |
+| neither | 6.61 / 6.42 | 7.29 / 7.07 | 7.31 / 7.06 | 7.08 / 6.86 | 17.96 / 17.61 |
+
+Without the size the RMSE rises in every cohort, with intervals that exclude 0: by 1.84 / 1.84
+for kindergarten, 2.40 / 2.24 for elementary and 2.02 / 1.76 for high school (composite
++2.09 [1.50, 2.72] / +1.94 [1.40, 2.51]). Either role alone recovers most of it by RMSE: against
+both roles, no RMSE difference of the exposure-only or the feature-only fit excludes 0, in any
+cohort. Dropping the exposure does worsen the Poisson deviance (a feature only − both, composite:
++0.166 [0.074, 0.281] / +0.080 [0.008, 0.156]); per cohort that interval excludes 0 for elementary
+and high school in independent cohorts only. Given the exposure, the feature adds
+nothing measurable (the exposure only − both, composite RMSE: +0.014 [−0.016, 0.049] /
+−0.013 [−0.040, 0.017]). In total times probability the exposure-only fit is slightly better by
+MAE (composite −0.019 [−0.035, −0.001]). The gain is under 1%, from fits that were not tuned, on
+the part that chose the tuned values, so the best runs were kept.
+
+**Possible only in simulation.** At fixed room shares, neighborhood values and project type, the
+simulator's expected count is proportional to the number of apartments (section 2.4). A rate that
+does not change with the size is then the right answer, and a low importance of the `n_apartments`
+feature is what a good model shows.
+
 ### 7.4 Future steps
+
+Each step answers a finding above.
+
+1. **Model 3, with building and neighborhood effects (section 4.4).** About half of the total's
+   squared error on validation is shared by the whole building (50% [24, 73] / 54% [30, 76]), and
+   the two models cannot say how much of it is unseen factors or how much belongs to the
+   neighborhood (section 7.2). A model that estimates these effects estimates both and gives each
+   prediction an interval.
+2. **A split by neighborhood.** The split is random over buildings, so buildings of one
+   neighborhood fall in train and in the scored parts: the scores are for new buildings in known
+   neighborhoods, and the error in a new neighborhood was not measured. The random split also
+   left validation, where every choice was made, without a very large building (largest total 133,
+   against 198 on train and 240 on test). Larger errors on test were expected before the test
+   look; the total's RMSE is 13.79 / 13.91 on test against 10.70 / 10.62, with the wMAPE unchanged
+   (0.232 / 0.231 against 0.236 / 0.235). A split by neighborhood should also balance the sizes.
+3. **Importance that moves the feature and the exposure together.** Today's ranking leaves out
+   the 40–61% of the differences between predictions that sit in the SHAP base (section 7.3).
+4. **`n_apartments` as the exposure only.** Untuned, it is within 0.02 of both roles by composite
+   RMSE on validation, with intervals that hold 0, and in total times probability it is slightly
+   better by MAE (section 7.3). Tuned, it would give a
+   simpler model whose importance ranking has no second size column.
