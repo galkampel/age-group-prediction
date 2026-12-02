@@ -1023,6 +1023,52 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     places that rank buildings; the menus offering "total" are labelled "Cohort" (C4a's too);
     the test selection's scores table has no total row.
   - Next: C5 (the user clicks; Sonnet 5.5).
+- **C5, the test look (2026-12-02; the user clicked, once; Sonnet 5.5).**
+  - Done at HEAD 3681b14 (tree clean, `git_dirty` false on both runs). "Logged the best runs' run:
+    54 metrics, 4 tables, 22 figures." then "Logged the final run: 54 metrics, 8 tables, 37
+    figures." Run ids: best runs' run `5d300d28b23642d3a1532339c2472a3d`, final run
+    `f1b7b2aab52d4b1e824296fe1e3fb9ea`. No model, setting or selection changed (Q7).
+  - `checks/check_store.py` on `.mlflow-check/summary/c5/mlflow_copy.db`, stages `best_runs final`,
+    once: **FAILURES: 0** (`c5/check_store.out`). The numbers below are `c5/c5_numbers.py`'s output
+    (`c5/c5_numbers.out`; the script was reviewed by Fable before its one run); observable inputs
+    only (Q16). Notation: independent cohorts (IC) / total times probability (TP); [95% interval].
+  - Environment: `.venv` is offloaded to iCloud (15,030 dataless files) and hangs `uv run`; the
+    notebook ran from a fresh env `.mlflow-check/venv-nb.nosync` (`UV_PROJECT_ENVIRONMENT=...`).
+    Marimo 0.24.0 there rewrote notebook 04 (version line, return lists, wrapping; no logic) after
+    the clicks; restored to HEAD. Figure browser (read-only): `c5/browse_figures.py`.
+  - **Composite RMSE:** validation 4.989 / 4.913; **test 5.759 [4.795, 6.735] / 5.740 [4.742,
+    6.769]**. Composite MAE: validation 3.462 / 3.406; test 3.806 / 3.762. Composite wMAPE:
+    validation 0.320 / 0.315; test 0.308 / 0.305.
+  - **Total RMSE:** validation 10.697 [9.215, 12.095] / 10.625 [9.168, 11.995]; **test 13.787
+    [10.777, 16.804] / 13.910 [10.756, 17.032]**. Total MAE: validation 7.654 / 7.623; test 8.593 /
+    8.556. Total wMAPE: validation 0.236 / 0.235; test 0.232 / 0.231. The test RMSE is larger than
+    validation (the intervals overlap); the test wMAPE is not (on test, the group RMSE rises 4.7 → 23.4 with the predicted total while the group wMAPE stays 0.21–0.26).
+  - **Bias:** test composite −0.620 [−1.302, −0.029] / −0.670 [−1.402, −0.096] (validation +0.129 /
+    +0.148, intervals contain 0); test total −1.860 [−3.907, −0.087] / −2.009 [−4.205, −0.288]
+    (validation +0.386 / +0.444, intervals contain 0). On test the models under-predict, and the
+    composite and total intervals exclude 0 (validation: they did not).
+  - **Paired difference TP − IC** (negative favours TP), composite: test RMSE −0.019 [−0.104, 0.068]
+    (validation −0.077 [−0.184, 0.022]); test Poisson deviance −0.036 [−0.086, 0.014] (validation
+    −0.079 [−0.135, −0.030]); test log loss −0.00180 [−0.00309, −0.00051] (validation −0.00251
+    [−0.00449, −0.00077]). Total: test RMSE +0.123 [−0.181, 0.418] (validation −0.072 [−0.389,
+    0.254]); test MAE −0.037 [−0.225, 0.140]. Of the composite and total rows, only the composite
+    log loss excludes 0 on both parts; the RMSEs do not: the two models are not told apart by RMSE
+    on the test part either.
+  - **Size groups of the total** (4 equal-count groups by the predicted total; test, IC / TP):
+    RMSE 4.715 / 4.770, 7.338 / 8.133, 11.736 / 11.380, **23.424 / 23.617**; bias −0.265 / −0.297,
+    −1.089 / −1.841, −1.696 / −0.728, **−4.412 / −5.191**; wMAPE 0.256 / 0.257, 0.244 / 0.246, 0.240
+    / 0.247, 0.219 / 0.213. Validation largest group: RMSE 15.632 / 15.698, bias +2.017 / +2.065
+    (first groups 4.538 / 4.525). The largest-predicted-total group (predicted 43–185 IC / 43–179 TP)
+    carries the test RMSE and its bias turns negative; the test wMAPE stays 0.21–0.26 on every group.
+  - **The five worst test buildings** (by |total error|, the final run's ranking; the same five for
+    both models, in the same order): B_000721 (N_070, 160 apartments, true 240, predicted 154.2 /
+    149.1), B_001094 (N_108, 81, true 173, 90.8 / 91.7), B_000197 (N_021, 88, true 172, 104.3 /
+    100.2), B_001513 (N_149, 134, true 187, 131.5 / 134.1), B_000963 (N_096, 39, true 120, 72.5 /
+    72.5). All five are under-predicted (errors −85.8 … −47.5 IC; −90.9 … −47.5 TP); they average
+    100.4 apartments.
+  - Not changed after the look: notebooks, models, settings, selections (Q7). The waterfall title
+    with the counts, and a typical building for the deck's one waterfall, go to F1/C6.
+  - Next: F1 (Sonnet 5.5, on `docs/project-summary` after PR-C).
 
 ## 10. Verification
 
