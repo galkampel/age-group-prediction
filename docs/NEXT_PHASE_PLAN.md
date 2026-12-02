@@ -815,6 +815,71 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     The summary itself is on `docs/project-summary` and is written at C6.
   - Next: C3a (Opus 5.5).
 
+- **C3a (2026-12-02, run on Fable 5.2; plan, script and result reviewed by Fable 5.2 subagents):
+  done.** On `feat/inspection-total-views`. `.mlflow-check/summary/c3a/c3a_shap_base.py` runs
+  notebook 04 with no click on a copy of the store (`c3a/mlflow_copy.db`) and calls `ShapExplainer`
+  as the notebook's own cell does: the notebook's 100 validation rows against its 50 training
+  background rows, both best runs (both `lgbm_poisson` with the exposure), fitted on train. Outputs:
+  `base_rate.csv`, `base_absorbs.csv`, `worked_buildings.csv`, `coverage.md`. Only observable
+  inputs (Q16); no simulator truth is used, so there is no "possible only in simulation" check.
+  Nothing predicts the test part.
+  - **Why the waterfall's "mean prediction" differs per building.** It is the building's
+    `n_apartments` × one background rate per cohort. The rate is the mean prediction per apartment
+    over the 50 background rows:
+
+    | Children per apartment | kindergarten | elementary | high school | total |
+    |---|---|---|---|---|
+    | independent cohorts | 0.2340 | 0.3334 | 0.3119 | 0.8793 |
+    | total times probability | 0.2351 | 0.3408 | 0.3146 | 0.8905 |
+
+    On all 100 explained rows the SHAP base ÷ `n_apartments` equals this rate (minimum = maximum,
+    relative spread below 1e-9), per model and cohort. So the total's base runs from 12.3 children
+    (14 apartments) to 102.9 (117 apartments), 12.5 to 104.2 for the other model. Base + bars
+    equals the prediction (largest difference below 1e-6). For the other validation buildings
+    (up to 160 apartments) the script checks the smallest and the largest size by direct prediction;
+    in between it follows from the code: the prediction is the rate × the exposure
+    (`count_model.py:139-140`) and every synthetic row is predicted at the building's own exposure
+    (`shap_values.py:122-124`).
+  - **Ten bars, not nine, and no "other" bar.** `X` has ten columns: nine features and
+    `n_apartments`, which is also the exposure. The notebook's `waterfall_figure` draws ten bars,
+    one per column, for each cohort and the total, both models (checked on one building; the
+    function has no folding code). This plan's "nine features" (§5 C3a) should read ten columns.
+  - **What the base absorbs: the exposure role of `n_apartments`.** Of the differences between
+    buildings' predicted totals, 61% come from size × the constant rate (the base) and 39% from the
+    bars, in both models (cohorts: kindergarten 42% / 40%, elementary 59% / 60%, high school
+    61% / 58%). The base moves the total by 11.8 / 12.0 children on average (mean distance from
+    its mean). The largest bar, `avg_household_size`, moves it by 7.8 / 8.9; the `n_apartments`
+    bar by 0.11 / 0.16, rank 9 / 8 of 10 (rank 8 to 10 in every cohort). So the size effect in the
+    base is about 105 / 75 times the `n_apartments` bar and, on average, larger than the largest bar: `n_apartments` ranks
+    low in SHAP because its main effect is not in a bar.
+  - **Three buildings (total, independent cohorts):** 14 apartments, base 12.3, bars −2.7,
+    predicted 9.6 (true 13); 32 apartments, base 28.1, bars −1.6, predicted 26.6 (true 15); 117
+    apartments, base 102.9, bars −85.1, predicted 17.8 (true 11). In the last one the waterfall
+    starts at 103 and the bars take back 85: most of what the bars show there is the size
+    being undone, not the building being explained. C3b's fixed-base waterfall addresses this.
+  - The note in `docs/MODEL_INSPECTION.md` §5 holds as written; it is unchanged.
+  - **Coverage** (`c3a/coverage.md`, read from notebook 04, with line references). "Logged" = an
+    MLflow figure (the best-runs run on validation, the final run on test); "menu" = shown in the
+    notebook only. The composite is a metric averaged over the cohorts, not the total.
+
+    | Figure | Val: total | Val: composite | Val: each cohort | Test: total | Test: composite | Test: each cohort |
+    |---|---|---|---|---|---|---|
+    | Forest | none | logged | logged | none | logged | logged |
+    | Ridge | none | logged | logged | none | logged | logged |
+    | Permutation importance | none | logged | logged | none | logged | logged |
+    | SHAP beeswarm | none | none | logged | none | none | logged |
+    | SHAP waterfall | none | none | none | logged (5 worst); menu (best or worst k) | none | menu |
+    | Counts histogram | none | none | none | logged | none | menu |
+    | Counts scatter | none | none | none | logged | none | menu |
+    | Cohort-shares bars | none | none | none | none | none | logged (all); menu (one neighborhood) |
+
+    Forest and ridge are logged for RMSE only (the other five metrics: menu). The total has no
+    forest, ridge, permutation or beeswarm figure on either part (Q9), and validation has no
+    waterfall or counts figure. Logged counts 18 and 33, as `check_store.py` expects; the figure
+    names equal those of the best-runs and final runs in `.mlflow-check/e/first_eval/` (older
+    data, same file-name code).
+  - Next: C3b (Opus 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
