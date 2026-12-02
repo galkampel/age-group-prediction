@@ -23,7 +23,7 @@
 > (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
 > simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). B1–C5 and F1
 > done; C6 done (2026-12-02: section 6, per cohort first). C7 done (2026-12-02: section 7).
-> **Next: D1 (`docs/NEXT_PHASE_PLAN.md`; Opus 5.5), on this branch.**
+> D1, D2 done (2026-12-02). **Next: D3 (`docs/NEXT_PHASE_PLAN.md`; Sonnet 5.5), on this branch.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1572,3 +1572,95 @@ Dataless check: 0 files.
   refers to 3.1 and 3.2 for the exposure, and 7.4 to 4.4 for Model 3.
 - Not run: the test suite (no file under `src/`, `tests/` or `notebooks/` changed).
 - Next: D1 (Opus 5.5).
+
+### D1, the stakeholder deck's content (2026-12-02, Opus 5.5; script and text reviewed by Fable 5.2)
+`docs/NEXT_PHASE_PLAN.md`'s D1, on this branch. Dataless check: 0 files.
+- **`docs/STAKEHOLDER_DECK.md` written:** per slide a title stating the takeaway, at most four
+  bullets, the figure (or none) and a speaker note; three word formulas (a project's count, a
+  building's count, a cohort's count, each with "equals"); no symbols, no code. Per cohort first,
+  the composite named "the error over the three cohorts", the total one extra line; every result
+  says validation or test; where one model is named it is total times probability, the best by
+  validation. Sections 4 and 5 are empty: the models (slide 8) and the protocol (slide 9) are
+  described from `INDEPENDENT_COHORT_MODELS.md`, `TOTAL_TIMES_PROBABILITY_MODEL.md`,
+  `HYPERPARAMETER_TUNING.md` and notebook 03's settings (100 trials, 5 folds).
+- **16 slides, not 13 (the user's instruction, mid-task):** concise, informative and clear; the
+  slide count is not to be limited at the cost of clarity. The outline's slides 10–12 each held two
+  points and two figures and became six: 10 the test scores per cohort; 11 the error against chance
+  (the range of section 7.2 from the data alone, and one bullet labelled "possible only in
+  simulation", Q16); 12 size (`size_groups.png`); 13 bias (`bias.png`); 14 importance
+  (`importance.png`); 15 one building (`waterfall_typical.png`); 16 section 7.4's four steps with
+  the random-split caveat (Q5).
+- **The motivation (the user, mid-task):** test whether detailed building-level information
+  improves the prediction, so that building predictions add up to a project (a block of
+  buildings); part of the data is not available yet, hence a realistic simulation with
+  environment factors. Slides 1–3 carry it. It is the project's motivation, not a measured result:
+  slide 16 stays as section 7.4 (the user's answer). "Project" is a block of buildings, distinct
+  from the project type (slide 1's note).
+- **The user's answers (dialog):** the EDA figures D2 draws are **`eda_overview.png`** (slide 5:
+  each cohort's count per building, and the apartments per building), **`eda_drivers.png`**
+  (slide 6: children per apartment, one panel per cohort and one for the total, by household size,
+  the share of large apartments and the project type) and **`eda_relations.png`** (slide 7: how
+  strongly each pair of features moves together); `bias.png` sits on its own slide after size, not
+  on the scores slide; slide 4's three-box diagram (neighborhood, building, apartment) is drawn as
+  slide shapes in D3, no PNG.
+- **For D2:** slides 6–7's bullets are readings that follow section 2; D2 confirms each against its
+  figure and rewrites a bullet the data contradict. Fable flagged three to look at: slide 6's "in
+  every cohort" (large households hold younger children, so check the high-school panel), slide
+  6's title order, and slide 7's project-type bullet. No EDA number is in the deck yet.
+- **Check** (`.mlflow-check/summary/d1/check_d1.py`, git-ignored): the form (16 slides in order,
+  1–4 bullets, a figure line and a note each, at most four "equals", an allowlist of characters,
+  no signed number); every number of a slide is a number of the summary sections it draws on
+  (references and headings removed, signs dropped); slide 9's "100 settings" and "5-fold" against
+  notebook 03; every bullet of the results slides 10–16 says validation or test; kindergarten,
+  elementary, high school, total in that order; each PNG on its slide. ruff and py_compile clean.
+  **One run** (`check_d1.out`): 16 slides, 3 word formulas, 97 numbers, 0 problems.
+- **Reviews (Fable 5.2), each finding checked before it was folded in:**
+  - the script before its run: the protocol check was vacuous (100 and 5 are in section 6 by
+    coincidence; now an explicit phrase check); section references and headings counted as numbers;
+    a blocklist of symbols missed signs (now an allowlist); the label check matched "tested";
+    "total times probability" read as the total; a crash in place of a report on a missing slide;
+    exit code 0 on failure;
+  - the text: every number on slides 10–16 reproduced, none wrong. Blocking: slide 6's note said
+    the models reach the data's order (by permutation the second is median age; now "also put
+    household size first"). Also: slide 14's "ranks last" is a test result; "all under-predicted"
+    holds for the totals only (high school in one building is over-predicted); "the best tested
+    once" (both were); "as hard as real data" was stronger than section 2; the simulation bullet
+    needs "from its features"; project type and school status defined on slide 2; slide 14's second
+    driver is per cohort (SHAP), while the figure's second bar is median age (said in the note);
+    slide 4's simulator statements now say "in the simulator" and "by construction";
+  - the applied edits (Fable 5.2, a final read): no problem; its one polish, slide 14's three
+    numbers named by cohort, was folded in after the check's run (words only, no number changed).
+- Not run: the test suite (no file under `src/`, `tests/` or `notebooks/` changed).
+- Next: D2 (Sonnet 5.5), after the user approves this content.
+
+### D2, the deck's three EDA figures (2026-12-02, Sonnet 5.5; script, PNGs and bullets reviewed by Fable 5.2)
+`docs/NEXT_PHASE_PLAN.md`'s D2, on this branch. Dataless check: 0 files.
+- **Script** `.mlflow-check/summary/f1/f1_figures.py` (git-ignored; `... f1_figures.py eda` draws only the new
+  figures, no argument keeps the four result figures; output `f1_eda.out`): the seed-42 benchmark built as
+  notebook 03 builds it (150 neighborhoods, 1,523 buildings, 61,578 apartments, both asserted).
+  **`eda_overview.png`** (80 KB): each cohort's count per building and the apartments per building, medians
+  marked. **`eda_drivers.png`** (263 KB): children per apartment, a column per cohort and the total, a row per
+  household size (quarters), share of large apartments (quarters) and project type; value labels, one scale
+  for the three cohorts in a row, the total on its own. **`eda_relations.png`** (190 KB): rank correlation
+  of nine features over the buildings (the existing/planned school cell blank). The four result PNGs are
+  byte-identical (md5 before and after).
+- **Bullets the data contradicted, rewritten:** slide 5 (median 32 apartments, the largest tenth 80 or more,
+  not "30 and a tower three times as many"; shares 28/38/34%, not 27/38/35; urban renewal 63%, not 64%);
+  slide 6 (children per apartment rise with household size in every cohort, true; the share of large
+  apartments shows no steady rise, since it moves with SES, where households are smaller, so the "larger
+  apartments hold more children" bullet was replaced; new-area buildings hold more kindergarten and
+  elementary children per apartment but fewer in high school, 0.26 against 0.31, so "more and younger" became
+  numbers by cohort; title no longer "apartment size ... matter"); slide 7 (daycares barely follow SES, 0.03,
+  they follow age and household size; schools: existing and planned both sit in younger, larger-household
+  neighborhoods; project type: 61% new area where a school is planned against 32%, almost unrelated to SES
+  and median age). Slide 6's note says apartment size is mixed up with the neighborhood across buildings.
+- **check_d1.py** (git-ignored): `FIGURE_NUMBERS` (the EDA numbers per slide, from `f1_eda.out`) joins the
+  allowed numbers; the three EDA PNGs must now exist. Run twice, on the changed text (D1's run was on the old
+  text; the second after the review's wording fixes): 16 slides, 0 problems.
+- **Reviews (Fable 5.2), each finding checked:** the script before its run (histogram bins comb, quarter
+  labels' left edge, project-type split and "rises" prints added, mixed-up legend and labels, usage guard;
+  all folded in); the PNGs and bullets after (relations legend wrongly read -1 as "together"; schools,
+  project-type and daycare bullets said more than the numbers; two blank cells; one scale for cohorts; value
+  labels; all folded in, the figures redrawn once, numbers unchanged).
+- Not run: the test suite (no file under `src/`, `tests/` or `notebooks/` changed).
+- Next: D3 (Sonnet 5.5), after the user looks at the PNGs.
