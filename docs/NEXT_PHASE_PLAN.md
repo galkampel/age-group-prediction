@@ -43,6 +43,7 @@ Many files are iCloud-offloaded, including 32 under `src/age_group_prediction` a
 | Q13 | **Models: Fable 5.2 only for the complex sub-tasks** (realism verdicts, each step's design consult, the noise floor, section 7, the final review). Opus 5.5 for implementation and analysis; Sonnet 5.5 for mechanical work. Each sub-task names its model and has one stop the user can verify. | user, 2026-11-28 |
 | Q14 | The rerun is **two PRs**: PR-B (the candidate, after B2's check) and PR-C (notebook 04's views and the test look). `check_store.py` applies `git_commit == HEAD` per stage, so `tuning` is checked at B1's commit and `best_runs final` at C4's. | review |
 | Q15 | Everything runs inside the project in git-ignored folders with `~/.venvs/age-group-prediction/bin/python`; each check runs once, static checks before long runs; the user commits and pushes; commit and PR texts carry no Co-Authored-By or "Generated with" line; every choice goes in the question dialog, recommendation first. | workflow rules |
+| Q16 | **The failure analysis uses only what an analyst of real data can see**: the features, the true counts, the predictions and `neighborhood_id`. No hidden effect, simulator coefficient or config value enters an analysis or a conclusion. The simulator's truth appears only in one separate check per analysis, labelled "possible only in simulation", which validates the method. Replaces C2a's oracle and merges C2b into C2a. | user, 2026-12-02 |
 
 ## 2. What was simplified against the existing plans
 
@@ -203,15 +204,16 @@ Branch `feat/inspection-total-views` from `main` after PR-B. Scripts and CSVs in
   always shows under-prediction at the top (regression to the mean), so the same table is also
   grouped by the **predicted** value. Plus error by `n_apartments` quintile, household-size and
   median-age bins; the best and worst five buildings per model and what they share.
-- **C2a. The noise floor (S5d).** Extend `oracle()` to the cohorts and to the hidden effects:
-  expected counts per validation building (i) given features and the true effects, (ii) given
-  features only. Coefficients are read from the config or the simulator's own functions (the
-  script's hard-coded values go stale after steps 5–7); `simulate()` must keep the effects; the cap
-  at 10 is handled or its size shown. RMSE and bias beside both models; C1c's size-group table for
-  the oracle.
-- **C2b. Overdispersion and residuals.** Residual variance against the predicted mean beside the
-  simulator's own variance at that mean; how much of each model's residual the hidden effects
-  explain.
+- **C2a. The noise in the errors, from the residuals (S5d; Q16; C2b merged in).** Observable inputs
+  only. The squared error of a count grows with the predicted count as `a·ŷ + b·ŷ²`: counting noise
+  (`ŷ`), extra household noise (`(a − 1)·ŷ`), and what the whole building shares (`b·ŷ²`: unseen
+  factors or model error). Estimated on validation with neighborhood-bootstrap intervals: the error
+  against pure counting noise; how far the two models' errors agree; `a`, `b` and the three parts of
+  the total's squared error; the floor as a range; the part two buildings of one neighborhood share;
+  and where the error is larger than expected (standardised residuals by feature segment). Then one
+  labelled truth check in its own script: the simulator's expected counts given the features only
+  (coefficients from the simulator's own functions, the cap at 10 exact, checked by redrawing) and
+  its true `a`, `b` beside the estimates.
 - **C3a. SHAP answers and coverage.** Written answer with numbers: the waterfall's "mean
   prediction" is the building's `n_apartments` × one fixed background rate per cohort
   (`inspection/shap_values.py:140-155`) when the best run uses the exposure, so it changes per
@@ -234,13 +236,15 @@ Branch `feat/inspection-total-views` from `main` after PR-B. Scripts and CSVs in
   `best_runs final`, before any commit. Test scores into §9. No model, setting or selection change
   after this. PR-C; merge `main` into `docs/project-summary`; S4a and S4b can run.
 - **F1. Result figures** (before C6): PNGs from C's CSVs and the final run's tables.
-- **C6. Summary section 6** (S6a + S6b specs). Every number marked validation or test.
+- **C6. Summary section 6** (S6a + S6b specs). Every number marked validation or test. Beside the
+  first waterfall, the note of `MODEL_INSPECTION.md` §5: the "mean prediction" differs per building
+  because it is the building's `n_apartments` × one background rate per cohort (C3a's numbers).
 - **C7. Summary section 7** (S7a + S7b specs): which model when; why they fail (error against the
-  floor, size, hidden effects); why `n_apartments` ranks low; future steps (Model 3, a split by
+  estimated floor of C2a, size; Q16); why `n_apartments` ranks low; future steps (Model 3, a split by
   neighborhood with the random-split caveat, importance moving feature and exposure together).
 - **C8a, C8b.** Links and render; the whole-document review and the summary's PR (after the deck).
 
-For the deck: the bias chart, the size-group chart, model against the floor, one waterfall, the
+For the deck: the bias chart, the size-group chart, model against the estimated floor (C2a), one waterfall, the
 importance bar.
 
 ## 6. Part D: the stakeholder deck
@@ -293,8 +297,7 @@ cohort, over- or under-estimation · 12 what drives a prediction · 13 limits an
 | C1a | The validation table | Opus 5.5 | `feat/inspection-total-views` | scores equal `scores.csv` |
 | C1b | Distributions, bias | Sonnet 5.5 | same | two tables |
 | C1c | Size groups, ranges, bins, best/worst | Sonnet 5.5 | same | the tables; groups sum to n |
-| C2a | The noise floor | **Fable 5.2** | same | the redraw check; floor beside models |
-| C2b | Overdispersion, residuals | Opus 5.5 | same | one table, one chart |
+| C2a | The noise in the errors (C2b merged in) | **Fable 5.2** | same | the noise-parts table, the chart; the labelled truth check |
 | C3a | SHAP answers, coverage table | Opus 5.5 | same | base ÷ `n_apartments` constant |
 | C3b | Waterfall prototype, three arms; the C-stop dialog | Opus 5.5 | same | two figures; the dialog |
 | C4a | The total in notebook 04 | Opus 5.5 | same | 04 reads the B2 store, no click |
@@ -668,6 +671,405 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
   - **To do by the user:** tag `367bece` as `rerun-tuning` before the squash merge. Next: PR-B,
     merge `main` into `docs/project-summary` (§4 B2.4), then C1a (Opus 5.5).
 
+- **C1a (2026-12-01, Opus 5.5; plan, script and result reviewed by Fable 5.2): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1a/c1a_validation_table.py` runs
+  notebook 04 with no click, with `MLFLOW_TRACKING_URI` pointed at a copy of the store
+  (`c1a/mlflow_copy.db`). So the read cell rebuilds both best runs (`read_tuning_run`,
+  `rebuild_best_run`, refit on train), its guard `check_best_run` does not raise, and nothing
+  predicts the test part.
+  - **The table:** `validation_table.csv` has 305 rows, one per validation building, and 27
+    columns. These are the ids, the 10 model features, the true counts (three cohorts and the
+    total), both models' predicted counts, and the hidden effects `building_total_count_effect`,
+    `building_cohort_effect` and `neighborhood_total_count_effect`. No value is missing.
+  - **Check:** the scores computed from the CSV as read back equal each best run's validation
+    rows of `scores.csv` exactly (24 per model). The composite RMSE and MAE are 4.989348 and
+    3.462284 for `2d7a0556…`, and 4.912521 and 3.405754 for `aba4c8b3…`, as in B2.
+  - Next: C1b (Sonnet 5.5).
+
+- **C1b (2026-12-01, Sonnet 5.5; script reviewed by Fable 5.2 before its run): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1b/c1b_tables.py` runs notebook 04 with no
+  click on a copy of the store (`c1b/mlflow_copy.db`, the artifacts the real `mlartifacts`), and writes
+  `distributions.csv` (12 rows: train, val, test × three cohorts and the total) and `bias.csv` (8 rows:
+  two models × three cohorts and the total). `BootstrapEvaluator` is in `inspection/bootstrap.py`; the
+  script uses notebook 04's `bootstrap_evaluator` (1000 resamples, seed 42, groups `neighborhood_id`).
+  - **Checks (all pass):** each cohort's point bias equals the `bias` score in that best run's validation
+    rows of `scores.csv` exactly; the total's bias equals the sum of the cohorts'; the cohorts'
+    bootstrap statistics equal the `bias` rows of the notebook's `best_runs_val_scores_df` exactly;
+    part sizes 913 / 305 / 305. (The first run stopped at the last, added check, on a column name,
+    before any CSV was written; it was fixed and the script run again.)
+  - **Distributions:** children per apartment (total) is 0.842 train, 0.838 val, 0.883 test; the mean
+    total is 34.1 / 32.4 / 37.0, the maximum 198 / 133 / 240. Test is the heaviest part (SD 31.7 against
+    27.5 train), so its errors are likely larger than validation's.
+  - **Bias on validation** (predicted − true; 95% interval): independent cohorts, kindergarten −0.30
+    (−0.87, 0.25), elementary +0.26 (−0.34, 0.80), high school +0.43 (−0.19, 1.03), total +0.39
+    (−0.86, 1.67); total times probability, −0.23 (−0.78, 0.28), +0.31 (−0.26, 0.83), +0.37 (−0.29,
+    0.92), total +0.44 (−0.77, 1.59). Every interval contains 0: no bias is distinguishable from zero.
+  - **Fable 5.2 review of the result:** the biases and the validation distribution rows recomputed
+    from `validation_table.csv` match exactly; the total's bias is the sum of the cohorts' (to 1e-16).
+    Quantiles such as q90 = 19.6 are pandas' linear interpolation of integer counts. The total rows'
+    intervals have no external reference (the notebook's table has cohort rows only).
+  - Next: C1c (Sonnet 5.5).
+
+- **C1c (2026-12-01, Sonnet 5.5; script reviewed by Fable 5.2 before its run, result after): done.** On
+  `feat/inspection-total-views`. `.mlflow-check/summary/c1c/c1c_tables.py` runs notebook 04 with no click on a
+  copy of the store (`c1c/mlflow_copy.db`; it needs `MLFLOW_EXPERIMENT_NAME` and
+  `AGE_GROUP_MLFLOW_ARTIFACT_LOCATION` from `.env` as well as the URI; the first start stopped on the unset
+  name before any computation) and writes `size_groups_true.csv`, `size_groups_predicted.csv`,
+  `feature_bins.csv`, `extreme_buildings.csv`, `extreme_summary.csv`. Groups are equal-count (77/76/76/76;
+  quintiles 61), ties at a border split by row order, so neighbouring groups share border values.
+  - **Checks (all pass):** the groups of every table sum to 305 per model, cohort and feature; the overall
+    scores (three cohorts and the composite; RMSE, MAE, bias, wMAPE) equal each best run's validation rows of
+    `scores.csv` (tolerance 1e-9).
+  - **By the true value (total, independent cohorts / total times probability):** bias +4.63 / +4.53 in the
+    smallest quarter, −5.22 / −5.02 in the largest; RMSE 5.8 → 17.0 in both; wMAPE 0.48 → 0.21. Kindergarten:
+    +1.98 → −4.20 (wMAPE 1.37 → 0.29). The same pattern in every cohort: regression to the mean.
+  - **By the predicted value:** total bias +1.72, −0.47, −1.74, +2.02 (independent) and +1.85, −0.47, −1.69,
+    +2.07; no monotone trend. Not zero in the lowest quarter (≈ 3.7 standard errors, about 15% of that group's
+    mean total of 11.5); the top quarter's +2.0 is within its standard error (≈ 1.8).
+  - **Feature bins (total):** RMSE grows with size, 6.0 (14–24 apartments) → 15.9 (44–160), wMAPE flat
+    0.20–0.30; by household size 6.3 → 13.5 and by median age 13.7 (18–27) → 6.7 (34–45), the younger buildings
+    having more children. wMAPE is 0.21–0.27 in every bin.
+  - **Best and worst five:** the worst five are the same buildings in both models (B_000722, B_001512,
+    B_000027, B_000735, B_000864; errors −46.6 to +42.4), mean 82 apartments and 94 children against 39 and 32 for
+    all; 4 of 5 are `urban_renewal` and 4 of 5 have an existing school; the hidden effects are small
+    (largest: B_000864's building cohort effect −0.49 with 153 apartments, over-predicted by 35–42). The best five
+    are mid-sized (mean 25–35 apartments) and arbitrary (the 6th best is 0.29 against the 5th's 0.28).
+  - **Fable 5.2 review of the result:** all five CSVs recomputed from `validation_table.csv` with plain
+    pandas, equal (difference 0, the summary 7e-15); the true-value pattern is regression to the mean, not a
+    defect by itself.
+  - Next: C2a (Fable 5.2).
+
+- **C2a (2026-12-02, Fable 5.2; plan, both scripts and the results reviewed by Fable 5.2 subagents):
+  done; C2b merged in.** On `feat/inspection-total-views`. The first plan (an oracle from the true
+  hidden effects) was rejected by the user and replaced under Q16. Folder `.mlflow-check/summary/c2a/`.
+  - **Script 1, observable only** (`c2a_noise_from_residuals.py`; inputs: C1a's validation table
+    without its three effect columns; no simulator). With e = y − ŷ, the squared error is read as
+    `a·ŷ + b·ŷ²` (counting noise ŷ, extra household noise (a − 1)·ŷ, a part shared by the whole
+    building b·ŷ²: unseen factors or model error). a and b: least squares of e²/ŷ on [1, ŷ], the
+    total only; cohorts: a = 1 assumed. Intervals: 1000 resamples of neighborhoods, seed 42.
+    Outputs: `poisson_reference.csv`, `noise_parts.csv`, `cohort_shared_variance.csv`,
+    `variance_function.csv` and `.png`, `excess_by_segment.csv`. Checks: the 8 RMSEs equal C1c's
+    size-group table; every segmentation sums to 305.
+  - **What the data alone shows** (independent cohorts / total times probability; 95% interval):
+    - Total RMSE 10.70 / 10.62 against 5.73 for pure counting noise; the squared error is 3.5 / 3.4
+      times the Poisson one (2.7–4.3). Cohorts 1.9–2.7 / 1.9–2.4.
+    - The error is not specific to a model: residual correlation 0.989 (total); the models' squared
+      difference is 2.2% of the squared error (3–5% per cohort). Both use the same features, so this
+      says nothing about signal both miss.
+    - A building-level part exists: b = 0.037 (0.015–0.062) / 0.039 (0.018–0.065), a spread of about
+      19% between a building and its prediction. a = 1.73 (1.00–2.49) / 1.58 (0.85–2.37) is poorly
+      measured; a and b trade off.
+    - Parts of the total's squared error: counting 29% (23–37), extra household 21% (0–45), shared by
+      the building 50% (24–73); the other model 29 / 17 / 54.
+    - **The floor is a range, not a number:** total RMSE 5.73 (counting only), 7.5 (5.6–9.3) / 7.2
+      (5.2–9.1) with household noise, up to the models' 10.7. The data cannot say how much of the
+      building's part is unseen factors and how much model error.
+    - The neighborhood's part is not measurable: s_n = 0.007 (−0.004, 0.019) / 0.004 (−0.006, 0.015)
+      on 311 pairs; the interval holds zero and also up to half of b.
+    - Cohorts (a = 1): b is 0.11 / 0.10 kindergarten, 0.05 elementary, 0.085 high school, against
+      0.05 for the total on the same footing: kindergarten and high school vary more than the total.
+    - Segments (44 intervals per model, about 2 outside by chance; 7 outside in both models, in
+      overlapping segments): no segment has more spread than expected. Both models over-predict at
+      the low end by about a third of a standard deviation (lowest quarter of the prediction,
+      smallest households, no school, oldest neighborhoods), and the spread there is below the
+      fitted curve (lowest tenth: squared error 8.9 against counting noise 9.1). The data alone
+      cannot tell a model bias from this draw.
+    - The conclusions as drafted before script 2 ran are in `conclusions_before_truth.md`; the
+      result review found three of them stronger than their intervals (the neighborhood part "is
+      building-specific", the low-end over-prediction "is reducible", cohorts against the total's
+      fitted b). The wording above is the corrected one.
+  - **Script 2, possible only in simulation** (`c2a_truth_check.py`; validates the method). The
+    expected counts given the features only: linear parts from `compute_log_mu`, `compute_theta`
+    and `cohort_probabilities`, the cap at 10 exact (it removes 0.048% of the expected total), the
+    hidden effects averaged out by quadrature with the config's SDs; no coefficient typed.
+    - Identity check: the simulator's features, room shares, counts and effects equal the table.
+    - Redraw check (2000 redraws, the simulator's own samplers): RMS(redraw mean − expected) for the
+      total 1.04, 0.54, 0.27 at R = 125, 500, 2000; |z| > 2 in 3.3–7.9% of buildings (buildings of a
+      neighborhood share an effect within a redraw); drift z between −0.42 and 0.12.
+    - **The true features-only floor on this draw:** composite RMSE 4.879, total 10.552. The models
+      are 2.3% / 0.7% above it (composite) and 1.4% / 0.7% (total). Over redraws the floor is 5.07
+      (4.58–5.73) composite and 11.62 (10.01–13.74) total: this validation draw is a quiet one.
+    - So the truth sits at the top of script 1's range: nearly all of the building's part is unseen
+      factors. Estimates against truth: a 1.73 / 1.58 against 1.39; b 0.037 / 0.039 against 0.053;
+      household floor 7.5 / 7.2 against 6.84; counting floor 5.73 against 5.80; building share
+      50% / 54% against 38% / 34% removed by the true effects. All inside their intervals.
+    - **Missed:** s_n. The truth, 0.0198 (37% of b), lies above both intervals. The pair estimator
+      gives 0.003 even around the true expected counts on this draw: 311 pairs are too few and the
+      bootstrap interval is too narrow.
+    - The low-end over-prediction is mostly the draw: the true expected counts over-predict the same
+      segments (z −0.22 to −0.31 against the models' −0.21 to −0.39; total bias +1.27 against +0.39
+      and +0.44). The models' own part is +0.1 to +0.6 children, not distinguishable from zero.
+    - The features-only floor is not a strict floor under the random split: the models' deviations
+      from the true expected counts correlate with the hidden neighborhood effect (0.17 / 0.24;
+      the reviewer's reading, not tested further).
+  - **Run note:** script 2 ran twice. The first run went out before the review's fixes were applied
+    (a failed patch step in a chained command); its output is kept as
+    `c2a_truth_check_run1_before_fix.out`. Identity, cap, redraw and floor lines are identical in
+    both; only three truth rows of the comparison changed.
+  - **For C7 and the deck:** from the data alone, "about 29% of the squared error is counting noise
+    and the floor lies between 5.7 and the models' 10.7 (total RMSE)". "The models are within about
+    2% of the best possible" is a simulation-only statement and must be labelled so (Q16).
+  - **Added at the user's ask (2026-12-02):** the explanation of why a waterfall's "mean prediction"
+    differs per building is now a note in `docs/MODEL_INSPECTION.md` §5 (from reading
+    `shap_values.py`; C3a confirms it with numbers), and C6 carries it into the summary's section 6.
+    The summary itself is on `docs/project-summary` and is written at C6.
+  - Next: C3a (Opus 5.5).
+
+- **C3a (2026-12-02, run on Fable 5.2; plan, script and result reviewed by Fable 5.2 subagents):
+  done.** On `feat/inspection-total-views`. `.mlflow-check/summary/c3a/c3a_shap_base.py` runs
+  notebook 04 with no click on a copy of the store (`c3a/mlflow_copy.db`) and calls `ShapExplainer`
+  as the notebook's own cell does: the notebook's 100 validation rows against its 50 training
+  background rows, both best runs (both `lgbm_poisson` with the exposure), fitted on train. Outputs:
+  `base_rate.csv`, `base_absorbs.csv`, `worked_buildings.csv`, `coverage.md`. Only observable
+  inputs (Q16); no simulator truth is used, so there is no "possible only in simulation" check.
+  Nothing predicts the test part.
+  - **Why the waterfall's "mean prediction" differs per building.** It is the building's
+    `n_apartments` × one background rate per cohort. The rate is the mean prediction per apartment
+    over the 50 background rows:
+
+    | Children per apartment | kindergarten | elementary | high school | total |
+    |---|---|---|---|---|
+    | independent cohorts | 0.2340 | 0.3334 | 0.3119 | 0.8793 |
+    | total times probability | 0.2351 | 0.3408 | 0.3146 | 0.8905 |
+
+    On all 100 explained rows the SHAP base ÷ `n_apartments` equals this rate (minimum = maximum,
+    relative spread below 1e-9), per model and cohort. So the total's base runs from 12.3 children
+    (14 apartments) to 102.9 (117 apartments), 12.5 to 104.2 for the other model. Base + bars
+    equals the prediction (largest difference below 1e-6). For the other validation buildings
+    (up to 160 apartments) the script checks the smallest and the largest size by direct prediction;
+    in between it follows from the code: the prediction is the rate × the exposure
+    (`count_model.py:139-140`) and every synthetic row is predicted at the building's own exposure
+    (`shap_values.py:122-124`).
+  - **Ten bars, not nine, and no "other" bar.** `X` has ten columns: nine features and
+    `n_apartments`, which is also the exposure. The notebook's `waterfall_figure` draws ten bars,
+    one per column, for each cohort and the total, both models (checked on one building; the
+    function has no folding code). This plan's "nine features" (§5 C3a) should read ten columns.
+  - **What the base absorbs: the exposure role of `n_apartments`.** Of the differences between
+    buildings' predicted totals, 61% come from size × the constant rate (the base) and 39% from the
+    bars, in both models (cohorts: kindergarten 42% / 40%, elementary 59% / 60%, high school
+    61% / 58%). The base moves the total by 11.8 / 12.0 children on average (mean distance from
+    its mean). The largest bar, `avg_household_size`, moves it by 7.8 / 8.9; the `n_apartments`
+    bar by 0.11 / 0.16, rank 9 / 8 of 10 (rank 8 to 10 in every cohort). So the size effect in the
+    base is about 105 / 75 times the `n_apartments` bar and, on average, larger than the largest bar: `n_apartments` ranks
+    low in SHAP because its main effect is not in a bar.
+  - **Three buildings (total, independent cohorts):** 14 apartments, base 12.3, bars −2.7,
+    predicted 9.6 (true 13); 32 apartments, base 28.1, bars −1.6, predicted 26.6 (true 15); 117
+    apartments, base 102.9, bars −85.1, predicted 17.8 (true 11). In the last one the waterfall
+    starts at 103 and the bars take back 85: most of what the bars show there is the size
+    being undone, not the building being explained. C3b's fixed-base waterfall addresses this.
+  - The note in `docs/MODEL_INSPECTION.md` §5 holds as written; it is unchanged.
+  - **Coverage** (`c3a/coverage.md`, read from notebook 04, with line references). "Logged" = an
+    MLflow figure (the best-runs run on validation, the final run on test); "menu" = shown in the
+    notebook only. The composite is a metric averaged over the cohorts, not the total.
+
+    | Figure | Val: total | Val: composite | Val: each cohort | Test: total | Test: composite | Test: each cohort |
+    |---|---|---|---|---|---|---|
+    | Forest | none | logged | logged | none | logged | logged |
+    | Ridge | none | logged | logged | none | logged | logged |
+    | Permutation importance | none | logged | logged | none | logged | logged |
+    | SHAP beeswarm | none | none | logged | none | none | logged |
+    | SHAP waterfall | none | none | none | logged (5 worst); menu (best or worst k) | none | menu |
+    | Counts histogram | none | none | none | logged | none | menu |
+    | Counts scatter | none | none | none | logged | none | menu |
+    | Cohort-shares bars | none | none | none | none | none | logged (all); menu (one neighborhood) |
+
+    Forest and ridge are logged for RMSE only (the other five metrics: menu). The total has no
+    forest, ridge, permutation or beeswarm figure on either part (Q9), and validation has no
+    waterfall or counts figure. Logged counts 18 and 33, as `check_store.py` expects; the figure
+    names equal those of the best-runs and final runs in `.mlflow-check/e/first_eval/` (older
+    data, same file-name code).
+  - Next: C3b (Opus 5.5).
+
+- **C3b (2026-12-02, Opus 5.5; plan, script and result reviewed by Fable 5.2 subagents): done; the
+  C-stop decided.** On `feat/inspection-total-views`. `.mlflow-check/summary/c3b/c3b_waterfalls_and_arms.py`
+  runs notebook 04 with no click on a copy of the store (`c3b/mlflow_copy.db`), both best runs
+  fitted on train, validation only. Outputs: `waterfalls.html`, `waterfall_buildings.csv`,
+  `arms.csv`. Only observable inputs (Q16); no simulator truth, so no "possible only in
+  simulation" check. Nothing predicts the test part.
+  - **Two waterfall prototypes** (the notebook's 100 SHAP rows, 50 training background rows):
+    (1) a fixed base, an average-size building (44.5 apartments, the background's mean) at the
+    background rate: 39.16 / 39.66 children for every building, then a "building size (more
+    apartments, same rate)" bar, rate × (n − 44.5), next to "n_apartments (effect on the rate)",
+    then the other nine bars; (2) children per apartment: `ShapExplainer` without an exposure,
+    from the background rate (0.879 / 0.890) to prediction ÷ `n_apartments`. Checked on all 100
+    rows and four counts: each sums to its prediction (1e-6), and the count's bars are
+    `n_apartments` × the rate's bars (to 1e-6) (the SHAP of a count at a fixed exposure is linear in it).
+  - **The three buildings (total, independent cohorts; total times probability in brackets):** B_000407 (117
+    apartments, true 11): fixed base 39.2, size bar +63.7, `n_apartments` bar −0.65, other nine
+    −84.4, predicted 17.8; per apartment 0.879 → 0.152 (0.139). B_001054 (14): size bar −26.9,
+    per apartment 0.879 → 0.686. B_000512 (32): size bar −11.0, 0.879 → 0.830. The fixed base keeps
+    large opposing bars for a big building, because the size is priced at the average rate and the
+    other bars at the building's own size; the per-apartment version puts every building on one
+    scale.
+  - **The arms of `n_apartments`** (best runs' hyperparameters, refit on train; paired differences
+    against "both", neighborhood bootstrap over the 133 validation neighborhoods, 1000 replicates,
+    95% interval). Composite RMSE, both = 4.989 / 4.913 (total 10.70 / 10.62, equal to C2a):
+    - The feature, given the exposure (exposure only − both): +0.014 (−0.016, 0.049) / −0.013
+      (−0.040, 0.017); total +0.008 / −0.052, intervals hold 0. No RMSE gain; in total times
+      probability exposure only is slightly better on MAE and wMAPE (composite MAE −0.019
+      (−0.035, −0.001), total MAE −0.071 (−0.132, −0.005); 7 of its 25 intervals exclude 0, all
+      correlated, none in independent cohorts).
+    - The exposure, given the feature (feature only − both, untuned refit): RMSE +0.20 (−0.03,
+      0.47) / −0.004 (−0.16, 0.14), but deviance excludes 0 in both models and MAE in
+      independent cohorts only: composite deviance +0.166
+      (0.074, 0.281) / +0.080 (0.008, 0.156), total MAE +0.50 (0.10, 0.94) / +0.28 (−0.07, 0.65).
+      The tuned no-exposure studies score 5.117 / 4.961 (no paired interval; in total times
+      probability the untuned refit, 4.909, beats it).
+    - Neither role: composite RMSE +2.09 / +1.94, total RMSE 17.96 / 17.61 against 10.70 / 10.62.
+    - So: size is essential in some role; either role alone recovers almost all of the RMSE gain,
+      and the exposure is still better on deviance (both models) and MAE (independent cohorts). Given the exposure, the feature role
+      adds nothing measurable, consistent with its small SHAP bar (C3a: rank 8–10). One split, one
+      seed, 305 buildings; "exposure only" has no tuned counterpart.
+  - **The C-stop dialog (the user's answers):**
+    - Views into notebook 04, beside Q9's total metrics, beeswarm and permutation: **bias with
+      intervals** per cohort and total (C1b), **size groups by the predicted value** (C1c), and the
+      **per-apartment waterfall** replacing the count waterfall, on **validation and test** (test:
+      the five worst, as logged today). Not added: the error against counting noise (C2a), the
+      fixed-base waterfall, the arms table (a section 7 finding). The user's rule: show only what
+      adds to the understanding. Validation, because every decision is made there; test once, as
+      the report.
+    - Model change before the test look: the user's rule, "only if consistently better and
+      explainable". Asked twice: the first question said "one interval among about 50", which the
+      result review corrected (7 of total times probability's 25 exposure-only intervals exclude 0,
+      none of independent cohorts'); asked again with the corrected numbers. Exposure only is
+      slightly better in total times probability (MAE −0.56% composite, −0.93% total; RMSE −0.013,
+      interval holding 0), not in independent cohorts (RMSE +0.014). Untuned, under 1%, on the
+      validation part that picked the hyperparameters, one model only. **No change**; the best runs
+      stand. "n_apartments as the exposure only" goes to section 7 as a finding and a future step.
+  - Next: C4a (Opus 5.5); C4b adds the chosen views.
+
+- **C4a (2026-12-02, Opus 5.5; plan, diff and script reviewed by Fable 5.2 subagents): the total
+  in notebook 04 (Q9).** On `feat/inspection-total-views`. The total (the cohorts' row sum) is one
+  more "cohort", `total`, in 04's own cells after the read; the copied cells, `METRICS`, `COHORTS`
+  and the read's `compute_metrics` outputs are unchanged, so the guard still accepts the B2 store.
+  The section 5 intro, 04's own markdown before the read, names the total too.
+  - One new cell: `TOTAL_METRICS` (the five count metrics; no log loss, which scores the split
+    into cohorts), `total_of` and `score_total` (the score and its neighborhood bootstrap, one
+    seed, so the replicates pair with the cohorts'). The validation and test cells append the
+    total's rows to the scores and the replicates; the tables, the paired difference, the forest
+    and the ridge carry them (a cohort has a row only for the metrics it is scored on). The
+    permutation importance gets `importance_metrics["total"]` (the selection metric on the row
+    sums); the beeswarm draws the cohorts' SHAP values summed for `total`. The tables',
+    permutation and beeswarm menus offer the total; the defaults are unchanged. The test reading
+    and waterfall menus keep the cohorts and the composite (C4b's views).
+  - The user's choice (dialog): the total goes into the tables and figures only; the logged
+    metrics stay the composite's 54.
+  - Logged at C5's click, after C4a: 54 / 54 metrics and 3 / 7 tables as before, the score tables
+    58 rows (were 48) and the difference tables 29 (were 24), **22 / 37 figures** (were 18 / 33:
+    per part and model a total permutation figure and a total beeswarm). `checks/check_store.py`
+    (l.168-169) and `docs/MLFLOW_RUNS.md` (l.161, 638, 641) still say 18 / 33: C4b updates them,
+    with its own views. The waterfall still names the total "composite" (C4b replaces it).
+  - Checks, each once: ruff (no new finding; the 14 in untouched cells are at `HEAD` too); the
+    notebook's tests, 34 passed (new: the total's scores and pairing, `build_dataset_figures`'
+    22 paths, the ridge without a metric, the total beeswarm, the menus).
+    `.mlflow-check/summary/c4a/c4a_read_check.py` on a copy of the store (`c4a/mlflow_copy.db`,
+    the 24 tuning runs), no click: the read passes; the total's validation RMSE 10.6971 /
+    10.6249 with intervals (9.2146, 12.0948) / (9.1677, 11.9954), equal to C3b's `.out`; the total's bias
+    equals the cohorts' summed on every replicate; `importance_metrics["total"]` equals the table's
+    RMSE exactly; one real permutation of the total runs on validation; the paired difference of
+    the total, RMSE −0.072 (−0.389, 0.254), holds 0; the copy still holds only the 24 tuning runs.
+    Nothing predicts the test part. Only observable inputs (Q16); no simulator truth.
+  - Next: C4b (Opus 5.5).
+
+- **C4b (2026-12-02, Opus 5.5; plan and script reviewed by Fable 5.2, the diff by Opus 5.5, the
+  results checked by Fable 5.2): the C-stop's views in notebook 04.** On
+  `feat/inspection-total-views`. Only 04's own cells after the read (and the section 5 intro);
+  the copied cells, `METRICS`, `COHORTS` and the read's outputs are unchanged.
+  - The user's answers (dialog): **"composite" names only the composite metric** (over the three
+    cohorts' cells), **"total" the row-sum count**, everywhere; the waterfall is **per apartment
+    for every cohort and the total**, the buildings ranked on the count it explains; logged: the
+    size groups in both runs and the test's 5 worst waterfalls (per apartment, ranked on the
+    total); the validation waterfall and the bias tables are shown only (the bias and its
+    interval are in the logged score tables).
+  - One definitions cell: `build_bias_table` (reads the bias rows of the cohorts and the total
+    from a scores table, never recomputes), `build_size_groups_table` (4 equal-count groups by
+    the predicted count, ties by row order, as C1c; n, `pred_min`, `pred_max`, RMSE, MAE, bias,
+    wMAPE), `score_buildings` (each building on its own cells: cohorts, composite, total; it
+    replaces the test reading's inline loop). The validation scoring cell also returns
+    `best_runs_val_predictions`.
+  - Validation, no click: `best_runs_val_bias_df`, `best_runs_val_size_groups_df`, the menus
+    `best_runs_waterfall_cohort` and `best_runs_waterfall_buildings` (the 100 explained rows,
+    worst first by `selection_metric`); after the click, `best_runs_waterfall_figures`. Test,
+    after its click: `test_bias_df`, `test_size_groups_df`.
+  - `waterfall_figure` per apartment: values, base, prediction and truth ÷ the building's
+    exposure (`n_apartments`); with the exposure the base is the background rate, the same for
+    every building (C3a). Menus renamed: the waterfalls' and the count figures' "composite"
+    (the total) is "total"; the reading table offers the total too (`test_building_scores`
+    gains its rows; the reading shows `total_true`, `total_predicted`). The final run ranks its
+    5 worst on the total.
+  - Logged at C5's click: **54 / 54 metrics, 4 / 8 tables** (+ `best_runs_val_size_groups`,
+    `test_size_groups`), **22 / 37 figures**. `checks/check_store.py` expects these and each
+    size-groups table by name; `docs/MLFLOW_RUNS.md` (counts, table and figure lists) and
+    `docs/MODEL_INSPECTION.md` §5 (the waterfall per apartment) updated.
+  - Checks: ruff check, 14 findings, all in untouched cells, as at `HEAD` (C4a's 14); ruff
+    format, the one hunk in new code fixed, the others exist at `HEAD` (the format diff was
+    viewed a second time, its first output having been cut). The notebook's tests
+    (`tests/characterization/test_model_inspection_notebook.py`), 37 passed; run again after
+    the review's fixes, 37 passed (new: the bias table, the size groups, `score_buildings`, the
+    per-apartment waterfall, the logged tables and the total's ranking, the validation menu's
+    worst building, the total's bias against the row sums).
+  - `.mlflow-check/summary/c4b/c4b_read_check.py` on a copy of the store
+    (`c4b/mlflow_copy.db`), no click, once: the read passes; nothing behind a button ran;
+    `best_runs_val_bias_df` equals C1b's `bias.csv` and `best_runs_val_size_groups_df` equals
+    C1c's `size_groups_predicted.csv` (largest difference 0 on every column); B_000407's
+    per-apartment waterfall equals C3b's version 2 within 1e-6 (total 0.8793 − 0.7272 = 0.1521 /
+    0.8905 − 0.7519 = 0.1386; kindergarten 0.0318 / 0.0300), and base ÷ `n_apartments` is one
+    rate on all 100 rows; the menu's worst kindergarten building is B_000895 (|error| 23.40 /
+    23.29); the copy holds only the 24 tuning runs. The script built its own SHAP explanation
+    and called `waterfall_figure`: the function is checked, the click cell is not. Only
+    observable inputs (Q16); no simulator truth. Nothing predicts the test part: the test views
+    are checked by unit tests on synthetic data only.
+  - The review's points not taken (outside C4b's views): one ranking helper for the three
+    places that rank buildings; the menus offering "total" are labelled "Cohort" (C4a's too);
+    the test selection's scores table has no total row.
+  - Next: C5 (the user clicks; Sonnet 5.5).
+- **C5, the test look (2026-12-02; the user clicked, once; Sonnet 5.5).**
+  - Done at HEAD 3681b14 (tree clean, `git_dirty` false on both runs). "Logged the best runs' run:
+    54 metrics, 4 tables, 22 figures." then "Logged the final run: 54 metrics, 8 tables, 37
+    figures." Run ids: best runs' run `5d300d28b23642d3a1532339c2472a3d`, final run
+    `f1b7b2aab52d4b1e824296fe1e3fb9ea`. No model, setting or selection changed (Q7).
+  - `checks/check_store.py` on `.mlflow-check/summary/c5/mlflow_copy.db`, stages `best_runs final`,
+    once: **FAILURES: 0** (`c5/check_store.out`). The numbers below are `c5/c5_numbers.py`'s output
+    (`c5/c5_numbers.out`; the script was reviewed by Fable before its one run); observable inputs
+    only (Q16). Notation: independent cohorts (IC) / total times probability (TP); [95% interval].
+  - Environment: `.venv` is offloaded to iCloud (15,030 dataless files) and hangs `uv run`; the
+    notebook ran from a fresh env `.mlflow-check/venv-nb.nosync` (`UV_PROJECT_ENVIRONMENT=...`).
+    Marimo 0.24.0 there rewrote notebook 04 (version line, return lists, wrapping; no logic) after
+    the clicks; restored to HEAD. Figure browser (read-only): `c5/browse_figures.py`.
+  - **Composite RMSE:** validation 4.989 / 4.913; **test 5.759 [4.795, 6.735] / 5.740 [4.742,
+    6.769]**. Composite MAE: validation 3.462 / 3.406; test 3.806 / 3.762. Composite wMAPE:
+    validation 0.320 / 0.315; test 0.308 / 0.305.
+  - **Total RMSE:** validation 10.697 [9.215, 12.095] / 10.625 [9.168, 11.995]; **test 13.787
+    [10.777, 16.804] / 13.910 [10.756, 17.032]**. Total MAE: validation 7.654 / 7.623; test 8.593 /
+    8.556. Total wMAPE: validation 0.236 / 0.235; test 0.232 / 0.231. The test RMSE is larger than
+    validation (the intervals overlap); the test wMAPE is not (on test, the group RMSE rises 4.7 → 23.4 with the predicted total while the group wMAPE stays 0.21–0.26).
+  - **Bias:** test composite −0.620 [−1.302, −0.029] / −0.670 [−1.402, −0.096] (validation +0.129 /
+    +0.148, intervals contain 0); test total −1.860 [−3.907, −0.087] / −2.009 [−4.205, −0.288]
+    (validation +0.386 / +0.444, intervals contain 0). On test the models under-predict, and the
+    composite and total intervals exclude 0 (validation: they did not).
+  - **Paired difference TP − IC** (negative favours TP), composite: test RMSE −0.019 [−0.104, 0.068]
+    (validation −0.077 [−0.184, 0.022]); test Poisson deviance −0.036 [−0.086, 0.014] (validation
+    −0.079 [−0.135, −0.030]); test log loss −0.00180 [−0.00309, −0.00051] (validation −0.00251
+    [−0.00449, −0.00077]). Total: test RMSE +0.123 [−0.181, 0.418] (validation −0.072 [−0.389,
+    0.254]); test MAE −0.037 [−0.225, 0.140]. Of the composite and total rows, only the composite
+    log loss excludes 0 on both parts; the RMSEs do not: the two models are not told apart by RMSE
+    on the test part either.
+  - **Size groups of the total** (4 equal-count groups by the predicted total; test, IC / TP):
+    RMSE 4.715 / 4.770, 7.338 / 8.133, 11.736 / 11.380, **23.424 / 23.617**; bias −0.265 / −0.297,
+    −1.089 / −1.841, −1.696 / −0.728, **−4.412 / −5.191**; wMAPE 0.256 / 0.257, 0.244 / 0.246, 0.240
+    / 0.247, 0.219 / 0.213. Validation largest group: RMSE 15.632 / 15.698, bias +2.017 / +2.065
+    (first groups 4.538 / 4.525). The largest-predicted-total group (predicted 43–185 IC / 43–179 TP)
+    carries the test RMSE and its bias turns negative; the test wMAPE stays 0.21–0.26 on every group.
+  - **The five worst test buildings** (by |total error|, the final run's ranking; the same five for
+    both models, in the same order): B_000721 (N_070, 160 apartments, true 240, predicted 154.2 /
+    149.1), B_001094 (N_108, 81, true 173, 90.8 / 91.7), B_000197 (N_021, 88, true 172, 104.3 /
+    100.2), B_001513 (N_149, 134, true 187, 131.5 / 134.1), B_000963 (N_096, 39, true 120, 72.5 /
+    72.5). All five are under-predicted (errors −85.8 … −47.5 IC; −90.9 … −47.5 TP); they average
+    100.4 apartments.
+  - Not changed after the look: notebooks, models, settings, selections (Q7). The waterfall title
+    with the counts, and a typical building for the deck's one waterfall, go to F1/C6.
+  - Next: F1 (Sonnet 5.5, on `docs/project-summary` after PR-C).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
@@ -675,7 +1077,7 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
 - B: `check_store.py` 0 failures for `tuning`; the §9 recipe exact; no best value on a range edge
   (or the edge is recorded and judged).
 - C: C1a's scores equal `scores.csv` exactly; every grouping sums to the validation count; C2a's
-  redraw mean converges; C4a's script run passes the read; C5: `check_store.py` 0 failures for
+  RMSEs equal C1c's and its truth check's redraw mean converges; C4a's script run passes the read; C5: `check_store.py` 0 failures for
   `best_runs final`.
 - D: every results number found in the summary, every EDA number in the figure script's output; the
   .pptx opens and each figure renders.

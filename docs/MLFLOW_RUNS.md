@@ -158,7 +158,7 @@ exception (identical across one store, logged as a filter or a grouping across s
 | more tags | `model`, `family` (`<total>+<probability>` for Model 2) | `best.<model>`: each best run's study name; `best.<model>.run_id`: its tuning run's id | the same; `final=true` |
 | more parameters | the run's settings (`family` or `total_family` and `probability_family`, `use_exposure`, Model 1's sharing flags), `study_seed`, `best.<name>` per best parameter: 10 + `best.*` (Model 1), 9 + `best.*` (Model 2) | `selection_metric`: 6 in all | the same 6 |
 | metrics | 19 (§5) | 54 (§5) | 54 (§5) |
-| artifacts | `trials.csv`, `best_params.json`, `components.json`, `search_space.json`, `config.json`, `settings.json`, `scores.csv`, `study/<study name>.log`, `figures/optimization_history.html`, `figures/slice.html`, `figures/param_importances.html` | `settings.json`, 3 tables in `tables/`, 18 figures in `figures/`, `best_params/<model>.json`, `components/<model>.json` | the same, with 7 tables and 33 figures |
+| artifacts | `trials.csv`, `best_params.json`, `components.json`, `search_space.json`, `config.json`, `settings.json`, `scores.csv`, `study/<study name>.log`, `figures/optimization_history.html`, `figures/slice.html`, `figures/param_importances.html` | `settings.json`, 4 tables in `tables/`, 22 figures in `figures/`, `best_params/<model>.json`, `components/<model>.json` | the same, with 8 tables and 37 figures |
 | inputs (context: name) | `training`: `train`, `validation`: `val` | the same | `training`: `train_val`, `testing`: `test` |
 
 - **The metrics are logged last,** after every artifact and input: a run that fails while
@@ -180,26 +180,32 @@ exception (identical across one store, logged as a filter or a grouping across s
     (`config_hash` stands for it as a parameter);
   - `study/<study name>.log` is the study's Optuna journal (§7 reads it);
   - `components.json` and `components/<model>.json` hold the components' `to_dict()`.
-- **The best runs' tables:** `best_runs_val_scores`, `best_difference`, `importance`. The
-  24 tuning runs' own tables are not repeated: each tuning run holds its `trials.csv`,
+- **The best runs' tables:** `best_runs_val_scores`, `best_difference`, `importance`,
+  `best_runs_val_size_groups`. The 24 tuning runs' own tables are not repeated: each tuning run holds its `trials.csv`,
   `scores.csv` and `components.json`.
 - **The final run's tables:** `test_scores`, `test_difference`, `val_against_test`,
-  `test_importance`, `test_buildings`, `test_building_scores`, `test_shap_values`.
+  `test_importance`, `test_buildings`, `test_building_scores`, `test_size_groups`,
+  `test_shap_values`. The score tables have a row per cohort, the composite and the total
+  (the cohorts' row sum). `test_building_scores` scores each building on its own cells, per
+  cohort, for the composite and for the total. `best_runs_val_size_groups` and
+  `test_size_groups` put the buildings in 4 equal-count groups by their predicted count, per
+  model, cohort and total: each group's size, predicted range, RMSE, MAE, bias and wMAPE.
   `test_shap_values` has a row per model, test building and cohort: `model`, `building_id`,
   `cohort`, `base_value`, then a SHAP value per feature (the base plus the values is the
-  cohort's prediction). The features' own values and the counts are in `test_buildings`,
-  joined on `model` and `building_id`.
+  cohort's prediction, in children). The features' own values and the counts are in
+  `test_buildings`, joined on `model` and `building_id`.
 - **The figures:**
   - the forest and the ridge of the selection metric, for the two runs and for their
     difference;
-  - per model, the permutation figure of the composite and of each cohort, and the beeswarm
-    of each cohort;
+  - per model, the permutation figure of the composite, of each cohort and of the total, and
+    the beeswarm of each cohort and of the total;
   - the final run adds the two count figures of the total per model, the shares bars of
-    every test building, and per model the waterfalls of the total for its 5 worst test
-    buildings by the selection metric on the composite
+    every test building, and per model the waterfalls of the total, per apartment, for its 5
+    worst test buildings by the selection metric on the total
     (`figures/test_waterfall_<model>_total_<rank>_<building_id>.html`, rank 1 the worst). Any
     other building's or cohort's waterfall is rebuilt from `test_shap_values`: the cohort's
-    row, or the three cohorts' rows summed for the total.
+    row, or the three cohorts' rows summed for the total, divided by the building's
+    `n_apartments` for the per-apartment view.
 - **The tables are CSV at 6 significant digits,** for reading in the UI. The exact values are
   in the journal, `best_params`, the `best.*` parameters and a tuning run's `scores.csv`.
 
@@ -635,10 +641,10 @@ says. Run every command from the repository root.
 
 5. **Click "Inspect the best runs"** (the bootstrap, the permutation importance and SHAP:
    a few minutes). Under the section's last cell: "Logged the best runs' run: 54 metrics,
-   3 tables, 18 figures."
+   4 tables, 22 figures."
 
 6. **Click "Evaluate on the test part"** (the one look; a few minutes). Under the
-   notebook's last cell: "Logged the final run: 54 metrics, 7 tables, 33 figures."
+   notebook's last cell: "Logged the final run: 54 metrics, 8 tables, 37 figures."
 
 7. **Check that nothing is logged twice:**
    - reopen `03` (step 2's command; its setup cells run by themselves) and click a Tune button
