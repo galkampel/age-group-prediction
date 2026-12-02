@@ -844,6 +844,35 @@ def test_the_read_cell_records_each_models_best_run(
         (model_name, record["family"], record["use_exposure"])
         for model_name, record in best_runs.items()
     ]
+    # C4a (Q9): the total's rows after the cohorts' and the composite's, one
+    # per count metric; the other rows are the record's validation scores in
+    # their order. The total's replicates pair with the cohorts': on the same
+    # rows the total's bias is the sum of the cohorts' biases.
+    scores_df = defs["best_runs_val_scores_df"]
+    cohorts = defs["COHORTS"]
+    for model_name, record in best_runs.items():
+        rows = scores_df[scores_df["model"] == model_name]
+        assert list(rows["cohort"].unique()) == [*cohorts, "composite", "total"]
+        np.testing.assert_array_equal(
+            rows.loc[rows["cohort"] != "total", "score"].to_numpy(),
+            record["scores"].loc["val", "score"].to_numpy(),
+        )
+        total = rows[rows["cohort"] == "total"].set_index("metric")["score"]
+        assert list(total.index) == [metric.name for metric in defs["TOTAL_METRICS"]]
+        predictions = record["model"].predict(val.X, exposure=val.exposure)
+        assert total["rmse"] == pytest.approx(
+            defs["root_mean_squared_error_loss"](
+                val.Y.sum(axis=1), predictions.sum(axis=1)
+            ),
+            rel=1e-12,
+        )
+        replicates = defs["best_replicate_scores"][model_name]
+        np.testing.assert_allclose(
+            replicates[("total", "bias")],
+            sum(replicates[(cohort, "bias")] for cohort in cohorts),
+            rtol=1e-12,
+            atol=1e-12,
+        )
     assert "importance_df" not in defs
     assert "test_scores_df" not in defs
     with _environment(tuning_store["environment"]):
@@ -1160,10 +1189,95 @@ def test_the_best_runs_tables_show_the_composite_and_every_metric_by_default(
     cohort = notebook_defs["best_runs_cohort"]
     metrics = notebook_defs["best_runs_metrics"]
     metric_names = [metric.name for metric in notebook_defs["METRICS"]]
-    assert list(cohort.options) == [*notebook_defs["COHORTS"], "composite"]
+    assert list(cohort.options) == [*notebook_defs["COHORTS"], "total", "composite"]
     assert cohort.value == "composite"
     assert list(metrics.options) == metric_names
     assert list(metrics.value) == metric_names
+
+
+def test_the_total_is_scored_on_the_cohorts_row_sums(notebook_defs: dict) -> None:
+    # C4a (Q9): the total, the cohorts' row sum, on every count metric (no log
+    # loss); its bootstrap draws the cohorts' rows (one seed), so on each
+    # replicate its bias is the sum of theirs. The permutation importance's
+    # total scores the selection metric on the row sums.
+    metrics = notebook_defs["METRICS"]
+    total_metrics = notebook_defs["TOTAL_METRICS"]
+    assert [metric.name for metric in total_metrics] == [
+        metric.name for metric in metrics if metric.name != "log_loss"
+    ]
+    Y = pd.DataFrame(
+        {"a": [1.0, 2.0, 0.0, 4.0, 3.0, 1.0], "b": [0.0, 1.0, 2.0, 1.0, 0.0, 2.0]}
+    )
+    predictions = Y * 0.9 + 0.2
+    groups = pd.Series(["n1", "n1", "n2", "n2", "n3", "n3"])
+    evaluator = notebook_defs["BootstrapEvaluator"](50, random_state=0)
+    scores, replicates = notebook_defs["score_total"](evaluator, Y, predictions, groups)
+    true_total = Y.sum(axis=1).to_frame("total")
+    predicted_total = predictions.sum(axis=1).to_frame("total")
+    pd.testing.assert_series_equal(
+        scores,
+        notebook_defs["compute_metrics"](
+            true_total, predicted_total, total_metrics, cohorts="total"
+        ).stack(),
+    )
+    assert list(replicates.columns) == [
+        ("total", metric.name) for metric in total_metrics
+    ]
+    bias = [metric for metric in metrics if metric.name == "bias"]
+    cohort_replicates = evaluator.evaluate(
+        Y, predictions, groups, metrics=bias, cohorts=["a", "b"]
+    )
+    np.testing.assert_allclose(
+        replicates[("total", "bias")],
+        cohort_replicates[("a", "bias")] + cohort_replicates[("b", "bias")],
+    )
+    selection = notebook_defs["SELECTION_METRIC"]
+    total_metric = notebook_defs["importance_metrics"]["total"]
+    assert list(notebook_defs["importance_metrics"])[-1] == "total"
+    assert total_metric.name == f"{selection.name}_total"
+    assert total_metric.direction == selection.direction
+    assert total_metric(Y, predictions) == selection(
+        true_total["total"], predicted_total["total"]
+    )
+
+
+def test_the_dataset_figures_cover_the_total(notebook_defs: dict) -> None:
+    # C4a (Q9): 22 figures per part: the forest and the ridge for the runs and
+    # their difference, and per model the permutation of the composite, each
+    # cohort and the total, and the beeswarm of each cohort and the total. The
+    # figure functions are stubs: only the paths are checked.
+    def stub(*args, **kwargs):
+        return None
+
+    models = ["independent_cohorts", "total_times_probability"]
+    cohorts = ["kindergarten", "elementary", "high_school"]
+    permutation_results = {
+        model: {cohort: {"val": None} for cohort in ["composite", *cohorts, "total"]}
+        for model in models
+    }
+    explanations = {model: Bunch(output_names=cohorts) for model in models}
+    figures = notebook_defs["build_dataset_figures"](
+        "val",
+        None,
+        None,
+        pd.DataFrame({"model": ["difference"]}),
+        None,
+        permutation_results,
+        explanations,
+        pd.DataFrame(columns=["x"]),
+        "rmse",
+        {"lower": "lower", "upper": "upper"},
+        0,
+        {},
+        stub,
+        stub,
+        stub,
+        stub,
+    )
+    assert len(figures) == 22
+    for model in models:
+        assert f"figures/val_permutation_{model}_total.html" in figures
+        assert f"figures/val_beeswarm_{model}_total.html" in figures
 
 
 def test_the_forest_figure_draws_a_row_per_cohort_and_a_trace_per_model(
@@ -1266,6 +1380,23 @@ def test_the_ridge_draws_a_density_per_model_in_a_row_per_cohort(
     )
     assert len(ruled.layout.shapes) == 3
     assert all(shape.x0 == shape.x1 == 0 for shape in ruled.layout.shapes)
+    # C4a (Q9): a cohort scored on some metrics only (the total has no log
+    # loss) has a row for those, last, and none for the others.
+    with_total = {
+        model: replicates.join(
+            pd.DataFrame({("total", "rmse"): rng.normal(9.0, 0.5, 200)}).rename_axis(
+                columns=["cohort", "metric"]
+            )
+        )
+        for model, replicates in replicate_scores.items()
+    }
+    rmse_rows = ridge_figure(with_total, "rmse", palette)
+    assert [annotation.text for annotation in rmse_rows.layout.annotations] == [
+        *cohorts,
+        "total",
+    ]
+    mae_rows = ridge_figure(with_total, "mae", palette)
+    assert [annotation.text for annotation in mae_rows.layout.annotations] == cohorts
 
 
 def test_the_plots_open_on_their_forms_and_the_selection_metric(
@@ -1292,12 +1423,16 @@ def test_the_shap_beeswarm_opens_on_the_first_cohort(
     # 7.1b: the beeswarm's menu needs no click and offers the cohorts (SHAP
     # explains each cohort's count; no composite); its figures exist only
     # after the inspection's click. 7.1e: the permutation figure's menu, the
-    # composite first, then each cohort.
+    # composite first, then each cohort. C4a (Q9): both offer the total last.
     cohort = notebook_defs["shap_cohort"]
-    assert list(cohort.options) == notebook_defs["COHORTS"]
+    assert list(cohort.options) == [*notebook_defs["COHORTS"], "total"]
     assert cohort.value == notebook_defs["COHORTS"][0]
     permutation_cohort = notebook_defs["permutation_cohort"]
-    assert list(permutation_cohort.options) == ["composite", *notebook_defs["COHORTS"]]
+    assert list(permutation_cohort.options) == [
+        "composite",
+        *notebook_defs["COHORTS"],
+        "total",
+    ]
     assert permutation_cohort.value == "composite"
     for name in (
         "shap_beeswarm_figures",
@@ -1387,10 +1522,10 @@ def test_the_test_explanation_is_behind_its_button(
     assert "mo.stop(not run_test_evaluation.value)" in cells[0]
     cohorts = notebook_defs["COHORTS"]
     beeswarm_cohort = notebook_defs["test_beeswarm_cohort"]
-    assert list(beeswarm_cohort.options) == cohorts
+    assert list(beeswarm_cohort.options) == [*cohorts, "total"]
     assert beeswarm_cohort.value == cohorts[0]
     permutation_cohort = notebook_defs["test_permutation_cohort"]
-    assert list(permutation_cohort.options) == ["composite", *cohorts]
+    assert list(permutation_cohort.options) == ["composite", *cohorts, "total"]
     assert permutation_cohort.value == "composite"
     end = notebook_defs["test_waterfall_end"]
     assert list(end.options) == ["best", "worst"]
@@ -1450,6 +1585,12 @@ def test_the_beeswarm_figure_draws_a_row_per_column_and_per_level(
         "s = b",
         "z",
     ]
+    # C4a (Q9): the total draws the cohorts' values summed (x -0.9, s 0, z 1.1).
+    total = beeswarm_figure(explanation, X, "total", 0, palette)
+    assert [trace.name for trace in total.data] == ["z", "x", "s = a", "s = b"]
+    np.testing.assert_allclose(total.data[0].x, [1.1] * 4)
+    np.testing.assert_allclose(total.data[1].x, [-0.9] * 4)
+    assert total.layout.xaxis.title.text == "SHAP value (children, total)"
 
 
 def test_the_beeswarm_colors_follow_shaps_scale_clipped_at_the_percentiles(

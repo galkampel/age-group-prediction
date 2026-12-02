@@ -938,6 +938,39 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
       stand. "n_apartments as the exposure only" goes to section 7 as a finding and a future step.
   - Next: C4a (Opus 5.5); C4b adds the chosen views.
 
+- **C4a (2026-12-02, Opus 5.5; plan, diff and script reviewed by Fable 5.2 subagents): the total
+  in notebook 04 (Q9).** On `feat/inspection-total-views`. The total (the cohorts' row sum) is one
+  more "cohort", `total`, in 04's own cells after the read; the copied cells, `METRICS`, `COHORTS`
+  and the read's `compute_metrics` outputs are unchanged, so the guard still accepts the B2 store.
+  The section 5 intro, 04's own markdown before the read, names the total too.
+  - One new cell: `TOTAL_METRICS` (the five count metrics; no log loss, which scores the split
+    into cohorts), `total_of` and `score_total` (the score and its neighborhood bootstrap, one
+    seed, so the replicates pair with the cohorts'). The validation and test cells append the
+    total's rows to the scores and the replicates; the tables, the paired difference, the forest
+    and the ridge carry them (a cohort has a row only for the metrics it is scored on). The
+    permutation importance gets `importance_metrics["total"]` (the selection metric on the row
+    sums); the beeswarm draws the cohorts' SHAP values summed for `total`. The tables',
+    permutation and beeswarm menus offer the total; the defaults are unchanged. The test reading
+    and waterfall menus keep the cohorts and the composite (C4b's views).
+  - The user's choice (dialog): the total goes into the tables and figures only; the logged
+    metrics stay the composite's 54.
+  - Logged at C5's click, after C4a: 54 / 54 metrics and 3 / 7 tables as before, the score tables
+    58 rows (were 48) and the difference tables 29 (were 24), **22 / 37 figures** (were 18 / 33:
+    per part and model a total permutation figure and a total beeswarm). `checks/check_store.py`
+    (l.168-169) and `docs/MLFLOW_RUNS.md` (l.161, 638, 641) still say 18 / 33: C4b updates them,
+    with its own views. The waterfall still names the total "composite" (C4b replaces it).
+  - Checks, each once: ruff (no new finding; the 14 in untouched cells are at `HEAD` too); the
+    notebook's tests, 34 passed (new: the total's scores and pairing, `build_dataset_figures`'
+    22 paths, the ridge without a metric, the total beeswarm, the menus).
+    `.mlflow-check/summary/c4a/c4a_read_check.py` on a copy of the store (`c4a/mlflow_copy.db`,
+    the 24 tuning runs), no click: the read passes; the total's validation RMSE 10.6971 /
+    10.6249 with intervals (9.2146, 12.0948) / (9.1677, 11.9954), equal to C3b's `.out`; the total's bias
+    equals the cohorts' summed on every replicate; `importance_metrics["total"]` equals the table's
+    RMSE exactly; one real permutation of the total runs on validation; the paired difference of
+    the total, RMSE −0.072 (−0.389, 0.254), holds 0; the copy still holds only the 24 tuning runs.
+    Nothing predicts the test part. Only observable inputs (Q16); no simulator truth.
+  - Next: C4b (Opus 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

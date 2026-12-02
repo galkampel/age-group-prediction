@@ -921,10 +921,12 @@ def _(mo):
 
     Each best run is then bootstrapped over whole neighborhoods and
     inspected behind its button (the permutation importance and the SHAP
-    values per cohort). The two best runs' paired difference, per bootstrap
-    replicate, shows whether one is better; a "Metric" menu chooses the
-    metric of each plot (`selection_metric` by default); the permutation
-    importance always scores `selection_metric`.
+    values per cohort). The total, the cohorts' row sum, is scored, shuffled
+    and explained as one more cohort (no log loss: it has no cohort split).
+    The two best runs' paired difference, per bootstrap replicate, shows
+    whether one is better; a "Metric" menu chooses the metric of each plot
+    (`selection_metric` by default); the permutation importance always
+    scores `selection_metric`.
     """)
     return
 
@@ -1292,6 +1294,35 @@ def _(BootstrapEvaluator, alpha, n_resamples, seed):
 
 
 @app.cell
+def _(METRICS, compute_metrics):
+    # The total, the cohorts' row sum, scored as one more cohort named "total"
+    # on every count metric; the log loss scores how the children split into
+    # cohorts, so the total has none.
+    TOTAL_METRICS = tuple(metric for metric in METRICS if metric.name != "log_loss")
+
+    def total_of(per_cohort):
+        """The row sum of `per_cohort` (a column per cohort) as a one-column
+        frame, its column named total."""
+        return per_cohort.sum(axis=1).to_frame("total")
+
+    def score_total(evaluator, Y, predictions, groups):
+        """The total's score per metric of TOTAL_METRICS, then its bootstrap
+        replicates by `evaluator` over `groups`, both labelled (cohort, metric)
+        with the cohort "total". One seed draws the same rows in every call, so
+        the replicates pair row by row with the cohorts'."""
+        true, predicted = total_of(Y), total_of(predictions)
+        scores = compute_metrics(
+            true, predicted, TOTAL_METRICS, cohorts="total"
+        ).stack()
+        replicates = evaluator.evaluate(
+            true, predicted, groups, metrics=TOTAL_METRICS, cohorts="total"
+        )
+        return scores, replicates
+
+    return TOTAL_METRICS, score_total, total_of
+
+
+@app.cell
 def _(pd):
     def summarize_replicates(scores, replicate_scores, alpha, bound_names):
         """A row per cohort and metric: `scores`, then the mean, median, SD and
@@ -1348,27 +1379,37 @@ def _(
     build_paired_difference,
     mo,
     pd,
+    score_total,
     summarize_replicates,
     val_age_group,
 ):
     # Each model's best run, read above: rebuilt from its tuning run and refit
     # on the training part. The two bootstrapped on validation, every metric
-    # per cohort and for the composite, by one evaluator: both score the same
-    # replicate rows, so their replicates pair row by row. Each score with its
-    # replicates' mean, median, SD and percentile interval.
+    # per cohort, for the composite and for the total, by one evaluator: both
+    # score the same replicate rows, so their replicates pair row by row. Each
+    # score with its replicates' mean, median, SD and percentile interval.
     best_replicate_scores, _scores_by_run = {}, {}
     for _model_name, _run in best_runs.items():
-        _replicate_scores = bootstrap_evaluator.evaluate(
+        _predictions = _run["model"].predict(
+            val_age_group.X, exposure=val_age_group.exposure
+        )
+        _cohort_replicates = bootstrap_evaluator.evaluate(
             val_age_group.Y,
-            _run["model"].predict(val_age_group.X, exposure=val_age_group.exposure),
+            _predictions,
             val_age_group.groups,
             metrics=METRICS,
             cohorts=[*COHORTS, "composite"],
         )
+        _total_scores, _total_replicates = score_total(
+            bootstrap_evaluator, val_age_group.Y, _predictions, val_age_group.groups
+        )
+        # The total's rows after the cohorts' and the composite's, in the scores
+        # and in the replicates alike, so the two align row by row.
+        _replicate_scores = pd.concat([_cohort_replicates, _total_replicates], axis=1)
         best_replicate_scores[_model_name] = _replicate_scores
         _scores_by_run[_model_name, _run["family"], _run["use_exposure"]] = (
             summarize_replicates(
-                _run["scores"].loc["val", "score"],
+                pd.concat([_run["scores"].loc["val", "score"], _total_scores]),
                 _replicate_scores,
                 alpha,
                 CI_BOUND_NAMES,
@@ -1400,10 +1441,11 @@ def _(
 
 @app.cell
 def _(COHORTS, METRICS, mo):
-    # What the best runs' tables show: one cohort (the composite by default)
-    # and the chosen metrics (all by default); one choice filters both tables.
+    # What the best runs' tables show: one cohort, the total or the composite
+    # (by default), and the chosen metrics (all by default); one choice filters
+    # both tables. The total has no log loss.
     best_runs_cohort = mo.ui.dropdown(
-        options=[*COHORTS, "composite"], value="composite", label="Cohort"
+        options=[*COHORTS, "total", "composite"], value="composite", label="Cohort"
     )
     best_runs_metrics = mo.ui.multiselect(
         options=[metric.name for metric in METRICS],
@@ -1614,11 +1656,13 @@ def _(gaussian_kde, go, make_subplots, np, style_figure):
         per replicate and a column per cohort and metric}; the legend names
         the models, each in one of `palette`'s categorical colors. Each row
         has its own x scale unless `share_x_axis`; `rule_at` draws a vertical
-        line at that value in every row (0 for a difference)."""
+        line at that value in every row (0 for a difference). A cohort without
+        `metric_name` (the total's log loss) has no row."""
         models = list(replicate_scores)
-        # The composite first, then the cohorts in their order.
+        # The cohorts scored on the metric: the composite first, then the
+        # others in their order.
         cohorts = sorted(
-            replicate_scores[models[0]].columns.unique(level="cohort"),
+            replicate_scores[models[0]].xs(metric_name, axis=1, level="metric").columns,
             key=lambda cohort: cohort != "composite",
         )
         figure = make_subplots(
@@ -1718,9 +1762,10 @@ def _(
         [
             mo.md(
                 "**Each model's best run on validation: the chosen metric per "
-                "cohort and for the composite** (a row per cohort, the composite "
-                "first; the dot the run's score, the bar its 95% bootstrap interval, "
-                "the colors named in the legend; the ridge shows instead the density "
+                "cohort, for the composite and for the total** (a row per cohort, "
+                "the composite first, the total last; the dot the run's score, the "
+                "bar its 95% bootstrap interval, the colors named in the legend; "
+                "the ridge shows instead the density "
                 "of the run's 1000 bootstrap replicates)"
             ),
             mo.hstack([best_runs_plot, best_runs_metric], justify="start"),
@@ -1784,7 +1829,8 @@ def _(
         [
             mo.md(
                 f"**The paired difference on validation, {_difference_name}: "
-                f"{best_difference_metric.value} per cohort and for the composite** "
+                f"{best_difference_metric.value} per cohort, for the composite and "
+                "for the total** "
                 "(per bootstrap replicate, so the pairing counts; below 0 the total "
                 "times probability model scores lower; 0 inside the 95% interval: no "
                 "difference shown; for bias the sign gives the direction, not which "
@@ -1807,7 +1853,8 @@ def _(SELECTION_METRIC, mo):
     run_inspection = mo.ui.run_button(label="Inspect the best runs")
     mo.md(
         f"{run_inspection} each model's best run: the permutation importance on "
-        f"{SELECTION_METRIC.name} and the SHAP values per cohort (about two minutes); "
+        f"{SELECTION_METRIC.name} and the SHAP values, per cohort and for the total "
+        "(two to three minutes); "
         "then the two best runs' comparison is logged to MLflow as one run (a run "
         "logged before is skipped)."
     )
@@ -1815,10 +1862,15 @@ def _(SELECTION_METRIC, mo):
 
 
 @app.cell
-def _(COHORTS, Metric, SELECTION_METRIC, functools):
-    # The permutation importance's score: the composite, and each cohort
-    # scored alone (the metric's cohort=); a partial, not a lambda, so each
-    # metric keeps its own cohort.
+def _(COHORTS, Metric, SELECTION_METRIC, functools, total_of):
+    # The permutation importance's score: the composite, each cohort scored
+    # alone (the metric's cohort=; a partial, not a lambda, so each metric
+    # keeps its own cohort), and the total, scored on the cohorts' row sums.
+    def _total_score(y_true, y_pred):
+        """The selection metric of the total: the row sums of `y_true` and
+        `y_pred`, the cohort counts."""
+        return SELECTION_METRIC.function(total_of(y_true), total_of(y_pred))
+
     importance_metrics = {
         "composite": SELECTION_METRIC,
         **{
@@ -1829,6 +1881,9 @@ def _(COHORTS, Metric, SELECTION_METRIC, functools):
             )
             for cohort in COHORTS
         },
+        "total": Metric(
+            f"{SELECTION_METRIC.name}_total", _total_score, SELECTION_METRIC.direction
+        ),
     }
     return (importance_metrics,)
 
@@ -1877,7 +1932,8 @@ def _(
     # table, on training the overfit check. SHAP, exact at ten columns, of the
     # validation subsample against the training background; the values explain
     # the count (the rows' exposure), per row, column and cohort.
-    # scikit-learn's results per model, cohort (the composite first) and split,
+    # scikit-learn's results per model, cohort (the composite first, the total
+    # last) and split,
     # their arrays in X's column order; SHAP's explanation per model.
     best_runs_permutation, best_runs_shap = {}, {}
     for _model_name, _run in best_runs.items():
@@ -2042,7 +2098,8 @@ def _(
                 "mean_abs_shap_<cohort>: how much the column moves the cohort's "
                 "predicted count, the mean |SHAP| over the explained validation "
                 "rows, no labels needed; mean_abs_shap_composite: their mean over "
-                "the cohorts; the permutation importance per cohort is drawn below)"
+                "the cohorts; the permutation importance per cohort and for the "
+                "total is drawn below)"
             ),
             *_views,
         ]
@@ -2052,9 +2109,9 @@ def _(
 
 @app.cell
 def _(COHORTS, mo):
-    # The permutation figure's score: the composite or one cohort.
+    # The permutation figure's score: the composite, one cohort or the total.
     permutation_cohort = mo.ui.dropdown(
-        options=["composite", *COHORTS], value="composite", label="Cohort"
+        options=["composite", *COHORTS, "total"], value="composite", label="Cohort"
     )
     return (permutation_cohort,)
 
@@ -2102,8 +2159,11 @@ def _(
 @app.cell
 def _(COHORTS, mo):
     # The beeswarm's cohort: the SHAP values explain each cohort's predicted
-    # count, and each cohort orders the columns its own way.
-    shap_cohort = mo.ui.dropdown(options=COHORTS, value=COHORTS[0], label="Cohort")
+    # count, and each cohort orders the columns its own way; the total, the
+    # cohorts' values summed.
+    shap_cohort = mo.ui.dropdown(
+        options=[*COHORTS, "total"], value=COHORTS[0], label="Cohort"
+    )
     return (shap_cohort,)
 
 
@@ -2117,10 +2177,15 @@ def _(go, np, pd, style_figure):
         (clipped to its 5th–95th percentile) on `palette`'s shap scale, blue
         to red; a category's levels (unordered) each in its own
         row, in the muted gray: a row holds one level, so its value has no low
-        or high. `random_state` seeds the dots' vertical jitter."""
+        or high. `random_state` seeds the dots' vertical jitter. `cohort`
+        "total" draws the cohorts' values summed: the SHAP values of the
+        total, since SHAP values add up over the outputs."""
         # One jitter, so each row of dots spreads the same way in every figure.
         jitter = np.random.default_rng(random_state).uniform(-0.3, 0.3, len(X))
-        values = explanation.values[:, :, explanation.output_names.index(cohort)]
+        if cohort == "total":
+            values = explanation.values.sum(axis=2)
+        else:
+            values = explanation.values[:, :, explanation.output_names.index(cohort)]
         # The columns by the cohort's mean |SHAP|, the largest on top; a
         # numeric column one row, a category a row per level, kept together
         # at the column's place: (label, column, its rows, whether a level).
@@ -2254,11 +2319,12 @@ def _():
         permutation_figure,
         beeswarm_figure,
     ):
-        """The 18 figures of one dataset (`dataset_name`: "val" or "test") by artifact
+        """The 22 figures of one dataset (`dataset_name`: "val" or "test") by artifact
         path: the forest and the ridge of `metric_name` for the two runs and for
-        their difference; per model the permutation figure of the composite and each
-        cohort and the beeswarm of each cohort. `permutation_results` is {model:
-        {cohort (the composite first): {split: result}}}."""
+        their difference; per model the permutation figure of the composite, each
+        cohort and the total, and the beeswarm of each cohort and the total.
+        `permutation_results` is {model: {cohort (the composite first, the total
+        last): {split: result}}}."""
         difference_name = difference_df["model"].iloc[0]
         figures = {
             f"figures/{dataset_name}_forest_runs_{metric_name}.html": forest_figure(
@@ -2295,7 +2361,7 @@ def _():
                         by_split, list(X.columns), f"{cohort} {metric_name}", palette
                     )
                 )
-            for cohort in explanations[model].output_names:
+            for cohort in [*explanations[model].output_names, "total"]:
                 figures[f"figures/{dataset_name}_beeswarm_{model}_{cohort}.html"] = (
                     beeswarm_figure(explanations[model], X, cohort, seed, palette)
                 )
@@ -2459,7 +2525,7 @@ def _(
         ),
         mo.md("The best runs' run is logged: skipped."),
     )
-    # The 3 tables and the validation part's 18 figures.
+    # The 3 tables and the validation part's 22 figures.
     _tables = {
         "best_runs_val_scores": best_runs_val_scores_df,
         "best_difference": best_difference_df,
@@ -2512,8 +2578,9 @@ def _(mo):
     The test part stands for production (E11): each model's best run, chosen
     on validation, is refit on the training and validation parts together,
     then the test part is predicted once and scored, with the bootstrap over
-    its neighborhoods. Validation stays the selection evidence; the test
-    score is reported, never used to choose.
+    its neighborhoods, per cohort, for the composite and for the total.
+    Validation stays the selection evidence; the test score is reported,
+    never used to choose.
 
     The test predictions are then read (the menus): each model's best or
     worst test buildings by a metric over each building's own cells (one
@@ -2524,10 +2591,10 @@ def _(mo):
 
     The same click explains the refit models on the test part, after the
     test scores: the permutation importance and every test building's SHAP
-    values, a table per model, and a beeswarm per cohort. Under the best and
-    worst buildings, a waterfall per model shows one building at a chosen
-    rank, from its mean prediction over the background to its prediction, a
-    step per column. Reported, never used to choose.
+    values, a table per model, and a beeswarm per cohort and for the total.
+    Under the best and worst buildings, a waterfall per model shows one
+    building at a chosen rank, from its mean prediction over the background
+    to its prediction, a step per column. Reported, never used to choose.
     """)
     return
 
@@ -2539,7 +2606,8 @@ def _(mo):
         f"{run_test_evaluation} each model's best run: refit on the training and "
         "validation parts, scored once on the test part, and explained there (the "
         "permutation importance on section 5's metric and the SHAP values of every "
-        "test building; a minute or two more); then the final run is logged to "
+        "test building, per cohort and for the total; one to three minutes "
+        "more); then the final run is logged to "
         "MLflow, once per experiment (a second one is refused)."
     )
     return (run_test_evaluation,)
@@ -2563,6 +2631,7 @@ def _(
     mo,
     pd,
     run_test_evaluation,
+    score_total,
     seed,
     summarize_replicates,
     test_age_group,
@@ -2582,7 +2651,7 @@ def _(
     )
     # Each model's best run, chosen on validation, refit on them from its
     # components; the test part predicted once and scored, every metric per
-    # cohort and for the composite, with the bootstrap over its
+    # cohort, for the composite and for the total, with the bootstrap over its
     # neighborhoods (one evaluator: the two models' replicates pair).
     test_models, test_predictions, test_replicate_scores, _scores_by_run = (
         {},
@@ -2611,22 +2680,31 @@ def _(
         test_predictions[_model_name] = _model.predict(
             test_age_group.X, exposure=test_age_group.exposure
         )
-        _replicate_scores = bootstrap_evaluator.evaluate(
+        _cohort_replicates = bootstrap_evaluator.evaluate(
             test_age_group.Y,
             test_predictions[_model_name],
             test_age_group.groups,
             metrics=METRICS,
             cohorts=[*COHORTS, "composite"],
         )
+        _total_scores, _total_replicates = score_total(
+            bootstrap_evaluator,
+            test_age_group.Y,
+            test_predictions[_model_name],
+            test_age_group.groups,
+        )
+        # The total's rows last, in the scores and the replicates alike.
+        _replicate_scores = pd.concat([_cohort_replicates, _total_replicates], axis=1)
         test_replicate_scores[_model_name] = _replicate_scores
+        _cohort_scores = compute_metrics(
+            test_age_group.Y,
+            test_predictions[_model_name],
+            METRICS,
+            cohorts=[*COHORTS, "composite"],
+        ).stack()
         _scores_by_run[_model_name, _run["family"], _run["use_exposure"]] = (
             summarize_replicates(
-                compute_metrics(
-                    test_age_group.Y,
-                    test_predictions[_model_name],
-                    METRICS,
-                    cohorts=[*COHORTS, "composite"],
-                ).stack(),
+                pd.concat([_cohort_scores, _total_scores]),
                 _replicate_scores,
                 alpha,
                 CI_BOUND_NAMES,
@@ -2741,8 +2819,8 @@ def _(
         [
             mo.md(
                 "**Each model's best run on the test part: the chosen metric per "
-                "cohort and for the composite** (refit on the training and "
-                "validation parts; the dot the test score, the bar its 95% "
+                "cohort, for the composite and for the total** (refit on the "
+                "training and validation parts; the dot the test score, the bar its 95% "
                 "bootstrap interval over the test neighborhoods; the ridge the "
                 "replicates' density)"
             ),
@@ -2800,8 +2878,8 @@ def _(
         test_shap[_model_name] = ShapExplainer(method="exact", n_jobs=-1).explain(
             _model, test_age_group.X, _background, exposure=test_age_group.exposure
         )
-        # scikit-learn's results per cohort (the composite first), their arrays
-        # in X's column order.
+        # scikit-learn's results per cohort (the composite first, the total
+        # last), their arrays in X's column order.
         test_permutation[_model_name] = {
             cohort: PermutationImportance(
                 metric, n_repeats, random_state=seed
@@ -2864,7 +2942,7 @@ def _(
                 "repeated shuffles; mean_abs_shap_<cohort>: the mean |SHAP| over "
                 "all the test buildings; mean_abs_shap_composite: their mean over "
                 "the cohorts; reported, never used to choose; the permutation "
-                "importance per cohort is drawn below)"
+                "importance per cohort and for the total is drawn below)"
             ),
             *_views,
         ]
@@ -2874,9 +2952,9 @@ def _(
 
 @app.cell
 def _(COHORTS, mo):
-    # The test permutation figure's score: the composite or one cohort.
+    # The test permutation figure's score: the composite, one cohort or the total.
     test_permutation_cohort = mo.ui.dropdown(
-        options=["composite", *COHORTS], value="composite", label="Cohort"
+        options=["composite", *COHORTS, "total"], value="composite", label="Cohort"
     )
     return (test_permutation_cohort,)
 
@@ -2923,9 +3001,10 @@ def _(
 
 @app.cell
 def _(COHORTS, mo):
-    # The test beeswarm's cohort: SHAP explains each cohort's count.
+    # The test beeswarm's cohort: SHAP explains each cohort's count; the
+    # total, the cohorts' values summed.
     test_beeswarm_cohort = mo.ui.dropdown(
-        options=COHORTS, value=COHORTS[0], label="Cohort"
+        options=[*COHORTS, "total"], value=COHORTS[0], label="Cohort"
     )
     return (test_beeswarm_cohort,)
 
@@ -3781,7 +3860,7 @@ def _(
             ignore_index=True,
         ),
     }
-    # The test part's 18 figures (its permutation importance has the test split
+    # The test part's 22 figures (its permutation importance has the test split
     # only); per model the true and predicted totals per test building and the
     # waterfalls of the total for its 5 worst test buildings by the selection
     # metric on the composite (the reading tables' defaults, fixed here: a menu
