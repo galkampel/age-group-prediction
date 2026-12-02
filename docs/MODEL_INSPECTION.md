@@ -423,6 +423,11 @@ The rate is one number per cohort; the apartment count is the building's. So:
 - without `exposure`, or for a model fitted with `use_exposure=False`, the
   base is the same for every row.
 
+Notebook 04 therefore draws its waterfalls per apartment: the base, the bars
+and the prediction divided by the building's `n_apartments`. With the
+exposure, every building then starts from the same background rate, and the
+bars explain why its rate differs from it.
+
 **The background and the masker.** A Shapley value needs the prediction with
 some columns "absent". `shap.maskers.Independent(background)` defines absent
 as: replace the absent columns of the row by each background row's values in

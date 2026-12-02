@@ -971,6 +971,59 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     Nothing predicts the test part. Only observable inputs (Q16); no simulator truth.
   - Next: C4b (Opus 5.5).
 
+- **C4b (2026-12-02, Opus 5.5; plan and script reviewed by Fable 5.2, the diff by Opus 5.5, the
+  results checked by Fable 5.2): the C-stop's views in notebook 04.** On
+  `feat/inspection-total-views`. Only 04's own cells after the read (and the section 5 intro);
+  the copied cells, `METRICS`, `COHORTS` and the read's outputs are unchanged.
+  - The user's answers (dialog): **"composite" names only the composite metric** (over the three
+    cohorts' cells), **"total" the row-sum count**, everywhere; the waterfall is **per apartment
+    for every cohort and the total**, the buildings ranked on the count it explains; logged: the
+    size groups in both runs and the test's 5 worst waterfalls (per apartment, ranked on the
+    total); the validation waterfall and the bias tables are shown only (the bias and its
+    interval are in the logged score tables).
+  - One definitions cell: `build_bias_table` (reads the bias rows of the cohorts and the total
+    from a scores table, never recomputes), `build_size_groups_table` (4 equal-count groups by
+    the predicted count, ties by row order, as C1c; n, `pred_min`, `pred_max`, RMSE, MAE, bias,
+    wMAPE), `score_buildings` (each building on its own cells: cohorts, composite, total; it
+    replaces the test reading's inline loop). The validation scoring cell also returns
+    `best_runs_val_predictions`.
+  - Validation, no click: `best_runs_val_bias_df`, `best_runs_val_size_groups_df`, the menus
+    `best_runs_waterfall_cohort` and `best_runs_waterfall_buildings` (the 100 explained rows,
+    worst first by `selection_metric`); after the click, `best_runs_waterfall_figures`. Test,
+    after its click: `test_bias_df`, `test_size_groups_df`.
+  - `waterfall_figure` per apartment: values, base, prediction and truth ÷ the building's
+    exposure (`n_apartments`); with the exposure the base is the background rate, the same for
+    every building (C3a). Menus renamed: the waterfalls' and the count figures' "composite"
+    (the total) is "total"; the reading table offers the total too (`test_building_scores`
+    gains its rows; the reading shows `total_true`, `total_predicted`). The final run ranks its
+    5 worst on the total.
+  - Logged at C5's click: **54 / 54 metrics, 4 / 8 tables** (+ `best_runs_val_size_groups`,
+    `test_size_groups`), **22 / 37 figures**. `checks/check_store.py` expects these and each
+    size-groups table by name; `docs/MLFLOW_RUNS.md` (counts, table and figure lists) and
+    `docs/MODEL_INSPECTION.md` §5 (the waterfall per apartment) updated.
+  - Checks: ruff check, 14 findings, all in untouched cells, as at `HEAD` (C4a's 14); ruff
+    format, the one hunk in new code fixed, the others exist at `HEAD` (the format diff was
+    viewed a second time, its first output having been cut). The notebook's tests
+    (`tests/characterization/test_model_inspection_notebook.py`), 37 passed; run again after
+    the review's fixes, 37 passed (new: the bias table, the size groups, `score_buildings`, the
+    per-apartment waterfall, the logged tables and the total's ranking, the validation menu's
+    worst building, the total's bias against the row sums).
+  - `.mlflow-check/summary/c4b/c4b_read_check.py` on a copy of the store
+    (`c4b/mlflow_copy.db`), no click, once: the read passes; nothing behind a button ran;
+    `best_runs_val_bias_df` equals C1b's `bias.csv` and `best_runs_val_size_groups_df` equals
+    C1c's `size_groups_predicted.csv` (largest difference 0 on every column); B_000407's
+    per-apartment waterfall equals C3b's version 2 within 1e-6 (total 0.8793 − 0.7272 = 0.1521 /
+    0.8905 − 0.7519 = 0.1386; kindergarten 0.0318 / 0.0300), and base ÷ `n_apartments` is one
+    rate on all 100 rows; the menu's worst kindergarten building is B_000895 (|error| 23.40 /
+    23.29); the copy holds only the 24 tuning runs. The script built its own SHAP explanation
+    and called `waterfall_figure`: the function is checked, the click cell is not. Only
+    observable inputs (Q16); no simulator truth. Nothing predicts the test part: the test views
+    are checked by unit tests on synthetic data only.
+  - The review's points not taken (outside C4b's views): one ranking helper for the three
+    places that rank buildings; the menus offering "total" are labelled "Cohort" (C4a's too);
+    the test selection's scores table has no total row.
+  - Next: C5 (the user clicks; Sonnet 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration

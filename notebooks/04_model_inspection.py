@@ -926,7 +926,10 @@ def _(mo):
     The two best runs' paired difference, per bootstrap replicate, shows
     whether one is better; a "Metric" menu chooses the metric of each plot
     (`selection_metric` by default); the permutation importance always
-    scores `selection_metric`.
+    scores `selection_metric`. Then where the errors sit: each model's bias
+    with its interval, per cohort and for the total; its errors by size
+    group (equal-count groups by the predicted count); and, after the click,
+    a waterfall per explained building, per apartment.
     """)
     return
 
@@ -1369,6 +1372,98 @@ def _(pd):
 
 
 @app.cell
+def _(COHORTS, METRICS, compute_metrics, pd, total_of):
+    # The views of the errors on each part: the bias with its interval, the
+    # errors by size group, and each building scored on its own cells.
+    N_SIZE_GROUPS = 4
+    SIZE_GROUP_METRICS = tuple(
+        metric for metric in METRICS if metric.name in ("rmse", "mae", "bias", "wmape")
+    )
+
+    def build_bias_table(scores_df, bound_names):
+        """Each model's bias (predicted − true) per cohort and for the total,
+        with its interval's bounds (`bound_names`), read from `scores_df`, a
+        row per model, cohort and metric."""
+        rows = scores_df[
+            (scores_df["metric"] == "bias") & (scores_df["cohort"] != "composite")
+        ]
+        columns = [
+            "model",
+            "cohort",
+            "score",
+            bound_names["lower"],
+            bound_names["upper"],
+        ]
+        return rows[columns].rename(columns={"score": "bias"}).reset_index(drop=True)
+
+    def build_size_groups_table(Y, predictions_by_model, n_groups):
+        """Per model ({model: predicted counts}), cohort and the total: the
+        buildings in `n_groups` equal-count groups by the predicted count (1
+        the smallest; a tie split by row order), and per group its size, its
+        predicted range and its SIZE_GROUP_METRICS. Grouped by the prediction,
+        what is known before the truth: grouped by the true count, the top
+        group is always under-predicted (regression to the mean)."""
+        true_counts = pd.concat([Y, total_of(Y)], axis=1)
+        rows = []
+        for model, predictions in predictions_by_model.items():
+            predicted_counts = pd.concat([predictions, total_of(predictions)], axis=1)
+            for cohort in [*COHORTS, "total"]:
+                groups = pd.qcut(
+                    predicted_counts[cohort].rank(method="first"),
+                    n_groups,
+                    labels=range(1, n_groups + 1),
+                )
+                for group in range(1, n_groups + 1):
+                    in_group = (groups == group).to_numpy()
+                    predicted = predicted_counts.loc[in_group, [cohort]]
+                    scores = compute_metrics(
+                        true_counts.loc[in_group, [cohort]],
+                        predicted,
+                        SIZE_GROUP_METRICS,
+                        cohorts=cohort,
+                    )
+                    rows.append(
+                        {
+                            "model": model,
+                            "cohort": cohort,
+                            "group": group,
+                            "n": in_group.sum(),
+                            "pred_min": predicted[cohort].min(),
+                            "pred_max": predicted[cohort].max(),
+                            **scores.iloc[0].to_dict(),
+                        }
+                    )
+        return pd.DataFrame(rows)
+
+    def score_buildings(ids, Y, predictions, metrics):
+        """Each building scored by `metrics` (count metrics) on its own cells:
+        per cohort, for the composite (its cohorts' cells) and for the total
+        (its row sum); a row per building and cohort."""
+        rows = []
+        for position, building_id in enumerate(ids):
+            true, predicted = Y.iloc[[position]], predictions.iloc[[position]]
+            scores = pd.concat(
+                [
+                    compute_metrics(
+                        true, predicted, metrics, cohorts=[*COHORTS, "composite"]
+                    ),
+                    compute_metrics(
+                        total_of(true), total_of(predicted), metrics, cohorts="total"
+                    ),
+                ]
+            )
+            rows.append(scores.reset_index().assign(building_id=building_id))
+        return pd.concat(rows, ignore_index=True)
+
+    return (
+        N_SIZE_GROUPS,
+        build_bias_table,
+        build_size_groups_table,
+        score_buildings,
+    )
+
+
+@app.cell
 def _(
     CI_BOUND_NAMES,
     COHORTS,
@@ -1388,11 +1483,12 @@ def _(
     # per cohort, for the composite and for the total, by one evaluator: both
     # score the same replicate rows, so their replicates pair row by row. Each
     # score with its replicates' mean, median, SD and percentile interval.
-    best_replicate_scores, _scores_by_run = {}, {}
+    best_runs_val_predictions, best_replicate_scores, _scores_by_run = {}, {}, {}
     for _model_name, _run in best_runs.items():
         _predictions = _run["model"].predict(
             val_age_group.X, exposure=val_age_group.exposure
         )
+        best_runs_val_predictions[_model_name] = _predictions
         _cohort_replicates = bootstrap_evaluator.evaluate(
             val_age_group.Y,
             _predictions,
@@ -1435,6 +1531,7 @@ def _(
         best_difference_df,
         best_difference_replicates,
         best_replicate_scores,
+        best_runs_val_predictions,
         best_runs_val_scores_df,
     )
 
@@ -1477,6 +1574,47 @@ def _(best_runs_cohort, best_runs_metrics, best_runs_val_scores_df, mo):
         [mo.hstack([best_runs_cohort, best_runs_metrics], justify="start"), *_views]
     )
     return
+
+
+@app.cell
+def _(CI_BOUND_NAMES, best_runs_val_scores_df, build_bias_table, mo):
+    best_runs_val_bias_df = build_bias_table(best_runs_val_scores_df, CI_BOUND_NAMES)
+    mo.vstack(
+        [
+            mo.md(
+                "**Each model's bias on validation, per cohort and for the total** "
+                "(predicted − true, in children per building; the 95% bootstrap "
+                "interval over the neighborhoods: 0 inside it, no bias shown)"
+            ),
+            mo.ui.table(best_runs_val_bias_df.round(4)),
+        ]
+    )
+    return (best_runs_val_bias_df,)
+
+
+@app.cell
+def _(
+    N_SIZE_GROUPS,
+    best_runs_val_predictions,
+    build_size_groups_table,
+    mo,
+    val_age_group,
+):
+    best_runs_val_size_groups_df = build_size_groups_table(
+        val_age_group.Y, best_runs_val_predictions, N_SIZE_GROUPS
+    )
+    mo.vstack(
+        [
+            mo.md(
+                f"**Each model's errors on validation by size group:** the buildings "
+                f"in {N_SIZE_GROUPS} equal-count groups by their predicted count, per "
+                "cohort and for the total (1 the smallest; pred_min and pred_max the "
+                "group's predicted range; bias = predicted − true)"
+            ),
+            mo.ui.table(best_runs_val_size_groups_df.round(4)),
+        ]
+    )
+    return (best_runs_val_size_groups_df,)
 
 
 @app.cell
@@ -2300,6 +2438,102 @@ def _(PALETTE, beeswarm_figure, best_runs_shap, mo, seed, shap_cohort, shap_rows
 
 
 @app.cell
+def _(COHORTS, mo):
+    # The validation waterfall's count: one cohort or the total; the explained
+    # buildings are ranked on it.
+    best_runs_waterfall_cohort = mo.ui.dropdown(
+        options=[*COHORTS, "total"], value=COHORTS[0], label="Cohort"
+    )
+    return (best_runs_waterfall_cohort,)
+
+
+@app.cell
+def _(
+    SELECTION_METRIC,
+    best_runs_val_predictions,
+    best_runs_waterfall_cohort,
+    mo,
+    score_buildings,
+    shap_rows,
+):
+    # Per model a dropdown of the explained validation buildings, worst first
+    # by the selection metric on the chosen count (a tie keeps the earlier
+    # building), the worst by default.
+    _cohort = best_runs_waterfall_cohort.value
+    _menus = {}
+    for _model_name, _predictions in best_runs_val_predictions.items():
+        _scores = score_buildings(
+            shap_rows.ids,
+            shap_rows.Y,
+            _predictions.loc[shap_rows.X.index],
+            [SELECTION_METRIC],
+        )
+        _ranked_ids = _scores[_scores["cohort"] == _cohort].sort_values(
+            SELECTION_METRIC.name, ascending=False, kind="stable"
+        )["building_id"]
+        _options = {
+            f"{rank}: {building_id}": building_id
+            for rank, building_id in enumerate(_ranked_ids, start=1)
+        }
+        _menus[_model_name] = mo.ui.dropdown(
+            options=_options, value=next(iter(_options)), label="Building"
+        )
+    best_runs_waterfall_buildings = mo.ui.dictionary(_menus)
+    return (best_runs_waterfall_buildings,)
+
+
+@app.cell
+def _(
+    PALETTE,
+    SELECTION_METRIC,
+    best_runs_shap,
+    best_runs_val_predictions,
+    best_runs_waterfall_buildings,
+    best_runs_waterfall_cohort,
+    mo,
+    shap_rows,
+    waterfall_figure,
+):
+    # Each model's waterfall of the building chosen in its dropdown; its
+    # predictions of the explained rows, in their order.
+    _cohort = best_runs_waterfall_cohort.value
+    best_runs_waterfall_figures = {
+        model: waterfall_figure(
+            explanation,
+            shap_rows,
+            best_runs_val_predictions[model].loc[shap_rows.X.index],
+            best_runs_waterfall_buildings.value[model],
+            _cohort,
+            PALETTE,
+        )
+        for model, explanation in best_runs_shap.items()
+    }
+    _views = []
+    for _model, _figure in best_runs_waterfall_figures.items():
+        _views += [
+            mo.md(f"**{_model}**"),
+            best_runs_waterfall_buildings[_model],
+            _figure,
+        ]
+    mo.vstack(
+        [
+            mo.md(
+                f"**An explained validation building of each model, per apartment: "
+                f"{_cohort}** (each model's {len(shap_rows.ids)} explained buildings, "
+                f"worst first by {SELECTION_METRIC.name} on {_cohort}; from the "
+                "background rate, the mean prediction per apartment over the "
+                "background, a step per column to the building's predicted "
+                "children per apartment, the largest on top; red raises it, blue "
+                "lowers it)"
+            ),
+            best_runs_waterfall_cohort,
+            *_views,
+        ]
+    )
+    return (best_runs_waterfall_figures,)
+
+
+@app.cell
 def _():
     def build_dataset_figures(
         dataset_name,
@@ -2493,6 +2727,7 @@ def _(
     best_runs_permutation,
     best_runs_shap,
     best_runs_val_scores_df,
+    best_runs_val_size_groups_df,
     build_dataset_figures,
     code_tags,
     forest_figure,
@@ -2525,11 +2760,12 @@ def _(
         ),
         mo.md("The best runs' run is logged: skipped."),
     )
-    # The 3 tables and the validation part's 22 figures.
+    # The 4 tables and the validation part's 22 figures.
     _tables = {
         "best_runs_val_scores": best_runs_val_scores_df,
         "best_difference": best_difference_df,
         "importance": importance_df,
+        "best_runs_val_size_groups": best_runs_val_size_groups_df,
     }
     _figures = build_dataset_figures(
         "val",
@@ -2584,17 +2820,19 @@ def _(mo):
 
     The test predictions are then read (the menus): each model's best or
     worst test buildings by a metric over each building's own cells (one
-    cohort, or the composite), with their true and predicted counts and
-    their features; one model's true and predicted counts per building; and,
+    cohort, the total, or the composite), with their true and predicted
+    counts and their features; one model's true and predicted counts per building; and,
     for all the test buildings or one neighborhood, the children, the cohort
     shares and the scores, true and of both models.
 
     The same click explains the refit models on the test part, after the
-    test scores: the permutation importance and every test building's SHAP
-    values, a table per model, and a beeswarm per cohort and for the total.
-    Under the best and worst buildings, a waterfall per model shows one
-    building at a chosen rank, from its mean prediction over the background
-    to its prediction, a step per column. Reported, never used to choose.
+    test scores: the bias and the errors by size group, as on validation;
+    the permutation importance and every test building's SHAP values, a
+    table per model, and a beeswarm per cohort and for the total. Under the
+    best and worst buildings, a waterfall per model shows one building at a
+    chosen rank, per apartment: from the background rate to its predicted
+    children per apartment, a step per column. Reported, never used to
+    choose.
     """)
     return
 
@@ -2849,6 +3087,47 @@ def _(
 
 
 @app.cell
+def _(CI_BOUND_NAMES, build_bias_table, mo, test_scores_df):
+    test_bias_df = build_bias_table(test_scores_df, CI_BOUND_NAMES)
+    mo.vstack(
+        [
+            mo.md(
+                "**Each model's bias on the test part, per cohort and for the total** "
+                "(predicted − true, in children per building; the 95% bootstrap "
+                "interval over the test neighborhoods: 0 inside it, no bias shown)"
+            ),
+            mo.ui.table(test_bias_df.round(4)),
+        ]
+    )
+    return (test_bias_df,)
+
+
+@app.cell
+def _(
+    N_SIZE_GROUPS,
+    build_size_groups_table,
+    mo,
+    test_age_group,
+    test_predictions,
+):
+    test_size_groups_df = build_size_groups_table(
+        test_age_group.Y, test_predictions, N_SIZE_GROUPS
+    )
+    mo.vstack(
+        [
+            mo.md(
+                f"**Each model's errors on the test part by size group:** the "
+                f"buildings in {N_SIZE_GROUPS} equal-count groups by their predicted "
+                "count, per cohort and for the total (1 the smallest; pred_min and "
+                "pred_max the group's predicted range; bias = predicted − true)"
+            ),
+            mo.ui.table(test_size_groups_df.round(4)),
+        ]
+    )
+    return (test_size_groups_df,)
+
+
+@app.cell
 def _(
     PermutationImportance,
     ShapExplainer,
@@ -3048,18 +3327,18 @@ def _(
 @app.cell
 def _(COHORTS, SELECTION_METRIC, mo, test_age_group):
     # The reading of the test predictions. The tables: each model's best or
-    # worst k buildings by a metric over each building's own cells, one cohort
-    # or the composite (its three cohorts); the metric a count loss finite on
-    # every building (wmape divides by 0 when a cohort has no child, bias is
-    # signed, log loss needs a child). The count figures: the model and the
-    # cohort (the composite: the total). The statistics: all the test
-    # buildings, or one neighborhood's.
+    # worst k buildings by a metric over each building's own cells, one
+    # cohort, the total or the composite (its three cohorts' cells); the metric
+    # a count loss finite on every building (wmape divides by 0 when a cohort
+    # has no child, bias is signed, log loss needs a child). The count
+    # figures: the model and the count, a cohort or the total. The
+    # statistics: all the test buildings, or one neighborhood's.
     RANKING_METRIC_NAMES = ["rmse", "mae", "poisson_deviance"]
     test_reading_end = mo.ui.radio(
         options=["best", "worst"], value="worst", inline=True, label="Show"
     )
     test_reading_cohort = mo.ui.dropdown(
-        options=[*COHORTS, "composite"], value="composite", label="Cohort"
+        options=[*COHORTS, "total", "composite"], value="composite", label="Cohort"
     )
     test_reading_metric = mo.ui.dropdown(
         options=RANKING_METRIC_NAMES, value=SELECTION_METRIC.name, label="Rank by"
@@ -3071,7 +3350,7 @@ def _(COHORTS, SELECTION_METRIC, mo, test_age_group):
         label="Model",
     )
     test_figures_cohort = mo.ui.dropdown(
-        options=[*COHORTS, "composite"], value="composite", label="Cohort"
+        options=[*COHORTS, "total"], value="total", label="Cohort"
     )
     test_neighborhood = mo.ui.dropdown(
         options=["all", *sorted(test_age_group.groups.unique())],
@@ -3096,8 +3375,8 @@ def _(
     COHORTS,
     METRICS,
     RANKING_METRIC_NAMES,
-    compute_metrics,
     pd,
+    score_buildings,
     test_age_group,
     test_predictions,
 ):
@@ -3121,19 +3400,13 @@ def _(
         _table["total_true"] = test_age_group.Y.sum(axis=1)
         _table["total_predicted"] = _predictions.sum(axis=1)
         _buildings.append(_table)
-        # Each building scored on its own cells: each cohort's, and the
-        # composite's (its three cohorts).
-        for _position, _building_id in enumerate(test_age_group.ids):
-            _scores.append(
-                compute_metrics(
-                    test_age_group.Y.iloc[[_position]],
-                    _predictions.iloc[[_position]],
-                    _ranking_metrics,
-                    cohorts=[*COHORTS, "composite"],
-                )
-                .reset_index()
-                .assign(model=_model_name, building_id=_building_id)
-            )
+        # Each building scored on its own cells: each cohort's, the
+        # composite's (its three cohorts' cells) and the total's.
+        _scores.append(
+            score_buildings(
+                test_age_group.ids, test_age_group.Y, _predictions, _ranking_metrics
+            ).assign(model=_model_name)
+        )
     test_buildings_df = pd.concat(_buildings, ignore_index=True)
     test_building_scores_df = pd.concat(_scores, ignore_index=True)[
         ["model", "building_id", "cohort", *RANKING_METRIC_NAMES]
@@ -3161,10 +3434,16 @@ def _(
     )
     _counts = [
         "neighborhood_id",
-        *[f"{cohort}_{kind}" for cohort in COHORTS for kind in ("true", "predicted")],
+        *[
+            f"{count}_{kind}"
+            for count in [*COHORTS, "total"]
+            for kind in ("true", "predicted")
+        ],
     ]
     _cohort_text = (
-        "the composite (its three cohorts)" if _cohort == "composite" else _cohort
+        "the composite (its three cohorts' cells)"
+        if _cohort == "composite"
+        else _cohort
     )
     # Per model: its buildings in a residual table's order (the ids, the true
     # and the predicted counts, then the scores derived from them, on the
@@ -3178,7 +3457,7 @@ def _(
         )
         # The features, with the 3-room share (the one the shares leave out:
         # the four sum to 1) before the 4-room share.
-        _features = _buildings.drop(columns=[*_counts, "total_true", "total_predicted"])
+        _features = _buildings.drop(columns=_counts)
         _features.insert(
             _features.columns.get_loc("4_rooms_share"),
             "3_rooms_share",
@@ -3247,22 +3526,26 @@ def _(go, np, pd, style_figure):
     def waterfall_figure(
         explanation, age_group_dataset, predictions, building_id, cohort, palette
     ):
-        """The waterfall of the building `building_id` for `cohort`, or for the
-        total when `cohort` is "composite" (the cohorts' values and bases
-        summed): from the building's base (the mean prediction over the
-        background, at its number of apartments) a step per column to its
-        prediction, the largest |SHAP| on top; red raises the prediction, blue
-        lowers it. `explanation` explains the rows of `age_group_dataset`, and
+        """The waterfall of the building `building_id`, per apartment, for
+        `cohort` or for "total" (the cohorts' values and bases summed): the
+        SHAP values, the base, the prediction and the true count divided by
+        the building's number of apartments (its exposure), so the steps still
+        sum from the base to the prediction. From the base, a step per column
+        to the predicted children per apartment, the largest |SHAP| on top;
+        red raises the prediction, blue lowers it. With the exposure the base
+        is the background rate (the mean prediction per apartment over the
+        background), the same for every building; without it, it is not.
+        `explanation` explains the rows of `age_group_dataset`, and
         `predictions` holds one model's predicted counts of those rows."""
-        cohorts = explanation.output_names if cohort == "composite" else [cohort]
-        count_name = "the total" if cohort == "composite" else cohort
+        cohorts = explanation.output_names if cohort == "total" else [cohort]
         # The building's row, found by its id.
         position = age_group_dataset.ids.tolist().index(building_id)
+        n_apartments = age_group_dataset.exposure.iloc[position]
         outputs = [explanation.output_names.index(name) for name in cohorts]
-        values = explanation.values[position][:, outputs].sum(axis=1)
-        base = explanation.base_values[position, outputs].sum()
-        prediction = predictions.iloc[position][cohorts].sum()
-        true = age_group_dataset.Y.iloc[position][cohorts].sum()
+        values = explanation.values[position][:, outputs].sum(axis=1) / n_apartments
+        base = explanation.base_values[position, outputs].sum() / n_apartments
+        prediction = predictions.iloc[position][cohorts].sum() / n_apartments
+        true = age_group_dataset.Y.iloc[position][cohorts].sum() / n_apartments
         order = np.argsort(-np.abs(values), kind="stable")
         labels = []
         for j in order:
@@ -3278,17 +3561,17 @@ def _(go, np, pd, style_figure):
                 measure=["relative"] * len(order),
                 y=labels,
                 x=values[order],
-                text=[f"{value:+.2f}" for value in values[order]],
+                text=[f"{value:+.3f}" for value in values[order]],
                 textposition="outside",
                 increasing={"marker": {"color": palette["raises"]}},
                 decreasing={"marker": {"color": palette["lowers"]}},
                 connector={"line": {"color": palette["axis"], "width": 1}},
-                hovertemplate="%{y}: %{x:+.3f}<extra></extra>",
+                hovertemplate="%{y}: %{x:+.4f}<extra></extra>",
             )
         )
         for x, text, place in (
-            (base, f"mean prediction {base:.2f}", "bottom left"),
-            (prediction, f"predicted {prediction:.2f}", "top right"),
+            (base, f"background rate {base:.3f}", "bottom left"),
+            (prediction, f"predicted {prediction:.3f}", "top right"),
         ):
             figure.add_vline(
                 x=x,
@@ -3303,13 +3586,14 @@ def _(go, np, pd, style_figure):
             title={
                 "text": (
                     f"{building_id} ({age_group_dataset.groups.iloc[position]}), "
-                    f"{count_name}: true {true}, predicted {prediction:.2f}"
+                    f"{n_apartments:.0f} apartments, {cohort} per apartment: "
+                    f"true {true:.3f}, predicted {prediction:.3f}"
                 ),
                 "x": 0,
             },
         )
         figure.update_yaxes(autorange="reversed", tickfont={"color": palette["ink"]})
-        figure.update_xaxes(title_text=f"children ({count_name})")
+        figure.update_xaxes(title_text=f"children per apartment ({cohort})")
         return figure
 
     return (waterfall_figure,)
@@ -3318,12 +3602,12 @@ def _(go, np, pd, style_figure):
 @app.cell
 def _(COHORTS, mo):
     # The waterfalls' own menus: the best or the worst buildings, and the
-    # cohort they are ranked on and explained for (the composite: the total).
+    # count they are ranked on and explained for, one cohort or the total.
     test_waterfall_end = mo.ui.radio(
         options=["best", "worst"], value="worst", inline=True, label="Show"
     )
     test_waterfall_cohort = mo.ui.dropdown(
-        options=[*COHORTS, "composite"], value=COHORTS[0], label="Cohort"
+        options=[*COHORTS, "total"], value=COHORTS[0], label="Cohort"
     )
     return test_waterfall_end, test_waterfall_cohort
 
@@ -3385,8 +3669,6 @@ def _(
 ):
     _end, _cohort = test_waterfall_end.value, test_waterfall_cohort.value
     _metric, _k = test_reading_metric.value, test_reading_k.value
-    # The composite: the total, so the cohorts' values and bases summed.
-    _count = "the total" if _cohort == "composite" else _cohort
     # Each model's waterfall of the building chosen in its dropdown.
     test_waterfall_figures = {
         model: waterfall_figure(
@@ -3410,11 +3692,11 @@ def _(
         [
             mo.md(
                 f"**A test building of each model's {_end} {_k} by {_metric} on "
-                f"{_cohort}, explained: {_count}** (each model ranks its own "
-                "buildings, by the tables' metric and k; from the building's mean "
-                "prediction over the background, at its number of apartments, a "
-                "step per column to its prediction, the largest on top; red raises "
-                "the prediction, blue lowers it)"
+                f"{_cohort}, explained per apartment** (each model ranks its own "
+                "buildings, by the tables' metric and k; from the background rate, "
+                "the mean prediction per apartment over the background, a step per "
+                "column to the building's predicted children per apartment, the "
+                "largest on top; red raises it, blue lowers it)"
             ),
             mo.hstack([test_waterfall_end, test_waterfall_cohort], justify="start"),
             *_views,
@@ -3536,21 +3818,19 @@ def _(
     test_figures_cohort,
     test_reading_model,
 ):
-    # The chosen model's buildings, in its color: the chosen cohort's counts per
-    # building, or the buildings' totals.
-    _model, _cohort = test_reading_model.value, test_figures_cohort.value
-    _count = "total" if _cohort == "composite" else _cohort
+    # The chosen model's buildings, in its color: the chosen count per
+    # building, one cohort's or the total.
+    _model, _count = test_reading_model.value, test_figures_cohort.value
     _buildings = test_buildings_df[test_buildings_df["model"] == _model]
     test_counts_histogram = counts_histogram_figure(
         _buildings, _count, MODEL_COLORS[_model], PALETTE
     )
     test_counts_scatter = counts_scatter_figure(_buildings, _count, PALETTE)
-    _count_text = "the total" if _cohort == "composite" else _cohort
     mo.vstack(
         [
             mo.md(
                 f"**The true and the predicted counts of {_model} per test building: "
-                f"{_count_text}**"
+                f"{_count}**"
             ),
             mo.hstack([test_reading_model, test_figures_cohort], justify="start"),
             mo.md(
@@ -3811,6 +4091,7 @@ def _(
     test_replicate_scores,
     test_scores_df,
     test_shap,
+    test_size_groups_df,
     train_val_age_group,
     val_against_test_df,
     waterfall_figure,
@@ -3826,10 +4107,11 @@ def _(
         ),
         mo.md("A final run exists in the experiment: nothing logged."),
     )
-    # The tables at 6 significant digits, as CSV. The
+    # The 8 tables at 6 significant digits, as CSV. The
     # SHAP values a row per model, building and cohort: its base, then a column
-    # per feature (the base plus the values is the cohort's prediction; the
-    # features' values are in test_buildings, by model and building_id).
+    # per feature (the base plus the values is the cohort's prediction, in
+    # children; the features' values are in test_buildings, by model and
+    # building_id).
     _tables = {
         "test_scores": test_scores_df,
         "test_difference": test_difference_df,
@@ -3837,6 +4119,7 @@ def _(
         "test_importance": test_importance_df,
         "test_buildings": test_buildings_df,
         "test_building_scores": test_building_scores_df,
+        "test_size_groups": test_size_groups_df,
         "test_shap_values": pd.concat(
             [
                 pd.DataFrame(
@@ -3862,10 +4145,10 @@ def _(
     }
     # The test part's 22 figures (its permutation importance has the test split
     # only); per model the true and predicted totals per test building and the
-    # waterfalls of the total for its 5 worst test buildings by the selection
-    # metric on the composite (the reading tables' defaults, fixed here: a menu
-    # changes nothing logged; rank 1 the worst); the cohort shares of every test
-    # building.
+    # waterfalls of the total, per apartment, for its 5 worst test buildings by
+    # the selection metric on the total (fixed here: a menu changes nothing
+    # logged; rank 1 the worst); the cohort shares of every test building: 37
+    # figures.
     _n_worst_buildings = 5
     _figures = build_dataset_figures(
         "test",
@@ -3900,7 +4183,7 @@ def _(
         _worst_building_ids = (
             test_building_scores_df[
                 (test_building_scores_df["model"] == _model)
-                & (test_building_scores_df["cohort"] == "composite")
+                & (test_building_scores_df["cohort"] == "total")
             ]
             .set_index("building_id")[[SELECTION_METRIC.name]]
             .sort_values(SELECTION_METRIC.name, ascending=False, kind="stable")
@@ -3915,7 +4198,7 @@ def _(
                 test_age_group,
                 test_predictions[_model],
                 _building_id,
-                "composite",
+                "total",
                 PALETTE,
             )
     _figures["figures/test_selection_shares_bars_all.html"] = (

@@ -873,6 +873,32 @@ def test_the_read_cell_records_each_models_best_run(
             rtol=1e-12,
             atol=1e-12,
         )
+    # C4b: the bias table reads the scores' bias rows of the cohorts and the
+    # total; the size groups split the validation buildings, per model and
+    # count; the validation waterfall's building menus rank the explained
+    # rows, and its figures wait for the click.
+    bias_df = defs["best_runs_val_bias_df"]
+    assert list(bias_df["cohort"].unique()) == [*cohorts, "total"]
+    size_groups = defs["best_runs_val_size_groups_df"]
+    assert (size_groups.groupby(["model", "cohort"])["n"].sum() == len(val.X)).all()
+    shap_rows = defs["shap_rows"]
+    menu_cohort = defs["best_runs_waterfall_cohort"].value
+    for model_name, record in best_runs.items():
+        predictions = record["model"].predict(val.X, exposure=val.exposure)
+        total_bias = bias_df[
+            (bias_df["model"] == model_name) & (bias_df["cohort"] == "total")
+        ]["bias"].item()
+        assert total_bias == pytest.approx(
+            (predictions.sum(axis=1) - val.Y.sum(axis=1)).mean(), rel=1e-12
+        )
+        # The menu's first building: the largest error on the menu's count
+        # (the selection metric, RMSE, on one cell is the absolute error).
+        explained = predictions.loc[shap_rows.X.index]
+        errors = (explained[menu_cohort] - shap_rows.Y[menu_cohort]).abs()
+        menu = defs["best_runs_waterfall_buildings"][model_name]
+        assert len(menu.options) == len(shap_rows.ids)
+        assert menu.value == shap_rows.ids.iloc[errors.to_numpy().argmax()]
+    assert "best_runs_waterfall_figures" not in defs
     assert "importance_df" not in defs
     assert "test_scores_df" not in defs
     with _environment(tuning_store["environment"]):
@@ -912,6 +938,8 @@ def test_the_best_runs_are_logged_by_the_cell_that_follows_the_inspection(
     assert len(cells) == 1
     assert ".value" not in cells[0]
     assert "\n    importance_df,\n" in cells[0]
+    # C4b: the size groups are its fourth table.
+    assert '"best_runs_val_size_groups": best_runs_val_size_groups_df' in cells[0]
     assert "_figures = build_dataset_figures(" in cells[0]
     assert "_n_metrics = log_evaluation_run(" in cells[0]
     # Its settings.json is the complete record: every shared setting.
@@ -948,6 +976,11 @@ def test_the_final_run_is_logged_by_the_cell_that_follows_the_test_evaluation(
     assert '"test_shap_values": pd.concat(' in cells[0]
     assert "_n_worst_buildings = 5" in cells[0]
     assert "] = waterfall_figure(" in cells[0]
+    # C4b: the size groups are its eighth table; the 5 worst are ranked on the
+    # total and drawn for it.
+    assert '"test_size_groups": test_size_groups_df' in cells[0]
+    assert '& (test_building_scores_df["cohort"] == "total")' in cells[0]
+    assert '"composite"' not in cells[0]
     displays = [
         cell
         for cell in source.split("@app.cell")
@@ -1280,6 +1313,132 @@ def test_the_dataset_figures_cover_the_total(notebook_defs: dict) -> None:
         assert f"figures/val_beeswarm_{model}_total.html" in figures
 
 
+def test_the_bias_table_reads_the_bias_rows_of_the_cohorts_and_the_total(
+    notebook_defs: dict,
+) -> None:
+    # C4b: the bias with its interval, read from a scores table, never
+    # recomputed; the composite (a mean over the cohorts) is left out.
+    scores_df = pd.DataFrame(
+        {
+            "model": ["m"] * 6,
+            "family": ["f"] * 6,
+            "use_exposure": [True] * 6,
+            "cohort": ["a", "a", "composite", "composite", "total", "total"],
+            "metric": ["bias", "rmse"] * 3,
+            "score": [0.1, 1.0, 0.2, 2.0, 0.3, 3.0],
+            "lower": [-0.1, 0.5, -0.2, 1.5, -0.3, 2.5],
+            "upper": [0.3, 1.5, 0.6, 2.5, 0.9, 3.5],
+        }
+    )
+    table = notebook_defs["build_bias_table"](
+        scores_df, {"lower": "lower", "upper": "upper"}
+    )
+    expected = pd.DataFrame(
+        {
+            "model": ["m", "m"],
+            "cohort": ["a", "total"],
+            "bias": [0.1, 0.3],
+            "lower": [-0.1, -0.3],
+            "upper": [0.3, 0.9],
+        }
+    )
+    pd.testing.assert_frame_equal(table, expected)
+
+
+def test_the_size_groups_split_each_count_by_its_prediction(
+    notebook_defs: dict,
+) -> None:
+    # C4b (C1c): per model, cohort and total, equal-count groups by the
+    # predicted count, a tie split by row order; each group scored on its own
+    # buildings. Recomputed here by a stable sort of the predictions.
+    cohorts = list(notebook_defs["COHORTS"])
+    compute_metrics = notebook_defs["compute_metrics"]
+    metrics = [
+        metric
+        for metric in notebook_defs["METRICS"]
+        if metric.name in ("rmse", "mae", "bias", "wmape")
+    ]
+    rng = np.random.default_rng(0)
+    Y = pd.DataFrame(rng.integers(1, 9, size=(8, 3)).astype(float), columns=cohorts)
+    predictions = pd.DataFrame(
+        rng.uniform(1, 8, size=(8, 3)), columns=cohorts, index=Y.index
+    )
+    # Three ties at 2 in the first cohort: rows 2 and 3 fall in group 1 and 2.
+    predictions[cohorts[0]] = [1.0, 3.0, 2.0, 2.0, 5.0, 4.0, 2.0, 6.0]
+    table = notebook_defs["build_size_groups_table"](Y, {"m": predictions}, 4)
+    assert len(table) == 4 * (len(cohorts) + 1)
+    assert list(table.columns) == [
+        "model",
+        "cohort",
+        "group",
+        "n",
+        "pred_min",
+        "pred_max",
+        *[metric.name for metric in metrics],
+    ]
+    first = table[table["cohort"] == cohorts[0]]
+    assert first["pred_min"].tolist() == [1.0, 2.0, 3.0, 5.0]
+    assert first["pred_max"].tolist() == [2.0, 2.0, 4.0, 6.0]
+    true_counts = Y.assign(total=Y.sum(axis=1))
+    predicted_counts = predictions.assign(total=predictions.sum(axis=1))
+    for cohort in [*cohorts, "total"]:
+        order = np.argsort(predicted_counts[cohort].to_numpy(), kind="stable")
+        rows = table[table["cohort"] == cohort]
+        assert rows["group"].tolist() == [1, 2, 3, 4]
+        assert rows["n"].tolist() == [2, 2, 2, 2]
+        for group, positions in enumerate(np.split(order, 4), start=1):
+            expected = compute_metrics(
+                true_counts.iloc[positions][[cohort]],
+                predicted_counts.iloc[positions][[cohort]],
+                metrics,
+                cohorts=cohort,
+            ).iloc[0]
+            row = rows[rows["group"] == group].iloc[0]
+            for metric in metrics:
+                assert row[metric.name] == pytest.approx(expected[metric.name])
+
+
+def test_each_building_is_scored_on_its_own_cells_and_its_total(
+    notebook_defs: dict,
+) -> None:
+    # C4b: a row per building and cohort, the composite (its cohorts' cells)
+    # and the total (its row sum), as the test reading scored each building
+    # before, plus the total's row.
+    cohorts = list(notebook_defs["COHORTS"])
+    compute_metrics = notebook_defs["compute_metrics"]
+    metrics = [
+        metric
+        for metric in notebook_defs["METRICS"]
+        if metric.name in ("rmse", "mae", "poisson_deviance")
+    ]
+    Y = pd.DataFrame([[1.0, 2.0, 0.0], [3.0, 0.0, 4.0]], columns=cohorts)
+    predictions = pd.DataFrame([[1.5, 1.0, 0.5], [2.0, 1.0, 3.0]], columns=cohorts)
+    ids = pd.Series(["b0", "b1"])
+    scores = notebook_defs["score_buildings"](ids, Y, predictions, metrics)
+    assert len(scores) == 2 * (len(cohorts) + 2)
+    for position, building_id in enumerate(ids):
+        rows = scores[scores["building_id"] == building_id].set_index("cohort")
+        true, predicted = Y.iloc[[position]], predictions.iloc[[position]]
+        expected = pd.concat(
+            [
+                compute_metrics(
+                    true, predicted, metrics, cohorts=[*cohorts, "composite"]
+                ),
+                compute_metrics(
+                    true.sum(axis=1).to_frame("total"),
+                    predicted.sum(axis=1).to_frame("total"),
+                    metrics,
+                    cohorts="total",
+                ),
+            ]
+        )
+        assert list(rows.index) == [*cohorts, "composite", "total"]
+        names = [metric.name for metric in metrics]
+        np.testing.assert_array_equal(
+            rows[names].to_numpy(), expected[names].to_numpy()
+        )
+
+
 def test_the_forest_figure_draws_a_row_per_cohort_and_a_trace_per_model(
     notebook_defs: dict,
 ) -> None:
@@ -1476,7 +1635,8 @@ def test_the_test_reading_opens_on_its_defaults(
     assert list(end.options) == ["best", "worst"]
     assert end.value == "worst"
     cohort = notebook_defs["test_reading_cohort"]
-    assert list(cohort.options) == [*notebook_defs["COHORTS"], "composite"]
+    cohorts = notebook_defs["COHORTS"]
+    assert list(cohort.options) == [*cohorts, "total", "composite"]
     assert cohort.value == "composite"
     metric = notebook_defs["test_reading_metric"]
     assert list(metric.options) == notebook_defs["RANKING_METRIC_NAMES"]
@@ -1487,8 +1647,8 @@ def test_the_test_reading_opens_on_its_defaults(
     assert list(model.options) == ["independent_cohorts", "total_times_probability"]
     assert model.value == "independent_cohorts"
     figures_cohort = notebook_defs["test_figures_cohort"]
-    assert list(figures_cohort.options) == list(cohort.options)
-    assert figures_cohort.value == "composite"
+    assert list(figures_cohort.options) == [*cohorts, "total"]
+    assert figures_cohort.value == "total"
     neighborhood = notebook_defs["test_neighborhood"]
     test_neighborhoods = sorted(notebook_defs["test_age_group"].groups.unique())
     assert list(neighborhood.options) == ["all", *test_neighborhoods]
@@ -1500,6 +1660,8 @@ def test_the_test_reading_opens_on_its_defaults(
         "test_ranked_buildings",
         "test_counts_histogram",
         "test_selection_counts_df",
+        "test_bias_df",
+        "test_size_groups_df",
     ):
         assert name not in notebook_defs, name
 
@@ -1531,8 +1693,11 @@ def test_the_test_explanation_is_behind_its_button(
     assert list(end.options) == ["best", "worst"]
     assert end.value == "worst"
     waterfall_cohort = notebook_defs["test_waterfall_cohort"]
-    assert list(waterfall_cohort.options) == [*cohorts, "composite"]
+    assert list(waterfall_cohort.options) == [*cohorts, "total"]
     assert waterfall_cohort.value == cohorts[0]
+    validation_cohort = notebook_defs["best_runs_waterfall_cohort"]
+    assert list(validation_cohort.options) == [*cohorts, "total"]
+    assert validation_cohort.value == cohorts[0]
     for name in (
         "test_models",
         "test_shap",
@@ -1542,6 +1707,7 @@ def test_the_test_explanation_is_behind_its_button(
         "test_beeswarm_figures",
         "test_waterfall_buildings",
         "test_waterfall_figures",
+        "best_runs_waterfall_figures",
     ):
         assert name not in notebook_defs, name
 
@@ -1626,9 +1792,10 @@ def test_the_waterfall_figure_steps_from_the_base_to_the_prediction(
     notebook_defs: dict,
 ) -> None:
     # §9's W1 (the display's waterfall as a function, also logged by the final
-    # run): the building found by its id; from its base a step per column, the
-    # largest |SHAP| on top, to its prediction; the composite the cohorts'
-    # values and bases summed (the total).
+    # run), per apartment since C4b: the building found by its id; its values,
+    # base, prediction and true count divided by its exposure (20 apartments);
+    # from its base a step per column, the largest |SHAP| on top, to its
+    # prediction; the total the cohorts' values and bases summed.
     waterfall_figure = notebook_defs["waterfall_figure"]
     palette = notebook_defs["PALETTE"]
     dataset = notebook_defs["AgeGroupDataset"](
@@ -1648,28 +1815,30 @@ def test_the_waterfall_figure_steps_from_the_base_to_the_prediction(
         output_names=["cohort_a", "cohort_b"],
     )
     predictions = pd.DataFrame({"cohort_a": [1.0, 2.0], "cohort_b": [2.0, 2.75]})
-    for cohort, labels, steps, base, prediction, title in (
-        ("cohort_a", ["s = b", "x = 2.5"], [-1.5, 0.5], 3.0, 2.0, "cohort_a: true 4"),
-        (
-            "composite",
-            ["x = 2.5", "s = b"],
-            [1.5, -1.25],
-            4.5,
-            4.75,
-            "the total: true 7",
-        ),
+    n_apartments = 20.0
+    # (count, labels, steps, base, prediction, true), in children per building.
+    for cohort, labels, steps, base, prediction, true in (
+        ("cohort_a", ["s = b", "x = 2.5"], [-1.5, 0.5], 3.0, 2.0, 4),
+        ("total", ["x = 2.5", "s = b"], [1.5, -1.25], 4.5, 4.75, 7),
     ):
         figure = waterfall_figure(
             explanation, dataset, predictions, "b1", cohort, palette
         )
         (trace,) = figure.data
-        assert trace.type == "waterfall" and trace.base == base
+        assert trace.type == "waterfall"
+        assert trace.base == pytest.approx(base / n_apartments)
         assert list(trace.y) == labels
-        np.testing.assert_array_equal(trace.x, steps)
-        assert [shape.x0 for shape in figure.layout.shapes] == [base, prediction]
-        assert (
-            figure.layout.title.text == f"b1 (n1), {title}, predicted {prediction:.2f}"
+        np.testing.assert_allclose(trace.x, np.array(steps) / n_apartments)
+        assert trace.base + sum(trace.x) == pytest.approx(prediction / n_apartments)
+        np.testing.assert_allclose(
+            [shape.x0 for shape in figure.layout.shapes],
+            [base / n_apartments, prediction / n_apartments],
         )
+        assert figure.layout.title.text == (
+            f"b1 (n1), 20 apartments, {cohort} per apartment: "
+            f"true {true / n_apartments:.3f}, predicted {prediction / n_apartments:.3f}"
+        )
+        assert figure.layout.xaxis.title.text == f"children per apartment ({cohort})"
 
 
 def test_the_permutation_figure_draws_a_box_per_split_ordered_by_the_last(
