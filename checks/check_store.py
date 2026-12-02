@@ -1,7 +1,7 @@
 """D4: the check store against docs/MLFLOW_RUNS.md (§1, §4-§8) after C2-C3c and the split, read-only.
 
 03_hyperparameter_tuning.py logs the 24 tuning runs (17 settings + study_seed in settings.json);
-04_model_inspection.py the best runs' run (3 tables) and the final run, both with 23 settings (the final + n_train_val).
+04_model_inspection.py the best runs' run (4 tables) and the final run (8 tables), both with 23 settings (the final + n_train_val).
 
 Usage: python checks/check_store.py <db copy> <experiment> <stage...>   (stages: empty, tuning, best_runs, final)
 Run it on a COPY of the store; set MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false to silence the progress bars.
@@ -165,8 +165,8 @@ if "tuning" in stages:
 if "best_runs" in stages or "final" in stages:
     tuning_keys = {r.data.tags["run_key"] for r in finished("tuning")}
     for stage, part, n_tables, n_figures, contexts in (
-        ("best_runs", "val", 3, 18, [("training", "train", 36), ("validation", "val", 36)]),
-        ("final", "test", 7, 33, [("testing", "test", 36), ("training", "train_val", 36)]),  # W2: §9's table and 10 waterfalls
+        ("best_runs", "val", 4, 22, [("training", "train", 36), ("validation", "val", 36)]),
+        ("final", "test", 8, 37, [("testing", "test", 36), ("training", "train_val", 36)]),  # W2: §9's table and 10 waterfalls; C4a: the total's permutation and beeswarm; C4b: the size groups
     ):
         if stage not in stages:
             continue
@@ -204,6 +204,8 @@ if "best_runs" in stages or "final" in stages:
         expect("settings.json" in paths, f"{stage}: no settings.json")
         expect(len(tables) == n_tables, f"{stage}: {len(tables)} tables")
         expect(len(figures) == n_figures, f"{stage}: {len(figures)} figures")
+        size_groups = "tables/test_size_groups.csv" if stage == "final" else "tables/best_runs_val_size_groups.csv"
+        expect(size_groups in tables, f"{stage}: no {size_groups}")
         if stage == "final":  # W2 (MLFLOW_RUNS_PLAN.md §9): the SHAP values table and each model's 5 worst waterfalls
             expect("tables/test_shap_values.csv" in tables, "final: no tables/test_shap_values.csv")
             for model in MODELS:

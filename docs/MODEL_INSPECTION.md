@@ -398,6 +398,36 @@ them over without saying which row they came from, so each row's own exposure
 can only reach `predict` row by row. The cost is the same as shap's batched
 call, which loops over the rows itself.
 
+**Note: with the exposure, the base value differs per row.** A waterfall
+starts at the row's `base_values`, labelled "mean prediction", and this number
+is not the same for every building. That is by design. A model that uses the
+exposure predicts a rate per apartment and multiplies it by the row's
+`n_apartments`. The explainer swaps the row's columns for the background
+rows' but keeps the row's own exposure, so the base is
+
+    base of a row = its n_apartments × the mean background rate of the cohort
+
+The rate is one number per cohort; the apartment count is the building's. So:
+
+- a building with 100 apartments starts from a base five times that of a
+  building with 20, before any column's bar;
+- the building's size, in its exposure role, is in the base, not in a bar.
+  The bars sum to the row's `n_apartments` × (its rate per apartment − the
+  mean background rate): they explain why this building's rate differs from
+  the average rate, in children. `n_apartments` is also a column of `X`, so
+  it still has a bar of its own: for a tree model, which takes it as a
+  feature too, the bar is how the rate per apartment changes with the
+  building's size; for a GLM, which takes it as the exposure only, the bar
+  is zero. This is one reason `n_apartments` ranks low in the SHAP and
+  permutation views;
+- without `exposure`, or for a model fitted with `use_exposure=False`, the
+  base is the same for every row.
+
+Notebook 04 therefore draws its waterfalls per apartment: the base, the bars
+and the prediction divided by the building's `n_apartments`. With the
+exposure, every building then starts from the same background rate, and the
+bars explain why its rate differs from it.
+
 **The background and the masker.** A Shapley value needs the prediction with
 some columns "absent". `shap.maskers.Independent(background)` defines absent
 as: replace the absent columns of the row by each background row's values in
