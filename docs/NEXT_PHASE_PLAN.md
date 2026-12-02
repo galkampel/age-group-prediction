@@ -43,6 +43,7 @@ Many files are iCloud-offloaded, including 32 under `src/age_group_prediction` a
 | Q13 | **Models: Fable 5.2 only for the complex sub-tasks** (realism verdicts, each step's design consult, the noise floor, section 7, the final review). Opus 5.5 for implementation and analysis; Sonnet 5.5 for mechanical work. Each sub-task names its model and has one stop the user can verify. | user, 2026-11-28 |
 | Q14 | The rerun is **two PRs**: PR-B (the candidate, after B2's check) and PR-C (notebook 04's views and the test look). `check_store.py` applies `git_commit == HEAD` per stage, so `tuning` is checked at B1's commit and `best_runs final` at C4's. | review |
 | Q15 | Everything runs inside the project in git-ignored folders with `~/.venvs/age-group-prediction/bin/python`; each check runs once, static checks before long runs; the user commits and pushes; commit and PR texts carry no Co-Authored-By or "Generated with" line; every choice goes in the question dialog, recommendation first. | workflow rules |
+| Q16 | **The failure analysis uses only what an analyst of real data can see**: the features, the true counts, the predictions and `neighborhood_id`. No hidden effect, simulator coefficient or config value enters an analysis or a conclusion. The simulator's truth appears only in one separate check per analysis, labelled "possible only in simulation", which validates the method. Replaces C2a's oracle and merges C2b into C2a. | user, 2026-12-02 |
 
 ## 2. What was simplified against the existing plans
 
@@ -203,15 +204,16 @@ Branch `feat/inspection-total-views` from `main` after PR-B. Scripts and CSVs in
   always shows under-prediction at the top (regression to the mean), so the same table is also
   grouped by the **predicted** value. Plus error by `n_apartments` quintile, household-size and
   median-age bins; the best and worst five buildings per model and what they share.
-- **C2a. The noise floor (S5d).** Extend `oracle()` to the cohorts and to the hidden effects:
-  expected counts per validation building (i) given features and the true effects, (ii) given
-  features only. Coefficients are read from the config or the simulator's own functions (the
-  script's hard-coded values go stale after steps 5–7); `simulate()` must keep the effects; the cap
-  at 10 is handled or its size shown. RMSE and bias beside both models; C1c's size-group table for
-  the oracle.
-- **C2b. Overdispersion and residuals.** Residual variance against the predicted mean beside the
-  simulator's own variance at that mean; how much of each model's residual the hidden effects
-  explain.
+- **C2a. The noise in the errors, from the residuals (S5d; Q16; C2b merged in).** Observable inputs
+  only. The squared error of a count grows with the predicted count as `a·ŷ + b·ŷ²`: counting noise
+  (`ŷ`), extra household noise (`(a − 1)·ŷ`), and what the whole building shares (`b·ŷ²`: unseen
+  factors or model error). Estimated on validation with neighborhood-bootstrap intervals: the error
+  against pure counting noise; how far the two models' errors agree; `a`, `b` and the three parts of
+  the total's squared error; the floor as a range; the part two buildings of one neighborhood share;
+  and where the error is larger than expected (standardised residuals by feature segment). Then one
+  labelled truth check in its own script: the simulator's expected counts given the features only
+  (coefficients from the simulator's own functions, the cap at 10 exact, checked by redrawing) and
+  its true `a`, `b` beside the estimates.
 - **C3a. SHAP answers and coverage.** Written answer with numbers: the waterfall's "mean
   prediction" is the building's `n_apartments` × one fixed background rate per cohort
   (`inspection/shap_values.py:140-155`) when the best run uses the exposure, so it changes per
@@ -234,13 +236,15 @@ Branch `feat/inspection-total-views` from `main` after PR-B. Scripts and CSVs in
   `best_runs final`, before any commit. Test scores into §9. No model, setting or selection change
   after this. PR-C; merge `main` into `docs/project-summary`; S4a and S4b can run.
 - **F1. Result figures** (before C6): PNGs from C's CSVs and the final run's tables.
-- **C6. Summary section 6** (S6a + S6b specs). Every number marked validation or test.
+- **C6. Summary section 6** (S6a + S6b specs). Every number marked validation or test. Beside the
+  first waterfall, the note of `MODEL_INSPECTION.md` §5: the "mean prediction" differs per building
+  because it is the building's `n_apartments` × one background rate per cohort (C3a's numbers).
 - **C7. Summary section 7** (S7a + S7b specs): which model when; why they fail (error against the
-  floor, size, hidden effects); why `n_apartments` ranks low; future steps (Model 3, a split by
+  estimated floor of C2a, size; Q16); why `n_apartments` ranks low; future steps (Model 3, a split by
   neighborhood with the random-split caveat, importance moving feature and exposure together).
 - **C8a, C8b.** Links and render; the whole-document review and the summary's PR (after the deck).
 
-For the deck: the bias chart, the size-group chart, model against the floor, one waterfall, the
+For the deck: the bias chart, the size-group chart, model against the estimated floor (C2a), one waterfall, the
 importance bar.
 
 ## 6. Part D: the stakeholder deck
@@ -293,8 +297,7 @@ cohort, over- or under-estimation · 12 what drives a prediction · 13 limits an
 | C1a | The validation table | Opus 5.5 | `feat/inspection-total-views` | scores equal `scores.csv` |
 | C1b | Distributions, bias | Sonnet 5.5 | same | two tables |
 | C1c | Size groups, ranges, bins, best/worst | Sonnet 5.5 | same | the tables; groups sum to n |
-| C2a | The noise floor | **Fable 5.2** | same | the redraw check; floor beside models |
-| C2b | Overdispersion, residuals | Opus 5.5 | same | one table, one chart |
+| C2a | The noise in the errors (C2b merged in) | **Fable 5.2** | same | the noise-parts table, the chart; the labelled truth check |
 | C3a | SHAP answers, coverage table | Opus 5.5 | same | base ÷ `n_apartments` constant |
 | C3b | Waterfall prototype, three arms; the C-stop dialog | Opus 5.5 | same | two figures; the dialog |
 | C4a | The total in notebook 04 | Opus 5.5 | same | 04 reads the B2 store, no click |
@@ -736,6 +739,82 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
     defect by itself.
   - Next: C2a (Fable 5.2).
 
+- **C2a (2026-12-02, Fable 5.2; plan, both scripts and the results reviewed by Fable 5.2 subagents):
+  done; C2b merged in.** On `feat/inspection-total-views`. The first plan (an oracle from the true
+  hidden effects) was rejected by the user and replaced under Q16. Folder `.mlflow-check/summary/c2a/`.
+  - **Script 1, observable only** (`c2a_noise_from_residuals.py`; inputs: C1a's validation table
+    without its three effect columns; no simulator). With e = y − ŷ, the squared error is read as
+    `a·ŷ + b·ŷ²` (counting noise ŷ, extra household noise (a − 1)·ŷ, a part shared by the whole
+    building b·ŷ²: unseen factors or model error). a and b: least squares of e²/ŷ on [1, ŷ], the
+    total only; cohorts: a = 1 assumed. Intervals: 1000 resamples of neighborhoods, seed 42.
+    Outputs: `poisson_reference.csv`, `noise_parts.csv`, `cohort_shared_variance.csv`,
+    `variance_function.csv` and `.png`, `excess_by_segment.csv`. Checks: the 8 RMSEs equal C1c's
+    size-group table; every segmentation sums to 305.
+  - **What the data alone shows** (independent cohorts / total times probability; 95% interval):
+    - Total RMSE 10.70 / 10.62 against 5.73 for pure counting noise; the squared error is 3.5 / 3.4
+      times the Poisson one (2.7–4.3). Cohorts 1.9–2.7 / 1.9–2.4.
+    - The error is not specific to a model: residual correlation 0.989 (total); the models' squared
+      difference is 2.2% of the squared error (3–5% per cohort). Both use the same features, so this
+      says nothing about signal both miss.
+    - A building-level part exists: b = 0.037 (0.015–0.062) / 0.039 (0.018–0.065), a spread of about
+      19% between a building and its prediction. a = 1.73 (1.00–2.49) / 1.58 (0.85–2.37) is poorly
+      measured; a and b trade off.
+    - Parts of the total's squared error: counting 29% (23–37), extra household 21% (0–45), shared by
+      the building 50% (24–73); the other model 29 / 17 / 54.
+    - **The floor is a range, not a number:** total RMSE 5.73 (counting only), 7.5 (5.6–9.3) / 7.2
+      (5.2–9.1) with household noise, up to the models' 10.7. The data cannot say how much of the
+      building's part is unseen factors and how much model error.
+    - The neighborhood's part is not measurable: s_n = 0.007 (−0.004, 0.019) / 0.004 (−0.006, 0.015)
+      on 311 pairs; the interval holds zero and also up to half of b.
+    - Cohorts (a = 1): b is 0.11 / 0.10 kindergarten, 0.05 elementary, 0.085 high school, against
+      0.05 for the total on the same footing: kindergarten and high school vary more than the total.
+    - Segments (44 intervals per model, about 2 outside by chance; 7 outside in both models, in
+      overlapping segments): no segment has more spread than expected. Both models over-predict at
+      the low end by about a third of a standard deviation (lowest quarter of the prediction,
+      smallest households, no school, oldest neighborhoods), and the spread there is below the
+      fitted curve (lowest tenth: squared error 8.9 against counting noise 9.1). The data alone
+      cannot tell a model bias from this draw.
+    - The conclusions as drafted before script 2 ran are in `conclusions_before_truth.md`; the
+      result review found three of them stronger than their intervals (the neighborhood part "is
+      building-specific", the low-end over-prediction "is reducible", cohorts against the total's
+      fitted b). The wording above is the corrected one.
+  - **Script 2, possible only in simulation** (`c2a_truth_check.py`; validates the method). The
+    expected counts given the features only: linear parts from `compute_log_mu`, `compute_theta`
+    and `cohort_probabilities`, the cap at 10 exact (it removes 0.048% of the expected total), the
+    hidden effects averaged out by quadrature with the config's SDs; no coefficient typed.
+    - Identity check: the simulator's features, room shares, counts and effects equal the table.
+    - Redraw check (2000 redraws, the simulator's own samplers): RMS(redraw mean − expected) for the
+      total 1.04, 0.54, 0.27 at R = 125, 500, 2000; |z| > 2 in 3.3–7.9% of buildings (buildings of a
+      neighborhood share an effect within a redraw); drift z between −0.42 and 0.12.
+    - **The true features-only floor on this draw:** composite RMSE 4.879, total 10.552. The models
+      are 2.3% / 0.7% above it (composite) and 1.4% / 0.7% (total). Over redraws the floor is 5.07
+      (4.58–5.73) composite and 11.62 (10.01–13.74) total: this validation draw is a quiet one.
+    - So the truth sits at the top of script 1's range: nearly all of the building's part is unseen
+      factors. Estimates against truth: a 1.73 / 1.58 against 1.39; b 0.037 / 0.039 against 0.053;
+      household floor 7.5 / 7.2 against 6.84; counting floor 5.73 against 5.80; building share
+      50% / 54% against 38% / 34% removed by the true effects. All inside their intervals.
+    - **Missed:** s_n. The truth, 0.0198 (37% of b), lies above both intervals. The pair estimator
+      gives 0.003 even around the true expected counts on this draw: 311 pairs are too few and the
+      bootstrap interval is too narrow.
+    - The low-end over-prediction is mostly the draw: the true expected counts over-predict the same
+      segments (z −0.22 to −0.31 against the models' −0.21 to −0.39; total bias +1.27 against +0.39
+      and +0.44). The models' own part is +0.1 to +0.6 children, not distinguishable from zero.
+    - The features-only floor is not a strict floor under the random split: the models' deviations
+      from the true expected counts correlate with the hidden neighborhood effect (0.17 / 0.24;
+      the reviewer's reading, not tested further).
+  - **Run note:** script 2 ran twice. The first run went out before the review's fixes were applied
+    (a failed patch step in a chained command); its output is kept as
+    `c2a_truth_check_run1_before_fix.out`. Identity, cap, redraw and floor lines are identical in
+    both; only three truth rows of the comparison changed.
+  - **For C7 and the deck:** from the data alone, "about 29% of the squared error is counting noise
+    and the floor lies between 5.7 and the models' 10.7 (total RMSE)". "The models are within about
+    2% of the best possible" is a simulation-only statement and must be labelled so (Q16).
+  - **Added at the user's ask (2026-12-02):** the explanation of why a waterfall's "mean prediction"
+    differs per building is now a note in `docs/MODEL_INSPECTION.md` §5 (from reading
+    `shap_values.py`; C3a confirms it with numbers), and C6 carries it into the summary's section 6.
+    The summary itself is on `docs/project-summary` and is written at C6.
+  - Next: C3a (Opus 5.5).
+
 ## 10. Verification
 
 - A steps: each validation test fails under its own mutation; the full suite passes; calibration
@@ -743,7 +822,7 @@ Later prompts are printed by the session before them; step `x.0`–`x.4` prompts
 - B: `check_store.py` 0 failures for `tuning`; the §9 recipe exact; no best value on a range edge
   (or the edge is recorded and judged).
 - C: C1a's scores equal `scores.csv` exactly; every grouping sums to the validation count; C2a's
-  redraw mean converges; C4a's script run passes the read; C5: `check_store.py` 0 failures for
+  RMSEs equal C1c's and its truth check's redraw mean converges; C4a's script run passes the read; C5: `check_store.py` 0 failures for
   `best_runs final`.
 - D: every results number found in the summary, every EDA number in the figure script's output; the
   .pptx opens and each figure renders.
