@@ -618,6 +618,221 @@ simulator.
 
 ## 6. Results and model inspection
 
+Every number names the part it comes from. **Validation:** the models are fitted on the 913
+training buildings and scored on the 305 validation buildings; every choice was made there.
+**Test:** the two best runs are refitted on the 1,218 training and validation buildings and scored
+once on the 305 test buildings, after every choice. Intervals are 95% intervals over 1,000
+resamples of neighborhoods. The results are per cohort first. The composite pools the three
+cohorts' cells and is the metric the runs were tuned and chosen on; the total is the cohorts' sum
+per building. The bias is the mean of predicted minus true; section 5 defines the other metrics.
+Pairs of values read independent cohorts / total times probability.
+
+### 6.1 The 24 runs and the two best (validation)
+
+Composite RMSE of each of the 24 tuned runs on validation:
+
+| Model | Count model | Classifier | With the exposure | Without |
+|---|---|---|---|---|
+| independent cohorts | LightGBM, Poisson | — | **4.989** | 5.117 |
+|  | LightGBM, Gaussian | — | 5.010 | 5.370 |
+|  | Poisson GLM | — | 5.107 | 7.451 |
+|  | NB2 | — | 5.087 | 7.484 |
+| total times probability | LightGBM, Poisson | logistic | **4.913** | 4.961 |
+|  | LightGBM, Poisson | LightGBM | 4.971 | 5.081 |
+|  | LightGBM, Gaussian | logistic | 4.970 | 5.141 |
+|  | LightGBM, Gaussian | LightGBM | 5.017 | 5.196 |
+|  | Poisson GLM | logistic | 4.926 | 7.468 |
+|  | Poisson GLM | LightGBM | 4.965 | 7.481 |
+|  | NB2 | logistic | 4.938 | 7.430 |
+|  | NB2 | LightGBM | 4.972 | 7.506 |
+
+With the exposure every run lies within 4.91–5.11. Without it, the trees, which still take
+`n_apartments` as a feature, lose 0.05–0.36; the GLMs and NB2, which then have no size information,
+score 7.43–7.51.
+
+Both best runs are LightGBM with a Poisson objective and the exposure:
+
+| Tuned value | independent cohorts (one set for the three cohorts) | total times probability (the total's model) |
+|---|---|---|
+| leaves per tree | 4 | 4 |
+| minimum buildings per leaf | 8 | 5 |
+| learning rate | 0.055 | 0.097 |
+| trees | 172 | 112 |
+| L1 penalty | 0.000012 | 3.4 |
+| L2 penalty | 2.2 | 0.00043 |
+| minimum split gain | 0.93 | 0.19 |
+| row subsample | 0.90 | 0.73 |
+| column subsample | 0.77 | 0.96 |
+| features | the base set; elementary adds SES² | the base set with SES² |
+
+The cohort probabilities of total times probability come from a logistic regression (inverse
+penalty 0.0041, sigmoid calibration) on the base set with the shares × daycares candidate
+(section 3.2). Four leaves per tree, in both runs, and total times probability's five buildings per
+leaf are the lower bounds of their ranges.
+
+### 6.2 Scores and bias
+
+| Part | Cohort | RMSE [95% interval] | MAE | wMAPE | Bias |
+|---|---|---|---|---|---|
+| Validation | kindergarten | 4.77 [4.02, 5.47] / 4.58 [3.86, 5.23] | 3.18 / 3.08 | 0.358 / 0.347 | −0.30 / −0.23 |
+|  | elementary | 4.89 [4.20, 5.55] / 4.84 [4.19, 5.44] | 3.50 / 3.47 | 0.285 / 0.283 | +0.26 / +0.31 |
+|  | high school | 5.29 [4.44, 6.19] / 5.30 [4.39, 6.28] | 3.70 / 3.66 | 0.329 / 0.325 | +0.43 / +0.36 |
+|  | composite | 4.99 [4.38, 5.61] / 4.91 [4.33, 5.50] | 3.46 / 3.41 | 0.320 / 0.315 | +0.13 / +0.15 |
+|  | total | 10.70 [9.21, 12.09] / 10.62 [9.17, 12.00] | 7.65 / 7.62 | 0.236 / 0.235 | +0.39 / +0.44 |
+| Test | kindergarten | 5.75 [4.67, 6.84] / 5.70 [4.68, 6.73] | 3.81 / 3.76 | 0.350 / 0.345 | −1.11 / −1.04 |
+|  | elementary | 6.34 [5.01, 7.75] / 6.40 [4.94, 7.90] | 4.02 / 3.96 | 0.289 / 0.284 | −0.52 / −0.55 |
+|  | high school | 5.12 [4.23, 6.14] / 5.04 [4.20, 6.00] | 3.58 / 3.57 | 0.294 / 0.292 | −0.23 / −0.41 |
+|  | composite | 5.76 [4.80, 6.74] / 5.74 [4.74, 6.77] | 3.81 / 3.76 | 0.308 / 0.305 | −0.62 / −0.67 |
+|  | total | 13.79 [10.78, 16.80] / 13.91 [10.76, 17.03] | 8.59 / 8.56 | 0.232 / 0.231 | −1.86 / −2.01 |
+
+Kindergarten has the largest relative error (wMAPE) on both parts. The largest RMSE is high
+school's on validation and elementary's on test. From validation to test the wMAPE moves by at most
+0.012, except high school's, which falls by 0.035 / 0.033. For context, the test part's labels hold
+more children: a mean per building of 10.9 kindergarten children against 8.9 on validation, 13.9
+elementary against 12.3, 12.2 high school against 11.3, and a largest total of 240 against 133.
+
+![Bias by cohort, validation and test](figures/bias.png)
+
+On validation every bias interval holds 0. On test every bias is negative: the kindergarten
+interval excludes 0 ([−1.82, −0.47] / [−1.79, −0.40]), the elementary and high-school intervals
+hold 0, and the composite and total intervals exclude 0.
+
+The paired difference, total times probability − independent cohorts (negative favours total times
+probability), on the same resamples:
+
+| Difference | Validation | Test |
+|---|---|---|
+| RMSE, kindergarten | −0.198 [−0.377, −0.016] | −0.046 [−0.228, 0.146] |
+| RMSE, elementary | −0.054 [−0.248, 0.111] | 0.052 [−0.114, 0.243] |
+| RMSE, high school | 0.009 [−0.215, 0.250] | −0.078 [−0.218, 0.087] |
+| RMSE, composite | −0.077 [−0.184, 0.022] | −0.019 [−0.104, 0.068] |
+| RMSE, total | −0.072 [−0.389, 0.254] | 0.123 [−0.181, 0.418] |
+| log loss, kindergarten | −0.00206 [−0.00359, −0.00070] | −0.00056 [−0.00158, 0.00043] |
+| log loss, elementary | −0.00027 [−0.00097, 0.00039] | −0.00099 [−0.00156, −0.00046] |
+| log loss, high school | −0.00137 [−0.00285, −0.00003] | −0.00127 [−0.00227, −0.00028] |
+| log loss, composite | −0.00251 [−0.00449, −0.00077] | −0.00180 [−0.00309, −0.00051] |
+
+Of the RMSE rows, only kindergarten's on validation excludes 0. The log loss, which scores the split
+into cohorts, is lower for total times probability in every row; its interval excludes 0 for high
+school and the composite on both parts, for kindergarten on validation and for elementary on test.
+
+### 6.3 By size, and the worst buildings
+
+On validation, grouped by the true count, every cohort is over-predicted in the smallest quarter
+and under-predicted in the largest (total: +4.6 / +4.5 and −5.2 / −5.0). The buildings are
+therefore split into four equal quarters by their predicted count, per cohort and for the total.
+
+![RMSE by quarter of the predicted count, per cohort and the total, validation and test](figures/size_groups.png)
+
+| Cohort | Quarter by predicted count | Validation RMSE | Validation bias | Test RMSE | Test bias | Test wMAPE |
+|---|---|---|---|---|---|---|
+| kindergarten | 1 (smallest) | 2.3 / 2.1 | +0.4 / +0.2 | 2.2 / 2.3 | −0.5 / −0.5 | 0.50 / 0.53 |
+|  | 2 | 2.7 / 2.9 | −0.1 / −0.2 | 3.0 / 2.8 | −0.8 / −0.7 | 0.37 / 0.35 |
+|  | 3 | 3.9 / 3.8 | −0.3 / +0.2 | 5.0 / 5.0 | −1.1 / −1.3 | 0.37 / 0.36 |
+|  | 4 (largest) | 7.9 / 7.6 | −1.1 / −1.0 | 9.7 / 9.6 | −2.1 / −1.7 | 0.31 / 0.31 |
+| elementary | 1 (smallest) | 2.4 / 2.5 | +0.5 / +0.7 | 2.7 / 2.7 | +0.3 / +0.3 | 0.44 / 0.43 |
+|  | 2 | 3.6 / 3.7 | +0.1 / 0.0 | 3.4 / 3.8 | −0.5 / −0.5 | 0.29 / 0.32 |
+|  | 3 | 5.0 / 4.8 | −0.6 / −0.5 | 5.5 / 5.1 | 0.0 / 0.0 | 0.32 / 0.28 |
+|  | 4 (largest) | 7.2 / 7.1 | +1.0 / +1.0 | 10.6 / 10.8 | −1.9 / −2.0 | 0.25 / 0.25 |
+| high school | 1 (smallest) | 2.1 / 2.2 | +0.7 / +0.6 | 2.7 / 2.6 | 0.0 / −0.1 | 0.36 / 0.37 |
+|  | 2 | 3.8 / 3.6 | +0.1 / +0.2 | 3.8 / 3.7 | −0.3 / −0.1 | 0.34 / 0.35 |
+|  | 3 | 5.3 / 5.4 | −0.2 / −0.5 | 4.7 / 4.3 | +0.1 / −0.2 | 0.32 / 0.29 |
+|  | 4 (largest) | 8.1 / 8.1 | +1.1 / +1.2 | 7.9 / 7.9 | −0.7 / −1.2 | 0.24 / 0.25 |
+| total | 1 (smallest) | 4.5 / 4.5 | +1.7 / +1.8 | 4.7 / 4.8 | −0.3 / −0.3 | 0.26 / 0.26 |
+|  | 2 | 7.8 / 7.9 | −0.5 / −0.5 | 7.3 / 8.1 | −1.1 / −1.8 | 0.24 / 0.25 |
+|  | 3 | 11.5 / 11.1 | −1.7 / −1.7 | 11.7 / 11.4 | −1.7 / −0.7 | 0.24 / 0.25 |
+|  | 4 (largest) | 15.6 / 15.7 | +2.0 / +2.1 | 23.4 / 23.6 | −4.4 / −5.2 | 0.22 / 0.21 |
+
+In every cohort and the total, on both parts, the RMSE grows with the predicted count, and the
+wMAPE is higher in the smallest quarter than in the largest. On test the largest quarter is
+under-predicted in every cohort, and kindergarten in every quarter; on validation the largest
+quarter's bias is negative for kindergarten and positive for elementary and high school. The test's
+largest quarters rest on few buildings: of each quarter's 76, the three largest errors carry
+36% / 33% of the squared error in kindergarten, 52% / 54% in elementary, 42% / 40% in high school
+and 45% / 47% in the total. By feature (validation, equal-count bins), the RMSE is higher in the
+top bin than in the bottom one for the number of apartments and household size, and lower for
+median age, in every cohort; for the total it moves bin by bin, from 6.0 / 5.9 (14–24 apartments)
+to 15.9 / 15.7 (44–160). The bias stays between about −1.5 and +1.8 in every bin.
+
+The five largest errors of the total on test; each cell is the true count → the predicted count:
+
+| Apartments | Kindergarten | Elementary | High school | Total |
+|---|---|---|---|---|
+| 160 | 51 → 38.1 / 35.6 | 96 → 61.5 / 57.1 | 93 → 54.6 / 56.4 | 240 → 154.2 / 149.1 |
+| 81 | 63 → 34.0 / 35.8 | 79 → 35.7 / 35.6 | 31 → 21.1 / 20.3 | 173 → 90.8 / 91.7 |
+| 88 | 50 → 33.0 / 29.8 | 76 → 39.3 / 39.1 | 46 → 32.0 / 31.4 | 172 → 104.3 / 100.2 |
+| 134 | 69 → 33.8 / 34.8 | 75 → 51.4 / 51.3 | 43 → 46.3 / 48.0 | 187 → 131.5 / 134.1 |
+| 39 | 40 → 25.6 / 25.4 | 42 → 26.5 / 28.2 | 38 → 20.4 / 18.9 | 120 → 72.5 / 72.5 |
+
+They are the same five buildings, in the same order, in both models, with 100.4 apartments on
+average against 41.9 over the test part. Every cohort is under-predicted in them, except high
+school in the 134-apartment building. On validation the five worst are also the same in both
+models, but in both directions (errors of the total −46.6 to +42.4), with 82.2 apartments on
+average against 38.7.
+
+### 6.4 Importance
+
+![Permutation importance on test](figures/importance.png)
+
+Permutation importance is the increase in the composite RMSE when one column is shuffled
+(10 shuffles): on train and validation for the models fitted on train, on test for the refitted
+ones.
+
+| Column | Train | Validation | Test |
+|---|---|---|---|
+| `avg_household_size` | 3.45 / 4.06 | 3.01 / 3.91 | 3.31 / 3.99 |
+| `median_age` | 0.82 / 0.71 | 0.39 / 0.39 | 0.74 / 0.67 |
+| `project_type` | 0.74 / 0.75 | 0.62 / 0.63 | 0.63 / 0.64 |
+| `school_status` | 0.31 / 0.31 | 0.24 / 0.28 | 0.34 / 0.29 |
+| `5_rooms_share` | 0.16 / 0.20 | 0.14 / 0.24 | 0.02 / 0.05 |
+| `n_apartments` | 0.034 / 0.026 | 0.003 / −0.004 | −0.017 / −0.054 |
+
+SHAP per cohort on test, the mean absolute contribution to the cohort's count in children per
+building:
+
+| Column | Kindergarten | Elementary | High school |
+|---|---|---|---|
+| `avg_household_size` | 2.56 / 2.39 | 3.45 / 3.90 | 3.13 / 4.05 |
+| `median_age` | 1.51 / 1.61 | 1.08 / 0.77 | 0.11 / 0.70 |
+| `project_type` | 2.29 / 2.31 | 1.34 / 1.30 | 0.01 / 0.44 |
+| `school_status` | 0.40 / 0.88 | 0.15 / 0.14 | 1.13 / 1.02 |
+| `5_rooms_share` | 0.05 / 0.14 | 0.36 / 0.42 | 0.55 / 0.61 |
+| `n_apartments` | 0.01 / 0.07 | 0.10 / 0.10 | 0.09 / 0.09 |
+
+Household size is first in every part, model and cohort; by permutation it is at least four times
+the next column. The second column depends on the cohort: the project type for kindergarten and
+elementary, school status for high school. For high school, median age and the project type count
+several times more in total times probability than in independent cohorts. The `5_rooms_share`
+falls from fifth by permutation on train and validation to eighth / sixth on test. `n_apartments` is last by
+permutation on test, where shuffling it lowers the RMSE slightly, and ninth or tenth on train and
+validation; by SHAP it is ninth of ten, averaged over the cohorts (0.07 / 0.09 children).
+Section 7.3 discusses why.
+
+### 6.5 One building's prediction
+
+![SHAP waterfall of one test building's total, per apartment](figures/waterfall_typical.png)
+
+**Why a waterfall's "mean prediction" differs per building.** A SHAP waterfall starts from a base,
+the mean prediction over a set of background buildings, and adds one bar per column. Both best runs
+multiply a rate per apartment by the building's `n_apartments`, and SHAP keeps the building's own
+number of apartments while it averages over the background. Drawn in children, the base is
+therefore the building's `n_apartments` × one background rate per cohort, and it differs per
+building: on validation (100 explained buildings against 50 training buildings) the total's rate is
+0.879 / 0.890 children per apartment, so the base runs from 12.3 children at 14 apartments to 102.9
+at 117 (independent cohorts). The size, in its role as the exposure, sits in the base, not in a bar;
+the `n_apartments` bar shows only how the rate per apartment changes with the size. Drawn per
+apartment, as here, every building starts from the same rate: 0.930 for the refitted independent
+cohorts on test, against 50 training and validation buildings. The figure explains the total, each
+bar the sum of the three cohorts' bars. In it blue lowers the prediction and red raises it; in the
+other figures blue is independent cohorts.
+
+The building (test, independent cohorts) is the one whose absolute error of the total is closest to
+the median over the test part (5.3 children), among the middle half of sizes (26–43 apartments). It
+has 34 apartments, a predicted total of 21.3 children and a true total of 16 (total times
+probability: 20.4). The error is almost all in elementary, 7.3 against 2; kindergarten (4.0 against
+4) and high school (10.1 against 10) are close. Its household size, 2.77, lowers the rate the most
+(−0.233 children per apartment).
+
 ## 7. Discussion
 
 ### 7.1 Which model when

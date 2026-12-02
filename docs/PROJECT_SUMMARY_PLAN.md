@@ -21,8 +21,9 @@
 > realistic simulator, in a new session (Fable 5.2), from `main`; then S3a.** The implementation
 > record is §9. Replaced by `docs/NEXT_PHASE_PLAN.md` (2026-11-28): simulator steps 5–7 merged
 > (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
-> simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). **Next: B1
-> (`docs/NEXT_PHASE_PLAN.md`; Opus 5.5), on `feat/rerun-candidate` from `main`.**
+> simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). B1–C5 and F1
+> done; C6 done (2026-12-02: section 6, per cohort first). **Next: C7 (`docs/NEXT_PHASE_PLAN.md`;
+> Fable 5.2), on this branch.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1481,3 +1482,48 @@ Dataless check: 0 files.
   models' 10.7; validation; estimated from the residuals, so the unavoidable part is bounded, not
   located). The script still draws it; delete `floor_figure()` before any rerun. Four PNGs remain.
 - Next: C6 (Opus 5.5).
+
+### C6, section 6 (2026-12-02, Opus 5.5; plan, drafts, scripts reviewed by Fable 5.2)
+`docs/NEXT_PHASE_PLAN.md`'s C6 (S6a + S6b), on this branch. Dataless check: 0 files.
+- **Section 6 written**, five subsections: 6.1 the 24 runs and the two best runs' tuned values;
+  6.2 scores, bias (`bias.png`) and the paired difference; 6.3 by predicted size
+  (`size_groups.png`), feature bins and the five worst; 6.4 permutation importance
+  (`importance.png`) and SHAP per cohort; 6.5 the waterfall (`waterfall_typical.png`) with the note
+  of `MODEL_INSPECTION.md` §5 and C3a's numbers. Every number names validation or test;
+  descriptive only; observable only (Q16); no code names or run ids (P11).
+- **Per cohort first (the user's decision, mid-task):** the first draft followed C5/F1 and showed
+  only the composite and the total. The user: per cohort "is what we care about". Every table now
+  has the three cohorts, the composite as the summary row, the total as one extra row
+  (scores, differences, size quarters, the worst five's cells). Findings the total hid: on test the
+  largest RMSE is elementary's (6.34 / 6.40); kindergarten has the largest wMAPE on both parts and
+  is under-predicted in every test quarter; the only RMSE difference excluding 0 is kindergarten's
+  on validation (−0.198 [−0.377, −0.016]), not on test; the log loss favours total times
+  probability in every cohort.
+- **`size_groups.png` redrawn** (`.mlflow-check/summary/f1/f1_figures.py`): a 2 × 4 grid,
+  validation and test × the three cohorts and the total, each column its own scale.
+  `floor_figure()` deleted, as F1's entry asked. One run (`f1_figures_c6.out`); the other three
+  PNGs byte-identical (md5); 195 KB. The old script is kept as `f1_figures_before_c6.py`.
+- **Scripts** (`.mlflow-check/summary/c6/`): `c6_rows.py` formats every table row from the store
+  copy (`c5/mlflow_copy.db`, read-only), the best-runs and final runs' tables and C's CSVs;
+  `check_c6.py` asserts each row is in the section, rebuilds every prose number, compares the two
+  sets both ways, and tests the prose's claims. The extremes CSVs are read with their observable
+  columns only. ruff and py_compile clean. **One run** (`check_c6.out`): 0 rows missing, 0
+  numbers missing or unexpected, 0 claims failing.
+- **Reviews (Fable 5.2), each finding reproduced before it was fixed:**
+  - the plan: best buildings and feature bins missing; the test total's bias interval excludes 0;
+    `n_apartments` is last on test only; the 45% is one model's; cut to five subsections;
+  - the first draft (every number reproduced, none wrong): the check's regex on a wrapped
+    "section 3.2" and on "holds 0"; bias by bins missing; "mid-sized" unsupported;
+  - the per-cohort draft: the feature bins' RMSE is not monotone within the cohorts (e.g. high
+    school by apartments 3.0, 4.7, 4.5, 4.4, 8.3), only the total's is; now "higher in the top bin
+    than in the bottom one", the total bin by bin, both checked; "within 0.20–0.30" and "within
+    −1.5 to +1.8" were false at the rounding (the wMAPE clause dropped, "about"); the five-per-leaf
+    bound is total times probability's only; the worst five's school and project-type clause and
+    the best five sentence dropped (no contrast against the 67% / 59% base rates).
+  - Also found while writing: "the models differ most for high school" was wrong (household size
+    differs more in absolute terms); now "several times more" for median age and project type,
+    checked as a ratio of at least 3.
+- **Not changed, for C7 or C8:** the waterfall's x label says "training background rows"; on test
+  the background is 50 training and validation buildings (the text says so).
+- Not run: the test suite (no file under `src/` or `notebooks/` changed).
+- Next: C7 (Fable 5.2).
