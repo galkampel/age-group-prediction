@@ -1447,3 +1447,37 @@ and `main` is merged in (`a91e0e0`).
 - **One run** (`.mlflow-check/rerun/b2_check_s2.out`): 0 problems in every part.
   `PROJECT_SUMMARY.md` is unchanged. Not run: the test suite (no code or test file changed).
 - Next: S3a and S3b can run; `NEXT_PHASE_PLAN.md`'s C1a on `feat/inspection-total-views`.
+
+### F1, the result figures (2026-12-02, Sonnet 5.5; plan, script and result checked by Fable 5.2)
+`docs/NEXT_PHASE_PLAN.md`'s F1, on `docs/project-summary` after PR-C (main `2e5b0d3` merged in).
+Dataless check: 0 files.
+- **Script** `.mlflow-check/summary/f1/f1_figures.py` (git-ignored; output `f1_figures.out`).
+  Inputs: the final run's tables (`f1b7b2aa…`, test) and C's validation CSVs (`c1b/bias.csv`,
+  `c1c/size_groups_predicted.csv`, `c2a/noise_parts.csv`); `truth_check.csv` is not read (Q16).
+  Static: ruff and mypy clean. Fable's script review found no blocking bug; folded in: the chosen
+  building is asserted, the size-group ranges are a caption, the floor's values sit above the caps.
+  Run three times: the second moved the size-group caption (it overlapped the x label); the third
+  followed Fable's review of the PNGs (no plotted value wrong): size_groups retitled "absolute
+  error (RMSE, children)" with n and a note that the axis starts above 0, "true count" for
+  "truth", the waterfall named "a building with the median total error", its labels on a white
+  ground, the background rate described as the training background's mean. Not changed
+  (for C6/C7): the test's largest quarter (23.4) rests on few buildings (three of 76 carry 45%
+  of its squared error); the relative error (wMAPE) falls with size (0.26 → 0.22 on test); blue
+  means "independent cohorts" except in the waterfall, where it lowers the prediction.
+- **PNGs in `docs/figures/`** (50–100 KB each): `bias.png` (cohorts + total, both models, 95%
+  interval; validation and test panels, shared axis); `size_groups.png` (the total's RMSE by
+  quarter of the predicted total; validation and test; the largest quarter's ranges in the
+  caption); `floor.png` (validation total RMSE against counting-only 5.73 / 5.73 and with
+  household noise 7.53 / 7.21; model 10.70 / 10.62); `waterfall_typical.png` (test, independent
+  cohorts, per apartment, ten bars); `importance.png` (test, composite RMSE increase when shuffled,
+  ± SD of 10 shuffles; the SHAP panel was dropped).
+- **The typical building** (rule: `n_apartments` in the middle half, 26–43, and |total error|
+  closest to the median, 5.31; independent cohorts): **B_001179**, 34 apartments, true 16,
+  predicted 21.3 (total times probability 20.4); cohorts predicted / true 4.0 / 4, 7.3 / 2,
+  10.1 / 10. Base 0.930 children per apartment, prediction 0.627; base + bars matches within 1e-5.
+  The elementary count is far off, which the building's title shows; no tie-break rule was added.
+- **Dropped after the PNGs were shown (the user's decision):** `floor.png` is deleted; the floor
+  goes into C7's text as a range (counting only 5.7, with household noise 7.5 (5.6–9.3), the
+  models' 10.7; validation; estimated from the residuals, so the unavoidable part is bounded, not
+  located). The script still draws it; delete `floor_figure()` before any rerun. Four PNGs remain.
+- Next: C6 (Opus 5.5).
