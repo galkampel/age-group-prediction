@@ -234,6 +234,8 @@ docs/archive/
 # Local scratch MLflow store configured by .env.example
 .mlflow-local/
 
+# The stakeholder deck's figures, drawn by .mlflow-check/summary/d3/deck_figures.py
+docs/figures/deck_*.png
 
 # macOS
 *.DS_Store

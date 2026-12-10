@@ -23,7 +23,10 @@
 > (PRs #34–#36); AS1 done (2026-11-30: section 2 and section 1's apartment count for the
 > simulator after steps 5–7). AS2 done (2026-12-01: section 3 for the same data). B1–C5 and F1
 > done; C6 done (2026-12-02: section 6, per cohort first). C7 done (2026-12-02: section 7).
-> D1, D2 done (2026-12-02). **Next: D3 (`docs/NEXT_PHASE_PLAN.md`; Sonnet 5.5), on this branch.**
+> D1, D2 done (2026-12-02). D3 done (2026-12-10: the deck finished by the user in Claude
+> Desktop; its markdown and .pptx files removed, its figures git-ignored, see §9 "D3 close").
+> **Next: S3a (Opus 5.5) in a new session, then S3b, S4a, S4b (sections 4–5), then C8a and
+> C8b.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -1664,3 +1667,449 @@ Dataless check: 0 files.
   labels; all folded in, the figures redrawn once, numbers unchanged).
 - Not run: the test suite (no file under `src/`, `tests/` or `notebooks/` changed).
 - Next: D3 (Sonnet 5.5), after the user looks at the PNGs.
+
+### D3, the deck's figures and the handoff to Claude Desktop (2026-12-02, Sonnet 5.5, then Fable 5.2; done 2026-12-10)
+`docs/NEXT_PHASE_PLAN.md`'s D3, on this branch. Dataless check: 0 files.
+- **First build rejected (the user).** A pptxgenjs script (`.mlflow-check/summary/d3.nosync/`) wrote a
+  16-slide .pptx that pasted the markdown's sentences as bullets; its text check passed, but Keynote
+  refused scripted export, so it was never rendered here. The user: "really bad". **Route changed to
+  D3's second option:** the user builds the deck in Claude Desktop (Opus) from a prompt given in the
+  chat, attaching `STAKEHOLDER_DECK.md`, the figures and the rejected draft (the example to avoid).
+  The standard in the prompt: looks good, informative, concise, every element meaningful; on-slide
+  wording may be condensed (numbers exact, full sentences in the notes).
+- **Figures reviewed (Fable 5.2), the user's request.** Kept: `eda_overview.png`, `bias.png`. Not fit
+  for stakeholders: `eda_drivers.png` (12 panels on one slide), `size_groups.png` ("RMSE", axes above
+  0, two near-identical lines in 8 panels), `importance.png` and `waterfall_typical.png` (code names,
+  a building ID, "background rate", values per apartment).
+- **Deck versions drawn**, script `.mlflow-check/summary/d3/deck_figures.py` (git-ignored; reuses
+  `f1/f1_figures.py`; output `deck_figures.out`; ruff clean; run twice, the second after label
+  overlaps seen in the PNGs). The summary's four figures are untouched (`PROJECT_SUMMARY.md` uses
+  them). New in `docs/figures/`: `deck_drivers_household.png`, `deck_drivers_large_apartments.png`,
+  `deck_drivers_project_type.png` (one row of `eda_drivers.png` each, same numbers);
+  `deck_relations.png` (each pair once, no diagonal); `deck_size_groups.png` (the best model only,
+  four panels, validation and test lines, axes from 0, "error"); `deck_importance.png` (the best
+  model, plain labels, values on the bars); `deck_waterfall.png` (in children: average 31.6 for 34
+  apartments, pushes -7.9, -2.6, -1.8, +1.1, ..., predicted 21.3, true 16; plain labels, no ID).
+  Deleted: `eda_drivers.png`, `eda_relations.png` (deck-only, replaced).
+- **`STAKEHOLDER_DECK.md` now has 18 slides:** slide 6 became slides 6-8, one per driver (household
+  size, large apartments, project type), with the old bullets' numbers and two read from the figure
+  (the total's 0.42 to 1.30; 0.78 to 0.91); later slides moved up by two, cross-references updated;
+  the figure lines name the deck PNGs; slide 17 says the figure is in children and quotes 7.9 and
+  31.6. `check_d1.py` (16 slides, old file names) was not rerun.
+- **After the user's questions on the figures (dialog answers):** the driver figures name the ages
+  per panel, carry an x-axis title ("the buildings in four equal groups") and show the large-apartment
+  share in percent; `deck_importance.png` shows both models (household size 3.31 and 3.99);
+  `deck_waterfall.png` and `deck_size_groups.png` name their model, total times probability, the
+  deck's best. The waterfall keeps the summary's building (34 apartments) under that model: average
+  31.9, household size -9.8, predicted 20.4 (cohorts 3.4 / 7.5 / 9.5), true 16; its error 4.4 against
+  a test median of 5.2. Slides 16-17 of the markdown follow (the summary's 6.5 keeps the independent
+  cohorts waterfall). Third run of the script.
+- **After the user's notes on the Desktop deck (`docs/stakeholder_deck2.pptx`, 25 slides, built from
+  the 18-slide text):** six more deck figures and a 22-slide text. New PNGs:
+  `deck_schools_households.png`, `deck_schools_project_type.png` (old slide 9's school bullets, now
+  slides 10-11); `deck_scores.png` (test, both models' average miss per cohort and the total, 95%
+  intervals; slide 14, which replaces the unclear "models differ within chance" slide; the paired
+  differences' intervals all hold 0); `deck_chance.png` (chance alone against the best model,
+  validation; slide 15); `deck_best_possible.png` (adds the simulator's best possible error per
+  cohort, 4.57 / 4.70 / 5.33, from the summary's section 7; slide 16, the one labelled simulation
+  check); `deck_worst_buildings.png` (test, each building's miss against its apartments, the five
+  worst marked; slide 18). Text: slide 13 names the best model (4.91 against 4.99, validation);
+  slide 14's note defines the two measures, average miss and error; slides 15-16 separate "how much
+  is chance" from "whose error is the rest"; slide 18 gives the references (41.9 apartments over the
+  test part, 133 children the largest on validation); slide 22 names the third model. Script run
+  five times in all (label overlaps).
+- Open: the .pptx from Claude Desktop replaces `docs/stakeholder_deck.pptx` (the rejected draft,
+  untracked); then a number check of its slides against the markdown, and the removal of
+  `.mlflow-check/summary/d3.nosync/`.
+- Next: C8a (Sonnet 5.5), after the deck is accepted.
+- **The data slide, the user's notes on `age_group_prediction_per_building.pptx` (2026-12-06).**
+  Slide 5 became two descriptive slides: apartments per building (`deck_apartments.png`: median 32,
+  8 in 10 buildings 21 to 80, largest 160) and children per building by cohort
+  (`deck_children.png`: shares 28/38/34% of 52,344 children; medians 7, 10, 9, total 27, 8 in 10
+  buildings 10 to 67). The urban-renewal and split tiles are gone; the split sentence moved to the
+  validation slide's note. `STAKEHOLDER_DECK.md` now has 23 slides (6-22 moved up by one). Script
+  reviewed by Fable before its one run; the other 13 `deck_*.png` are byte-identical. The 10th to
+  90th percentile band holds 81-86% of the buildings (ties), worded "8 in 10". The user places the
+  two slides in Claude Desktop.
+
+#### D3 handoff (2026-12-07, updated at the end of the 2026-12-08 session): figure and slide corrections
+
+**State.** The user gives corrections and asks questions slide by slide. Done on 2026-12-06:
+deck slide 5 (five figures) and deck slide 7 (one combined correlation figure). Done on
+2026-12-07: deck slide 10's diagram and text (proposed), bullets on the split (proposed) and a
+new test table, `deck_test_table.png` (drawn, bullets proposed). Done on 2026-12-08: the
+feature-importance slides (deck slides 18 and 20: `deck_importance.png` redrawn, a new
+`deck_waterfall_cohorts.png`) and deck slide 15 (`deck_size_groups.png` redrawn, a new
+`deck_size_groups_relative.png`); their text is proposed, not accepted. Next: the user
+continues with questions and notes from the slide they name (deck slides 6, 8, 9, 12-14, 16,
+17, 19 and 21 are untouched since the first drawing). Nothing of D3 is committed. The session
+of 2026-12-08 ran in plan mode: each note got a short plan, a dialog question where the choice
+was the user's, then the change. The answers of 2026-12-07's open items were not given yet (the
+user stopped the dialog that asked them).
+
+**The three things that must agree.**
+- The deck the user presents: `docs/age_group_prediction_per_building.pptx` (21 slides, the user's
+  own edits on slides 1-4; untracked). It cannot be rendered here (no LibreOffice, python-pptx or
+  Keynote export); read its text with `unzip -p <deck> ppt/slides/slideN.xml`. Slides are changed
+  in Claude Desktop (Opus) from a short prompt, or by the user by hand.
+- The deck's text: `docs/STAKEHOLDER_DECK.md` (23 slides; the source of every number).
+- The figures: `docs/figures/deck_*.png` (21), all drawn by
+  `.mlflow-check/summary/d3/deck_figures.py` (git-ignored), which reuses
+  `.mlflow-check/summary/f1/f1_figures.py` (data: `benchmark_buildings()`, and
+  `benchmark_stages().apartments_with_cohorts` for the apartments; style; `save`).
+  Printed numbers: `.mlflow-check/summary/d3/slide5.out`, `slide7.out`, `test_table.out`,
+  `importance.out` (permutation importance and the SHAP building), `size_groups.out`.
+  `eda_overview.png`, `bias.png` and the summary's own figures come from the f1 script and are
+  used by `PROJECT_SUMMARY.md`: do not change them for the deck; draw a `deck_` version instead.
+
+**Deck slide -> markdown slide -> figure -> function in `deck_figures.py`.**
+
+| Deck | Markdown | Figure | Function |
+|---|---|---|---|
+| 5 (three figures) | 5 | `deck_apartments.png` | `apartments_figure` |
+| | 6 | `deck_children.png` (the three cohorts) | `children_figure` |
+| | 6 | `deck_total_children.png` | `total_children_figure` |
+| | none yet | `deck_children_per_apartment.png` | `apartment_children_figure` |
+| | none yet | `deck_exposure.png` | `exposure_figure` |
+| 6 | 7-9 | `deck_drivers_household.png`, `deck_drivers_large_apartments.png`, `deck_drivers_project_type.png` | `driver_figures` |
+| 7 | 10 | `deck_relations.png` (numeric features and children per building) | `relations_figure` |
+| | none yet | `deck_drivers_school_status.png` | `driver_figures` |
+| 8, 9 | 11, 12 | `deck_schools_households.png`, `deck_schools_project_type.png` | `school_figures` |
+| 10, 11 | 13, 14 | none | |
+| 12 | 15 | `deck_scores.png` | `scores_figure` |
+| no slide yet | none yet | `deck_test_table.png` (test, three metrics, the difference row) | `test_table_figure` |
+| 13 | 16 | `deck_chance.png` | `chance_figure` |
+| 14 | 17 | `deck_best_possible.png` | `chance_figure` |
+| 15 | 18 | `deck_size_groups_combined.png` (RMSE over wMAPE, one figure; the two separate figures `deck_size_groups.png`, `deck_size_groups_relative.png` are kept) | `size_groups_combined_figure` |
+| 16 | 19 | `deck_worst_buildings.png` | `worst_buildings_figure` |
+| 17 | 20 | `bias.png` | `f1.bias_figure` (summary's) |
+| 18, 19 | 21 | `deck_importance.png` (the three cohorts together) | `importance_figure` |
+| 20 | 22 | `deck_waterfall_cohorts.png` (proposed; `deck_waterfall.png`, `waterfall_figure`, is the old one) | `waterfall_cohorts_figure` |
+| 21 | 23 | none | |
+
+The deck column is read from the slide titles; confirm it against the .pptx before relying on it.
+
+**One correction, start to end.**
+1. Restate the correction in one or two lines; a real choice goes in the question dialog.
+2. Change the figure's function (and the slide's text in the markdown if the point changes).
+   `ruff check` and `ruff format --check` on the script.
+3. Draw only that figure, once: `~/.venvs/age-group-prediction/bin/python -c` with
+   `sys.path` set to the d3 folder, `import deck_figures as d`, then the one function
+   (`d.f1.benchmark_buildings()` for those that take `buildings`). Look at the PNG before
+   reporting; fix overlaps and unreadable labels first.
+4. Numbers on a slide come from the script's printed output, never by hand.
+5. Give the user: the PNG, the slide's new text, and a short Claude Desktop prompt for that slide.
+
+**What the user asked for so far (apply to the remaining figures unless told otherwise).**
+- A short title that says what the figure shows, not a conclusion; on slide 5 no figure title
+  at all (the slide carries it). Ask before removing titles elsewhere.
+- No "8 in 10"; the spread is the median (solid line) and the 2.5% and 97.5% percentiles (dashed
+  lines), named in a legend inside the plot.
+- A value label must not be mistaken for an interval's end: with an interval, the value goes
+  inside the bar and the interval is named in a legend.
+- Font 14 for the redrawn figures (`plt.rc_context({"font.size": 14})` in `main()` and in the
+  one-figure run); two figures for one slide get the same size and style.
+- Correlations: Spearman, per building, features and targets in one figure with a visible
+  separation; a categorical feature as one yes/no indicator per category.
+- When the user is unsure between forms, draw the candidates as drafts in a git-ignored folder
+  under `.mlflow-check/summary/d3/`, show them, and ask in the question dialog.
+- From 2026-12-08: concise figure titles that name the content, not a sentence ("Permutation
+  Importance", "RMSE by building size, total times probability"); the user took "test" out of
+  these titles, so the slide's bullets must say validation or test; an axis label is one line
+  and names the score; a building is named by its ID; line plots preferred to bars for the
+  size groups; x labels are real ranges (apartments), not "smallest ... largest"; a figure
+  that repeats one finding per cohort is dropped rather than shown.
+- Simulator questions: answer from `configs/simulation.yml` and `src/student_simulator/`; a
+  simulator change is the user's decision (so far: keep it, state the assumption).
+
+**Slide text given in the chat, not yet in the markdown (write it once the user accepts it).**
+- Deck slide 5 (markdown slides 5-6; numbers from `slide5.out`):
+  - Apartments: 61,578 in 1,523 buildings. A typical building has 32; 95% of the buildings
+    have 17 to 115; the largest has 160.
+  - Children (ages 3-18): 52,344 in all. A typical building has 27; 95% of the buildings have
+    4 to 112; the largest has 240.
+  - By cohort: about 28% kindergarten (ages 3-6), 38% elementary (7-12), 34% high school
+    (13-18). Per building: median 7 / 10 / 9; 95% ranges 0 to 36, 1 to 42, 1 to 35.
+  - Per apartment: 52% of the apartments have no children aged 3-18, 27% have one, 21% two or
+    more (average 0.85; "5 or more" is 1.7%; the simulator caps at 10). Not zero-inflated.
+  - Exposure: children per apartment are about the same in small and large buildings (0.91 /
+    0.86 / 0.94 / 0.78 by quarter of size; 95% intervals 0.81-1.01, 0.77-0.97, 0.83-1.05,
+    0.69-0.87), so the models predict children per apartment times the apartments.
+- Deck slide 7 (markdown slide 10; numbers from `slide7.out`, per building):
+  - Household size (0.59) and the number of apartments (0.56) relate most to a building's
+    children; median age next, in the opposite direction (-0.49).
+  - Neighborhood features move together: older neighborhoods have smaller households (-0.78)
+    and higher socioeconomic status (0.57).
+  - School status and project type matter mainly for the young: new-area project 0.37 with
+    kindergarten, -0.02 with high school; no school is negative in every cohort (-0.28 to -0.12).
+  - School groups: 56% existing, 26% none, 18% planned. Existing school rises from kindergarten
+    (0.04) to high school (0.19); planned school is the opposite (0.27, -0.11).
+  - Note: the share of large apartments is negative (-0.20) although larger apartments hold
+    more children (0.57 in a 3-room apartment, 1.16 in a 5-room one): such buildings are smaller
+    (-0.25) and sit in neighborhoods with smaller households.
+
+- Deck slide 10 (markdown slide 13, "Two ways to model the three cohorts"; no figure):
+  - Diagram, accepted in the question dialog: the left panel loses its arrow and its boxed
+    total; the three cohort boxes end it. Captions: left "Each cohort's count. The total: the
+    three added up", right "The cohorts always add up to the total".
+  - Two bullets, the user's choice of content, the wording proposed:
+    "Why it is valid: children per apartment are about the same in small and large buildings
+    (0.78 to 0.94 by quarter of size, slide 5), so a building's count grows in proportion to its
+    apartments" and "Why it is easier: the number of apartments is known, so the model only has
+    to learn the children per apartment of each building, not also how the count grows with the
+    building's size" (shorter form: "the size's effect is given, not learned; the 913 buildings
+    go to learning what differs between buildings"). The user has not chosen between the two
+    forms of the second bullet.
+  - Footer proposed: "24 versions in all: each model tried with methods from regressions to
+    boosted trees, with and without this step".
+  - Agreed in the discussion: the word "exposure" stays off the slide; no claim that the step
+    improves predictions (for the best models the size as an ordinary input scores about the
+    same, on validation and on test); "the average" is avoided, because the children per
+    apartment are predicted per building from its room mix and the other features.
+- The split (a bullet or two, the user has not said on which slide; markdown slide 14 already
+  has the counts):
+  - "Random split of the 1,523 buildings: 913 training (60%), 305 validation (20%), 305 test
+    (20%)"
+  - "The models learn on training, are chosen on validation and are scored once on test, so the
+    final scores come from buildings that played no part in any choice"
+  - Not "no leakage" without a qualifier: the split is over buildings, so one neighborhood's
+    buildings are in every part; optional bullet "The split is over buildings, not
+    neighborhoods: the scores hold for new buildings in neighborhoods the model has seen".
+- The test table (a new slide, proposed place: after markdown slide 15; numbers from
+  `d3/deck_test_table.csv`):
+  - Title: "Test scores of the two models, per cohort and for the total".
+  - "The two models score about the same on the 305 test buildings: the interval of every
+    difference includes zero, in every cohort and for the total (test)"
+  - "The misses are about 35% of the children for kindergarten, 28% to 29% for elementary and
+    high school, and 23% for the total (test)"
+  - "Both models under-predict on test: by about 1.0 to 1.1 children per building for
+    kindergarten and about 2 for the total; for elementary and high school the interval
+    includes zero"
+  - Note: each value with its 95% interval in brackets (1,000 resamples of whole
+    neighborhoods); RMSE weighs large misses more than the average miss of the previous slide;
+    wMAPE is the sum of the misses as a percent of the children; bias is predicted minus
+    actual; the difference is total times probability minus independent cohorts, a negative
+    one in RMSE or wMAPE favors total times probability.
+  - Per-metric bullets asked by the user (what it is, how to read the table's score, its
+    problems), the best model's scores on test:
+    - RMSE: the size of a miss per building where large misses count more; 5.70 for
+      kindergarten is roughly 6 children per building with the large misses weighted, the
+      plain average miss is 3.76; a few large buildings can drive it, it grows with the count
+      (13.91 for the total is not worse than 5.70), it has no direction.
+    - wMAPE: all the misses as a percent of all the children; 34.5 for kindergarten is about
+      35 off for every 100 children, 23 for the total because the cohorts' misses partly
+      cancel inside a building; it describes the buildings together, a small building's
+      percent is far larger, large buildings weigh more, it has no direction; a percent per
+      building cannot be computed where a cohort has no children.
+    - Bias: the average of predicted minus actual; -1.04 for kindergarten is about 1 child too
+      few per building, -2.01 about 2 for the total; opposite misses cancel, an average can
+      hide a bias in one group, the direction is not established where the interval includes
+      zero; a bias does not cancel when buildings are added up to a project; it appears on
+      test but not on validation (markdown slide 20).
+
+- Feature importance, deck slide 18 (markdown slide 21), proposed 2026-12-08, not accepted
+  (numbers from `importance.out` and `test_importance.csv`):
+  - Title: "Household size drives the predictions most". Figure: `deck_importance.png`.
+  - "What it is: one feature is shuffled between the test buildings, so it no longer says
+    anything about the building, and the model predicts again. The rise in the error is that
+    feature's importance"
+  - "The score: RMSE, the typical miss in children per building over the three cohorts, where
+    large misses count more. The models were tuned and chosen to make it as small as possible"
+  - "How to read it: a large rise means the model relies on the feature; a rise near 0 means
+    the model does not need it, given the other features"
+  - "Household size: the RMSE rises by 3.99 children per building in total times probability
+    and by 3.31 in independent cohorts, at least four times any other feature (test)"
+  - Note: mean of 10 shuffles; RMSE without a shuffle 5.74 / 5.76 (test, from markdown slide
+    15); median age (0.67 / 0.74) and project type (0.64 / 0.63) too close to rank; school
+    status 0.29 / 0.34; the other five below 0.12; the number of apartments is not shown: it
+    is also each building's scale, and shuffling leaves the scale in place.
+- The SHAP building, deck slide 20 (markdown slide 22), proposed 2026-12-08, not accepted; the
+  user said the figure "looks good":
+  - Title: "Building B_000944: the same features move the cohorts in different directions".
+    Figure: `deck_waterfall_cohorts.png`.
+  - "Test building B_000944: 36 apartments, urban renewal, a planned school. Predicted
+    13.7 / 14.2 / 8.7 children against 14 / 14 / 7 true (total times probability, test)"
+  - "The planned school raises kindergarten by 2.2 children and lowers high school by 2.6; for
+    elementary it changes nothing (+0.1)"
+  - "The young neighborhood (median age 24.1) and the 7 daycares nearby do the same: up for
+    kindergarten (+2.2, +1.2), down for high school (-0.9, -1.2)"
+  - "Household size (3.57) raises all three cohorts, by 1.0 to 1.5 children"
+  - Note: a SHAP value is one feature's push on this building's prediction, in children; each
+    panel starts from the average for 36 apartments (8.7 / 12.9 / 12.2); urban renewal lowers
+    kindergarten by 1.7 and raises high school by 0.4; one building, picked because it is
+    predicted well in every cohort, not a typical case. Alternative building `B_001107`
+    (33 apartments, 23.5 / 23.4 / 13.8 against 24 / 22 / 14), larger pushes, less typical.
+- Error by building size, deck slide 15 (markdown slide 18), proposed 2026-12-08, not accepted
+  (numbers from `size_groups.out`; the quarters are by apartments: 14-26, 27-32, 33-43, 44-160):
+  - Title: "Larger buildings: larger errors, about the same relative error". Figures:
+    `deck_size_groups.png`, `deck_size_groups_relative.png`.
+  - "The test buildings in four quarters by number of apartments, total times probability"
+  - "RMSE grows from the smallest to the largest quarter: kindergarten 3.4 to 8.7, elementary
+    3.6 to 10.3, high school 3.2 to 7.2 children per building; the total 7.4 to 22.3 (test)"
+  - "wMAPE, the misses as a percent of the children, changes much less: kindergarten 39% to
+    32%, elementary 33% to 25%, high school 30% to 25% (test)"
+  - "For the total it stays at 22% to 25% in every quarter (test)"
+  - Note: what RMSE and wMAPE are; a larger building has more children, so its miss in
+    children is larger, as a share about the same; the quarters hold 83, 73, 74, 75 buildings.
+    The old note's "three of each quarter's 76 buildings" sentence is dropped.
+
+**Still open for D3's close** (superseded by "D3 close" below, 2026-12-10).
+- 2026-12-08: the user's acceptance of the three texts above (feature importance, the SHAP
+  building, error by building size) and whether the two importance slides replace deck slides
+  18 and 20 (assumed; slide 19 stays); then markdown slides 18, 21, 22. The deck now groups
+  the size errors by apartments while `PROJECT_SUMMARY.md` section 6 groups by predicted
+  children: tell the user again at the close, the summary is not changed. `brctl download`
+  did not bring down the 226 dataless files under `.mlflow-check/mlartifacts`; they are
+  fetched when read, which was enough.
+- 2026-12-07: the user's acceptance of the three texts above (deck slide 10, the split, the test
+  table and its per-metric bullets) and the place of the split bullets and of the test table;
+  then the markdown (slides 13, 14 and a new slide after 15, which renumbers the later ones)
+  and the table row above.
+- 2026-12-07: `find ... -flags +dataless` gave 233 files under src, notebooks, data, configs and
+  `.mlflow-check/mlartifacts` before the scores run (it completed); download them
+  (`brctl download`) before the next run.
+- Markdown slides 5, 6 and 10: bullets, figure lines and notes still describe the old figures
+  (slide 10 already has the school-assumption sentence; slide 23 its new bullet).
+- `deck_total_children.png` keeps its title, the other slide 5 figures have none: ask.
+- The new figures have no slide yet in the .pptx (`deck_total_children`,
+  `deck_children_per_apartment`, `deck_exposure`, `deck_drivers_school_status`); the user places
+  them, then a Claude Desktop prompt per changed slide if asked.
+- `ruff format --check` flags older lines of `f1_figures.py` (not touched; `ruff check` passes).
+- The final .pptx checked against the markdown (numbers, validation/test labels);
+  `.mlflow-check/summary/d3.nosync/` (the rejected scripted deck) deleted with the user's OK;
+  `docs/stakeholder_deck.pptx` and `docs/stakeholder_deck2.pptx` are old drafts; `check_d1.py`
+  expects 16 slides and was not updated; then the commit and the C8a prompt (Sonnet 5.5).
+
+**Corrections (one line each).**
+- 2026-12-06, deck slide 5: three separate figures (apartments; the three cohorts on one scale;
+  total children, new `deck_total_children.png`); the "8 in 10" band replaced by a solid median
+  line and dashed lines at the 2.5% and 97.5% percentiles, named in a legend above each plot;
+  cohort shares in the bullet only; three bullets given in the chat. Open: markdown slides 5-6
+  still say "8 in 10" until the user accepts the bullets.
+- 2026-12-06, deck slide 5: a fourth figure, `deck_children_per_apartment.png` (share of
+  apartments with 0, 1, ..., 5 or more children aged 3-18; 52% have none). Not zero-inflated:
+  the simulator draws a negative binomial with no extra-zeros process. `f1.benchmark_stages()`
+  split out of `benchmark_buildings()` to reach the apartments (same buildings).
+  Replaced the same day, at the user's ask, by `deck_exposure.png`: the children per
+  apartment by quarter of the buildings by size (0.91 / 0.86 / 0.94 / 0.78), one panel, with
+  95% intervals from resampling whole neighborhoods; it motivates modelling with exposure.
+  The per-apartment bar chart was removed, then restored at the user's ask: both stay.
+  Exposure figure: a short descriptive title, the values inside the bars.
+- 2026-12-06, deck slide 5: figure titles removed from `deck_apartments`, `deck_children`,
+  `deck_children_per_apartment` and `deck_exposure` (the slide carries the title); the median
+  and 95% legend moved inside the histograms; the per-apartment chart restyled like the
+  exposure figure. `deck_total_children` keeps its title (not asked).
+- 2026-12-06, deck slide 7: the correlation figure keeps the six numeric features (Spearman,
+  named in the title); two new grids of the four targets against those features, children
+  per apartment and per building, for the user to choose; categorical features go to bar
+  charts by group, with a new `deck_drivers_school_status.png`.
+- 2026-12-06, deck slide 7, second round: the three correlation figures replaced by one
+  combined triangle per target form (features, then the children, separated by lines, with
+  the targets' correlations with each other); `deck_relations_categorical.png` added at the
+  user's ask: the correlation ratio on ranks (0 to 1) of school status and project type with
+  each target. Cramér's V was not used: the targets are numbers, not categories.
+- 2026-12-06, deck slide 7, third round: per building only, at the user's ask (the
+  per-apartment figures deleted; the combined triangle is `deck_relations.png` again);
+  `deck_relations_categorical.png` now shows Spearman with a yes/no indicator per category
+  (no / planned / existing school, new-area project), which gives a direction and the same
+  scale as the numeric features; the correlation ratio is dropped.
+- 2026-12-06, deck slide 7, fourth round: the yes/no indicators moved into `deck_relations.png`
+  (six numeric features, four indicators, four targets, one triangle);
+  `deck_relations_categorical.png` deleted; the school-with-school cells are blank (negative
+  by construction); urban renewal is left out as the mirror of new-area.
+- 2026-12-06, simulator question from slide 7: an existing school has no elementary-specific
+  effect (`existing_school_coef` 0.10 on the count of every cohort, no term in the cohort
+  split, which runs on one younger-to-older score). The user decided to keep the simulator and
+  state the assumption: one sentence in markdown slide 10's note, one bullet on slide 23.
+- 2026-12-07, deck slide 10 (markdown slide 13), no figure: the left panel's arrow and boxed
+  total removed, so the three cohorts end it; the total is a caption in both panels. Bullets on
+  why the models predict children per apartment given in the chat (0.78 to 0.94 by quarter of
+  size; with the step 4.91 to 5.11, without it 4.96 to 7.51, validation), the footer reworded
+  to "with and without this step". Open: the user's acceptance, then markdown slide 13.
+- 2026-12-07, a new slide, the test table: `deck_test_table.png` (`test_table_figure`), RMSE,
+  wMAPE and bias per cohort and for the total on test, rows by metric: total times probability,
+  independent cohorts, and their paired difference (the best model minus independent cohorts),
+  each value with its 95% interval in brackets; from the final run's `test_scores.csv` and
+  `test_difference.csv`; no title or note inside the image, at the user's ask. Values in
+  `d3/deck_test_table.csv`. A first version also showed each model tuned without the exposure
+  (runs `af6c2b37` and `ccf6f63a`, refitted on train + validation and scored on test by
+  `d3/test_scores_without_exposure.py`, no choice made from them); the user dropped those
+  rows, and the scores stay in `d3/` unused. Open: the slide's place, its bullets' acceptance,
+  then the markdown.
+- 2026-12-08, deck slides 18 and 20 (markdown slides 21-22), three feature-importance slides at
+  the user's ask: `deck_importance_cohorts.png` (new; permutation importance on test per cohort,
+  both models), `deck_importance.png` (redrawn; the three cohorts together) and
+  `deck_waterfall_cohorts.png` (new; test building `B_000944`, total times probability, one
+  panel per cohort). The per-cohort values are read from the final run's stored figures
+  (`artifacts/figures/test_permutation_<model>_<cohort>.html`; the composite equals
+  `test_importance.csv`); nothing refitted or scored again. The user's decisions: test; no
+  uncertainty mark (10 shuffles are not a bootstrap; a bootstrap needs a second scoring of the
+  test part); the number of apartments left out of both figures, with a footnote (only the
+  feature is shuffled, the scale keeps the true size). The building: predicted well in every
+  cohort (13.7 / 14.2 / 8.7 against 14 / 14 / 7), chosen among the 56 test buildings within
+  the median miss in all three cohorts. Numbers in `d3/importance.out`. Open: the "+0.0" label
+  of "the other five features" (kindergarten panel), the user's acceptance of the three slides'
+  text and their place (assumed: they replace deck slides 18 and 20; slide 19 stays), then the
+  markdown. The dataless files under `.mlflow-check/mlartifacts` did not download with
+  `brctl download`; they are fetched when read.
+- 2026-12-08, second round, the user's notes: the per-cohort permutation figure is dropped
+  (`deck_importance_cohorts.png` deleted with its code; it repeats "household size first" per
+  cohort); `deck_importance.png` is titled "Permutation importance, test set", its x label names
+  the score (the rise in the RMSE over the three cohorts, children per building), from
+  `test_importance.csv`, without the number of apartments and without a footnote;
+  `deck_waterfall_cohorts.png` is titled with the building's ID ("Building B_000944 (test set,
+  36 apartments): SHAP values per cohort, total times probability"), the "+0.0" label fixed.
+  Open: the user's acceptance of the two slides' text, then markdown slides 21-22.
+- 2026-12-08, third round, the user's notes: `deck_importance.png` is titled "Permutation
+  Importance" and its x label is "rise in RMSE over the three cohorts (children per building)";
+  neither figure says "test" any more, so the slides' bullets must; `deck_waterfall_cohorts.png`'s
+  title is "Building B_000944 (36 apartments, 35 children): SHAP values per cohort, total times
+  probability" (35 is the true total).
+- 2026-12-08, deck slide 15 (markdown slide 18): test only, and the relative error now has a
+  figure. `deck_size_groups.png` (RMSE) and a new `deck_size_groups_relative.png` (wMAPE, in
+  percent), same layout: total times probability, four panels, bars by quarter of the test
+  buildings by predicted count, values on the bars; from the final run's
+  `test_size_groups.csv`, nothing scored again. Numbers in `d3/size_groups.out`. wMAPE from
+  the smallest to the largest quarter: 53% to 31%, 43% to 25%, 37% to 25%, total 26% to 21%.
+  Neither figure says "test": the slide's text must. Open: the user's acceptance of the text
+  (title proposed: "Buildings with more children: larger errors, smaller relative error",
+  because the quarters are by predicted children, not by apartments), then markdown slide 18.
+- 2026-12-08, deck slide 15, second round: back to line plots at the user's ask (the bars are
+  gone); the three cohorts are three lines in one panel, in the cohort colours, the total in a
+  narrower panel beside it; each line's first and last value is written beside it. Same two
+  files, same numbers (`d3/size_groups.out`).
+- 2026-12-08, deck slide 15, third round, the user's choice in the dialog: the quarters are now
+  by the number of apartments (14-26, 27-32, 33-43, 44-160; 83 / 73 / 74 / 75 test buildings),
+  the ranges are the x labels; RMSE and wMAPE recomputed per quarter from the final run's
+  `test_buildings.csv` (stored predictions, no model run; the same formulas over all test
+  buildings reproduce `test_scores.csv`, asserted). RMSE 3.4 to 8.7, 3.6 to 10.3, 3.2 to 7.2,
+  total 7.4 to 22.3; wMAPE 39/41/32/32%, 33/33/29/25%, 30/32/33/25%, total 24/25/23/22%. The
+  relative error falls less than by predicted children (the summary's grouping, section 6):
+  the slide's claim becomes "larger errors, about the same relative error" and its numbers
+  differ from the summary's. Titles "RMSE / wMAPE by building size, total times probability".
+  Open: the text's acceptance, then markdown slide 18 (its note's "three of each quarter's 76
+  buildings" sentence belongs to the old grouping and must go).
+- 2026-12-09, deck slide 15, fourth round, at the user's ask: one figure for the slide,
+  `deck_size_groups_combined.png` (`size_groups_combined_figure`; 2 x 2, 12.1 x 4.3 inches,
+  dpi 200, no figure title): RMSE in the top row, wMAPE in the bottom row, the three cohorts on
+  the left, the total on the right, every point labelled, all text 14 pt. Same numbers as the
+  third round (`size_groups_table`, shared with the two separate figures, which are kept);
+  unrounded in `d3/size_groups_combined.csv`, printed in `d3/size_groups_combined.out`. The
+  figure says "test buildings" in its x label but not the model: the slide's text must. Also
+  checked from the final run's `test_difference.csv` (no new run): the high-school bias
+  difference, total times probability minus independent cohorts, is -0.181312 with the 95%
+  interval -0.379249 to +0.00406523, so the upper bound is above 0. Open: the text's
+  acceptance, as before.
+
+#### D3 close (2026-12-10)
+- The user finished the deck in Claude Desktop and keeps it outside the repo. At the user's
+  decision: `docs/STAKEHOLDER_DECK.md` removed (its uncommitted slide edits dropped; the last
+  committed text is in git history), the three .pptx files and `docs/figures/old/` deleted from
+  disk, `docs/figures/deck_*.png` git-ignored (redrawn by
+  `.mlflow-check/summary/d3/deck_figures.py`). The summary's seven committed figures, which had
+  been moved out of `docs/figures/`, restored unchanged. The open items above, the proposed
+  slide texts and the .pptx check are void with the deck's files.
+- Kept in mind for the summary: the deck grouped the size errors by apartments; section 6 groups
+  them by predicted children and is not changed.
+- Order decided (the user, 2026-12-10): S3a, S3b, S4a, S4b, then C8a (the link check runs once,
+  on the finished document), then C8b.
