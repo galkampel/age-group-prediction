@@ -606,9 +606,116 @@ simulator.
 
 ## 4. Models
 
+Two models predict a building's three cohort counts. **Independent cohorts** (Model 1) fits one
+count model per cohort. **Total times probability** (Model 2) fits one count model for the
+building's total and splits it by predicted cohort probabilities. A third model is planned (section
+4.4). Every count model can take the number of apartments $A_b$ as its exposure (section 4.1): the
+expected count is proportional to $A_b$ (section 2.4), and section 6.1 shows what leaving the
+exposure out costs. Below, $x_b$ is section 2.4's features after section 3.2's transformations, and
+$C_b$ is the count a model fits: a cohort's $C_{b,k}$ or the total $\sum_k C_{b,k}$.
+
 ### 4.1 The shared exposure treatment
 
+A count model's mean $\mu_b$ of $C_b$ comes from a raw score $F(x_b)$: $\beta_0 + x_b^\top\beta$ in a
+linear model, the sum of the trees in LightGBM. With the exposure, $f$ is the children per
+apartment:
+
+$$
+\mu_b = A_b\, f(x_b) \ \ \text{with the exposure},
+\qquad
+\mu_b = f(x_b) \ \ \text{without},
+\qquad
+f = e^{F} \text{ (log link) or } f = F \text{ (identity link)}
+$$
+
+**Poisson loss, log link** (LightGBM Poisson, the Poisson GLM). The exposure is a log offset,
+$\log\mu_b = \log A_b + F(x_b)$, fitted as the rate $C_b / A_b$ with weight $A_b$. With
+$F_b = F(x_b)$, the two negative log-likelihoods differ only by a term free of $F$:
+
+$$
+\underbrace{\sum_b A_b\Big[e^{F_b} - \frac{C_b}{A_b}\,F_b\Big]}_{\text{rate, weight } A_b}
+= \sum_b \big[A_b e^{F_b} - C_b F_b\big]
+= \underbrace{\sum_b \big[\mu_b - C_b \log\mu_b\big]}_{\text{offset}} + \sum_b C_b \log A_b
+$$
+
+So the minimizer is the same. Each building's gradient and Hessian are the same in both forms, and
+boosting starts both from the same constant, $F = \log\big(\sum_b C_b / \sum_b A_b\big)$, so
+LightGBM grows the same trees. The Poisson GLM divides by the sum of the weights and adds an L2
+penalty, the intercept unpenalized:
+
+$$
+\frac{1}{\sum_b A_b} \sum_b \big[A_b e^{F_b} - C_b F_b\big] + \frac{\alpha}{2}\lVert\beta\rVert^2
+$$
+
+With $\bar A = \sum_b A_b / n$ over the $n$ fitted buildings (about 40 on the training part), this
+is $1/\bar A$ times the per-building mean
+$\frac1n \sum_b \big[\mu_b - C_b \log\mu_b\big] + \frac{\alpha \bar A}{2}\lVert\beta\rVert^2$, up to
+a constant. Without the exposure the mean is over buildings,
+$\frac1n \sum_b \big[e^{F_b} - C_b F_b\big] + \frac{\alpha}{2}\lVert\beta\rVert^2$, so the same
+$\alpha$ penalizes $\bar A$ times harder with the exposure.
+
+**Squared error, identity link** (LightGBM Gaussian). A log offset added to an identity link would
+give $f_b + \log A_b$, not a mean proportional to $A_b$. The weighted rate gives one:
+
+$$
+\frac12 \sum_b A_b \Big(\frac{C_b}{A_b} - f_b\Big)^2 = \frac12 \sum_b \frac{(C_b - A_b f_b)^2}{A_b}
+$$
+
+Divided by $\sigma_0^2$, this is the negative log-likelihood of
+$C_b \sim \mathcal N(\mu = A_b f_b,\ \sigma^2 = \sigma_0^2 A_b)$ up to terms free of $f$, for any
+$\sigma_0$: the variance grows with size, as that of a sum of $A_b$ apartments does. Each building's
+Hessian is $A_b$ here (1 without the exposure; proportional to $\mu_b$ under the Poisson loss
+either way), so LightGBM's L2 penalty and minimum split gain are weighed against a leaf's
+apartments with the exposure and against its buildings without. The identity link can predict a
+count of 0 or below, where the Poisson deviance (section 5) is undefined, so every prediction is
+floored at the double-precision machine epsilon: $\hat\mu_b \leftarrow \max(\hat\mu_b,\ 2.2
+\times 10^{-16})$. Only the identity link reaches the floor.
+
+**NB2** (linear) takes $A_b$ directly, as the log offset, and minimizes the per-building mean of its
+negative log-likelihood $\ell_{\mathrm{NB2}}$ with an L1 penalty, the intercept unpenalized:
+
+$$
+\log\mu_b = \log A_b + \beta_0 + x_b^\top\beta,
+\qquad
+\mathrm{Var}(C_b) = \mu_b\,(1 + \delta\,\mu_b),
+\qquad
+-\frac1n \sum_b \ell_{\mathrm{NB2}}(C_b;\ \mu_b, \delta) + \alpha \sum_j \lvert\beta_j\rvert
+$$
+
+The rate is not used: the $\delta\mu_b^2$ term grows with $A_b^2$, so NB2's likelihood of
+$C_b / A_b$, weighted by $A_b$, is a different model. The overdispersion $\delta$ is fixed in each
+fit and tuned with $\alpha$, since a penalized fit with $\delta$ free did not reach its optimum. The
+variance has the form of section 2.3's apartment NB2 with $\delta$ in place of $1/\phi$, but
+$\delta$ is not $1/3$: summed over $A_b$ apartments, their own term is only about
+$\mu_b^2 / (3 A_b)$, and the $\mu_b^2$ term comes mainly from the hidden effects
+($e^{0.18^2 + 0.14^2} - 1 \approx 0.05$ for the total).
+
 ### 4.2 Model 1: independent cohorts
+
+$$
+\hat C_{b,k} = A_b\, \hat f_k\big(x^{(k)}_b\big)
+\ \ \text{(or } \hat f_k\big(x^{(k)}_b\big) \text{ without the exposure)}
+$$
+
+The direct approach: one count model per cohort, each fitted alone on its own count $C_{b,k}$ with
+section 4.1's exposure treatment. The three cohorts use the same family, exposure setting and
+hyperparameters (section 5); each has its own feature set $x^{(k)}_b$ (section 3.2). The four
+families:
+
+| Family | $f_k$ | Loss | Variance of $C_{b,k}$ | Penalty |
+|---|---|---|---|---|
+| LightGBM, Poisson | $e^{F}$, $F$ a sum of trees | Poisson | $\mu_b$ | L1 and L2 on the leaf values, a minimum split gain; tree size, learning rate and subsampling (section 5) |
+| LightGBM, Gaussian | $F$, a sum of trees | squared error | $\sigma_0^2 A_b$ (constant without the exposure) | as above |
+| Poisson GLM | $e^{\beta_0 + x^\top\beta}$ | Poisson | $\mu_b$ | L2 |
+| NB2 | $e^{\beta_0 + x^\top\beta}$ | NB2 | $\mu_b(1 + \delta\mu_b)$ | L1 |
+
+- **Trees and linear models.** The linear models get bends and interactions only through section
+  3.2's candidates; the trees find their own.
+- **The trade-off.** Each cohort gets its own rate function and features, and no split has to be
+  modeled. In return nothing links the cohorts: each model sees only its own count, smaller and
+  noisier than the total, and a building's total is only the sum of three separate predictions.
+  Section 2.3 generates the children the other way, a total and then a split, which total times
+  probability (section 4.3) follows.
 
 ### 4.3 Model 2: total × probability
 

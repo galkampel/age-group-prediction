@@ -25,8 +25,8 @@
 > done; C6 done (2026-12-02: section 6, per cohort first). C7 done (2026-12-02: section 7).
 > D1, D2 done (2026-12-02). D3 done (2026-12-10: the deck finished by the user in Claude
 > Desktop; its markdown and .pptx files removed, its figures git-ignored, see §9 "D3 close").
-> **Next: S3a (Opus 5.5) in a new session, then S3b, S4a, S4b (sections 4–5), then C8a and
-> C8b.**
+> S3a done (2026-12-10: section 4's opening, 4.1 and 4.2). **Next: S3b (Opus 5.5, the same
+> session), then S4a, S4b (section 5), then C8a and C8b.**
 
 The project is documented in 62 files under `docs/`, most of them plans and work records. No
 single document tells a new reader what the task is, how the data is generated, how it is
@@ -94,9 +94,10 @@ not described.
 **The results' store.** `.mlflow-check/mlflow.db` with `.mlflow-check/mlartifacts/` (git-ignored),
 experiment `age-group-check`: 24 tuning runs of 2026-12-01 at code `367bece` (tag
 `rerun-tuning`), config hash `8695d635`. Model 1's best tuning run is
-`2d7a055611c142e7903ef6162276aafd`, Model 2's is `aba4c8b3ebc749398e22d33fc35dc1ff`. There is
-no best runs' run or final run yet (`NEXT_PHASE_PLAN.md` C5 logs both), so a model is rebuilt
-from its tuning run (an example: `.mlflow-check/rerun/b2_recipe.py`). The old final run's
+`2d7a055611c142e7903ef6162276aafd`, Model 2's is `aba4c8b3ebc749398e22d33fc35dc1ff`. C5
+(2026-12-02, HEAD `3681b14`) logged the best runs' run `5d300d28b23642d3a1532339c2472a3d` and the
+final run `f1b7b2aab52d4b1e824296fe1e3fb9ea` into the same store. A model is rebuilt from its
+tuning run (an example: `.mlflow-check/rerun/b2_recipe.py`). The old final run's
 tables were `test_scores`, `test_difference`, `val_against_test`, `test_importance`,
 `test_buildings`, `test_building_scores` and `test_shap_values`. The old store (26 runs at
 `da6afc9`, old data) is in `.mlflow-check/backup_da6afc9/`; MLflow reads it only if moved back
@@ -224,7 +225,7 @@ not have. In `test_shap_values.csv` the `base_value` correlates 1.0 with `n_apar
 | S1c.4 | Section 2.3, second half (the cohort split); no analysis follows | Opus 5.5 | yes | ✅ |
 | S1c.5 | Sections 2.4–2.5 (the old 2.5 removed), the section's opening, section 1's counts, every seed-42 number | Opus 5.5 (review Fable 5.2) | yes | ✅ |
 | S2 | Section 3 (preprocessing); starts after S1c.5 | Opus 5.5 | yes | ✅ |
-| S3a | Section 4.1–4.2 (exposure treatment, Model 1) | Opus 5.5 | yes | |
+| S3a | Section 4.1–4.2 (exposure treatment, Model 1) | Opus 5.5 | yes | ✅ |
 | S3b | Section 4.3–4.4 (Model 2, Model 3 placeholder) | Opus 5.5 | yes | |
 | S4a | Section 5, part 1 (split, CV, tuner, objective, studies, search space) | Sonnet 5.5 | no | |
 | S4b | Section 5, part 2 (metrics, bootstrap, selection, test, MLflow) | Sonnet 5.5 | yes | |
@@ -410,10 +411,10 @@ equivalence to the log offset (the derivation); the Gaussian case; NB2 taking th
 4.2 Model 1: the formulation, the four families (loss, link, penalty), motivation, trade-offs.
 LaTeX per P10: no variable, transform or model is described in words only.
 Done when:
-- [ ] `check_s3a.py` fits a Poisson GLM on the training part both ways (rate with weights, and
+- [x] `check_s3a.py` fits a Poisson GLM on the training part both ways (rate with weights, and
       offset) and prints the largest prediction difference.
-- [ ] Each formula's code line is listed in §9.
-- [ ] Review findings reproduced and fixed.
+- [x] Each formula's code line is listed in §9.
+- [x] Review findings reproduced and fixed.
 
 ### S3b. Section 4.3–4.4 (Opus 5.5, review)
 4.3 Model 2: total × probability; the multinomial likelihood identity (weighted rows); the
@@ -2112,4 +2113,98 @@ The deck column is read from the slide titles; confirm it against the .pptx befo
 - Kept in mind for the summary: the deck grouped the size errors by apartments; section 6 groups
   them by predicted children and is not changed.
 - Order decided (the user, 2026-12-10): S3a, S3b, S4a, S4b, then C8a (the link check runs once,
-  on the finished document), then C8b.
+  on the finished document), then C8b. S3a and S3b (all of section 4, Models 1 and 2) run in
+  one Opus 5.5 session, with a stop for the user's review and commit after each.
+
+### S3a, sections 4's opening, 4.1 and 4.2 (2026-12-10, Opus 5.5; plan check, script check and review Fable 5.2)
+Dataless check: 0 files. The models as the final run used them: since the tuning runs (`367bece`)
+only comments changed in `modeling/` and `hyperparameter_tuning/`.
+- **The Fable 5.2 plan check** (read-only). It confirmed the plan. Applied:
+  - LightGBM's Poisson Hessian carries $e^{0.7}$, so the text does not name it;
+  - the GLM objective shown with its normalization;
+  - $\delta$ for NB2's overdispersion ($\phi$ is 2.3's size);
+  - no $r_b$ (it clashes with the room index $r$);
+  - the Gaussian in the labelled form;
+  - tolerances for the check;
+  - the opening under "## 4. Models" written in S3a, motivating the exposure.
+- **Section 4 written:**
+  - the opening: the two models named as section 6 names them; $x_b$ and the generic count $C_b$;
+  - 4.1: the mean with and without the exposure; the Poisson rate/offset identity and the shared
+    start; the GLM's penalty in per-building units ($\alpha\bar A$); the Gaussian weighted rate as
+    $\mathcal N(\mu = A_b f_b,\ \sigma^2 = \sigma_0^2 A_b)$; the floor; NB2's offset, objective and
+    overdispersion;
+  - 4.2: the formula, the shared family, exposure and hyperparameters, a feature set per cohort, a
+    table of the four families (link, loss, variance, penalty), and the trade-off.
+- **Each formula's code:**
+  - the mean with the exposure: the rate fit `count_model.py:113-115` and the prediction `:139-140`;
+    without it `:109-110`, `:135-136`;
+  - NB2's exposure `count_model.py:111-112`, `:137-138`; the offset `negative_binomial.py:121-126`;
+    the L1 penalty with the intercept free `:131-145`; the prediction `:155-169`;
+  - the floor `count_model.py:147-148`, `notebooks/03_hyperparameter_tuning.py:889`, given to every
+    count model at `builders.py:58`, `:139`;
+  - the families: `components.py:134-158` (LightGBM `objective` "poisson" / "regression" `:140`,
+    `PoissonRegressor` `:154`, NB2 `:156`); the searched values `params.py:22-51`,
+    `search_spaces.py:57-109`;
+  - the GLM objective's normalization: scikit-learn 1.9.0, `sklearn/linear_model/_glm/glm.py`
+    (the objective `1/(2*sum(s)) * sum(s * deviance) + alpha/2 * ||w||^2`, the intercept
+    unpenalized);
+  - Model 1: `independent_cohorts.py:83-120`; `builders.py:48-62`, the shared hyperparameters
+    `:91-92` and the per-cohort feature set `:109-113`; the 8 runs
+    `notebooks/03_hyperparameter_tuning.py:1208-1258` (`share_hyperparams=True`,
+    `share_feature_transformer=False`).
+- **The Fable 5.2 check of the script, before its run.** No crash and no false pass. Applied: exact
+  Newton solutions on both sides of part 1 (scikit-learn's `newton-cholesky`, Newton steps after
+  scipy's L-BFGS-B); a tree-by-tree split comparison in part 2; a tautological Gaussian check
+  dropped; "about 40" checked as within 2.5. Ruff and py_compile clean.
+- **`check_s3a.py`** (`.mlflow-check/summary/s3/`, on a copy of the store `s3/mlflow_copy.db`),
+  **one run** (`check_s3a.out`), **0 problems**:
+  - 0: 1,523 buildings, 913 / 305 / 305, config hash `8695d635…`; Model 1's 8 tuning runs;
+  - 1: the Poisson GLM with the exposure (the rebuilt run, tuned $\alpha = 0.008793$, 16 / 11 / 10
+    columns), validation, largest difference, relative:
+    - unpenalized, the rate form against statsmodels' offset form: 1.5e-13 / 7.1e-15 / 3.5e-15;
+    - at the tuned $\alpha$, the rate form against the offset form at $\alpha\bar A$
+      ($\bar A = 40.513$): 9.8e-15 / 8.5e-16 / 1.5e-9;
+    - at $\alpha$ unscaled: 0.24 / 0.099 / 0.15 (the units differ);
+    - the code's own fit (default tolerance) is 0.024 / 0.0013 / 0.0031 from the exact optimum
+      (0.15 children at most): solver precision, not the form;
+  - 2: LightGBM Poisson, Model 1's best run (`2d7a0556…`): the rate form against the count with
+    the offset as the initial score: the same splits in every tree, largest relative difference
+    1.5e-8 / 1.1e-8 / 1.2e-8 (float32 labels); the rate form's start equals
+    $\log(\sum C / \sum A)$ within 7e-9;
+  - 3: the 8 runs are four families × the exposure on and off, each with the hyperparameters once
+    (shared) and a feature set per cohort; the floor is the machine epsilon in every run;
+  - 4: $\bar A$ 40.51, the floor, the Poisson and squared-error displays numerically;
+  - 5: no implementation detail; only `n_apartments` in backticks;
+  - 6: sections 1–3 and everything from 4.3 on unchanged.
+- **The independent review (Fable 5.2), after the check's run.** No wrong formula; 20 points. The
+  numeric ones were reproduced before they were fixed:
+  - F1, without the shared start the offset form's trees differ: from 0 the predictions differ by
+    40% (synthetic, 100 trees), with the constant by 1.5e-8. The start is now part of the argument.
+  - F3, "$\delta = 1/\phi$" read as $\delta \approx 1/3$: the apartments' own term over 40
+    apartments is 0.008, the hidden effects' $e^{0.18^2+0.14^2} - 1 = 0.053$; the
+    maximum-likelihood $\delta$ for the total is 0.074 (`INDEPENDENT_COHORT_MODELS.md` §2.3).
+    Rewritten.
+  - F2, from LightGBM's leaf formula: only the L2 penalty and the split gain divide by the Hessian
+    sum. L1 thresholds the gradient sum, in children either way. Narrowed.
+  - Applied as wording:
+    - the GLM table cell no longer repeats the penalty;
+    - $\alpha\bar A$ shown as the per-building objective, next to the form without the exposure
+      (the separate sentence after the table removed);
+    - "the factor $1/\sigma_0^2$";
+    - the floor named as the machine epsilon;
+    - $f$, not the score, is the children per apartment, and the display has no hats;
+    - NB2 takes $A_b$ "as the log offset", and $\ell_{\mathrm{NB2}}$ is named;
+    - the table has a variance column (the families' motivation) and a short penalty cell;
+    - "the direct approach"; the trade-off with its gain and its link to 2.3's draw order;
+    - $s \to \sigma_0$ ($s_{br}$ are the shares);
+    - "overdispersion" for $\delta$;
+    - $x_b$ named as 2.4's features after 3.2;
+    - $y_b \to C_b$ (beside $Y_b$);
+    - $k$ not redefined;
+    - the restatements of 2.4, 3.2 and section 5 cut.
+  - Not taken: separate symbols for the GLM's L2 and NB2's L1 strength (the penalty column names
+    each).
+  - These are wording changes after the one run. The one new number (0.05) is reproduced above.
+    The section still has only insertions against `HEAD`, and its prose has no code name (grep).
+- Not run: the test suite (no file under `src/` or `notebooks/` changed).
+- Next: S3b in this session, after the user's commit.
