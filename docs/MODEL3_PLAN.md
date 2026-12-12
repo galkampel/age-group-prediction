@@ -246,15 +246,17 @@ No parameter is in both factors (M7).
 **Prediction.** $\hat C_{b,k} = \mathbb E[\mu_b]\,\mathbb E[p_{b,k}]$ over the posterior draws. A new
 neighborhood under the hierarchical total: $\mathbb E[e^{u}] = e^{\sigma_u^2/2}$ (M15).
 
-**Priors (M16, M17).**
+**Priors (M16, M17), confirmed by the user at A1 (2026-12-12).** Three rows changed after the
+prior predictive check (§6, A1); "5%–95%" is the prior's own range.
 
 | Parameter | Prior | Source |
 |---|---|---|
-| $\beta_0$ | $\mathcal N(\log(\sum_b C_b / \sum_b A_b),\ 1)$; −0.17 on training | training: 0.84 children per apartment, the constant LightGBM's boosting starts from |
-| $\gamma_{0,k}$ | $\mathcal N(\log(n_k / n_{\mathrm{hs}}),\ 1)$; −0.23, +0.11 | training: the children's shares 27.3 / 38.3 / 34.4% |
-| $\beta$, $\gamma_k$ | $\mathcal N(0, 0.5^2)$ | weak; the features are scaled to about one standard deviation on the training rows |
+| $\beta_0$ | $\mathcal N(\log(\sum_b C_b / \sum_b A_b),\ 0.5^2)$; −0.17 on training | training: 0.84 children per apartment. Width changed from 1: a citywide rate of 0.37–1.9 (5%–95%) is what real cities show, and still about 30 times wider than the data will pin down |
+| $\gamma_{0,k}$ | $\mathcal N(\log(n_k / n_{\mathrm{hs}}),\ 0.5^2)$; −0.23, +0.11 | training: the children's shares 27.3 / 38.3 / 34.4%. Width changed from 1: a kindergarten share of 0.13–0.48 |
+| $\beta$, $\gamma_k$ | $\mathcal N(0, 0.25^2)$ | weak. Width changed from 0.5: with 10 and 13 features the joint spread between buildings is 0.56 and 0.77 on the log scale, against an observed spread of about 0.65 |
 | $\theta$ | $\mathcal N(0, 0.5^2)$ | weak, centered on "proportional to size" |
-| $\delta$, $\xi$ | $\log(1/\delta) \sim \mathcal N(2, 1.5^2)$, $\log\xi \sim \mathcal N(3, 1.5^2)$ | weak; P1 ran with them |
+| $\delta$ | $\log(1/\delta) \sim \mathcal N(3, 1.5^2)$ | center changed from 2 to the training value by moments (0.058; $e^{-3} = 0.05$), the width left weak: 0.004–0.5 |
+| $\xi$ | $\log\xi \sim \mathcal N(3, 1.5^2)$ | weak; P1 ran with it; no training measurement to center it on |
 | $\sigma_u$, $\sigma_v$ | $\text{HalfNormal}(0.5)$ | weak; P1 ran with it; Half-Cauchy's heavy tail slows NUTS |
 | $s$ | 1 | weak: about 8 times the measured 12% |
 
@@ -451,10 +453,58 @@ Later prompts are printed by the session before them.
   - **For E2:** `forest_figure` and `ridge_figure` color models by their position in
     `best_runs`. That order is `select_best_runs`' alphabetical one, which matches the table
     today. A Model 3 name that sorts first would break the match.
+- **A1 (2026-12-12, Fable 5.2 planned, Opus 5.5 wrote the script).** The prior predictive probe:
+  `.mlflow-check/model3/a1_prior_predictive.py`, in Pyro at the user's request. Per block it
+  draws 1,000 datasets of the 913 training buildings from §3's priors (`Predictive`, both halves
+  in one trace). Four blocks: neighborhoods ignored, fixed effects, hierarchical, and ignored
+  with the size coefficient. Checked by an independent reviewer (Fable 5.2: no error in the
+  priors, the sampling, the shapes or the rows).
+  - **Two runs, the second at the user's choice.** `a1_planned_priors.out` holds the table as
+    planned, `a1.out` the confirmed table. Between them only five prior numbers changed in the
+    script; the second run was not reviewed again.
+  - **The planned table was far too wide taken together** (training beside it):
+
+    | Neighborhoods ignored | Training | Planned priors | Confirmed priors |
+    |---|---|---|---|
+    | buildings above 3 children per apartment | 0.2% | 22% | 8.4% |
+    | children per apartment, 5%–95% of buildings | 0.21–1.80 | 0–15.7 | 0.14–3.9 |
+    | citywide children per apartment, median dataset | 0.84 | 1.76 | 1.04 |
+    | spread between buildings from the features alone (log scale) | 0.65 observed in all | 1.12 | 0.56 |
+    | buildings with no child | 0.1% | 5.7% | 0.6% |
+    | kindergarten share, 95th percentile building | 0.45 | 1.00 | 0.80 |
+
+    Above 3 children per apartment at the other levels, confirmed priors: fixed effects 17%
+    (planned 24%), hierarchical 10.5% (22%), with the size coefficient 8.7% (22%).
+  - **The user's decisions (dialog, after asking for the best practice and the justification of
+    each width):** the coefficients' width 0.5 → 0.25; the base levels' width 1 → 0.5; the
+    building noise's center moved to the training value by moments with its width kept. A narrower
+    noise width was rejected: nothing justified it. Kept: $\xi$, $\theta$, $\sigma_u$,
+    $\sigma_v$, $s$.
+  - **What the widths rest on.** A prior is judged on simulated outcomes, and its width against
+    how precisely the data will fix the parameter: about ±0.01 for a coefficient and ±0.01–0.02
+    for the base rate (the planner's calculation from the counts, not a fit), so the confirmed
+    widths are 25–30 times wider. No effect on convergence is expected.
+  - **The planner's calculated "about 5%" above 3 children per apartment was too low**: the rerun
+    gave 8.4%. The calculation left out the building noise.
+  - **Still wide by design:** the fixed-effects level (a neighborhood multiplies the rate by
+    0.19–5.2, M17) and the split's shares (5% of simulated buildings have no kindergarten child
+    and another 5% have 80% or more), from $\xi$'s low tail and small simulated buildings.
+  - **For B0.** The noise center is the fixed number 3, not computed inside `fit` from the rows as
+    the other centers are (M16). Pyro 1.9.1's `DirichletMultinomial.sample` raises on unequal
+    totals; the probe draws the shares from a Dirichlet and splits the total with two Binomials
+    (kindergarten of the total; elementary of the rest with `π_el / (π_el + π_hs)`), the same
+    distribution, for C8 and C9. torch's Dirichlet returns near-uniform shares when every
+    concentration is below about 1e-3 (needs $\xi$ six standard deviations below its center).
+    `Predictive` passes the same arguments to every draw, so both halves must be in one model to
+    split each draw's own totals.
+  - **Reading caveats.** The citywide rows also hold the count noise and the neighborhood
+    adjustments. The first and fourth blocks are not paired draws.
+  - **Environment.** 161 project files had been offloaded by iCloud during the session; they
+    were downloaded with `brctl download` before the run.
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
-under `src/`. Next: A1. Open by design, each with its stop: the prior table (A1), joint or separate (A2),
+under `src/`. A1 is done: the prior table in §3 is confirmed. Next: A2. Open by design, each with its stop: joint or separate (A2),
 chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
 importance views (E1).
