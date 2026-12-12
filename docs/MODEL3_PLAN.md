@@ -1,9 +1,9 @@
 # Model 3 plan: a Bayesian NB2 total × Dirichlet-multinomial split
 
-**Draft, in rounds with the user (started 2026-12-11).** Branch `feat/bayesian-dm-model`, from
-`main`. The planning session changes nothing under `src/`, `tests/` or `notebooks/`; its probes are
-git-ignored scripts in `.mlflow-check/model3/`. Not approved yet: §1 fills one round at a time, §3
-says where the planning stands, and the parts and sub-tasks are written once the rounds are done.
+**Approved by the user on 2026-12-12**, after two planning sessions (2026-12-11 and
+2026-12-12). Branch `feat/bayesian-dm-model`, from `main`. The planning changed nothing under
+`src/`, `tests/` or `notebooks/`; its probes are git-ignored scripts in `.mlflow-check/model3/`.
+§1 holds the decisions, §3 the model, §5 the sub-tasks, §7 where the plan stands.
 
 ## 0. Context
 
@@ -55,6 +55,36 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M2 | **Every decision is the user's, asked before it is made and justified.** In planning: the concept in plain words with a number from this data, then the question dialog. In implementation: a sub-task that meets a choice the plan did not settle stops and asks; it does not pick. | user, 2026-12-11 |
 | M3 | **The model is built from simple to complex, one addition per step.** The first step is the smallest model that runs end to end; each later step adds one thing (for example a neighborhood effect on the total), explains what it adds and why, and shows its effect on the diagnostics and the validation scores per cohort before the next step starts. A step that does not earn its place is dropped. | user, 2026-12-11 |
 | M4 | **Each sub-task names who plans and who implements**: Fable 5.2 plans and designs (and reviews the complex parts), Opus 5.5 implements, Sonnet 5.5 does the mechanical work. The code and its documentation explain the model well enough to follow without this plan. | user, 2026-12-11 |
+| M5 | **Model 3 is tuned over a set of variations, ordered from simple to complex**: the exposure setting, the neighborhood level of each half, and the feature sets. Each variation is motivated and its effect estimated before it is fitted; all are compared on validation and the best one is tested once at the end. Refines M3: the steps are candidates of one comparison, not gates passed one by one. | user, 2026-12-12, round 1 |
+| M6 | **The user runs and validates the variations in a notebook** (which one: M28). | user, 2026-12-12, round 1 |
+| M7 | **Both ways of fitting are valid and both are tried**: one joint NUTS run, and two separate runs (total, split). The training totals are observed, and the likelihood is NB2(total) × DM(counts given the total) with no shared parameter, so both target the same posterior; prediction treats the unknown total jointly either way. How they are compared: M24. | user, 2026-12-12, round 1 |
+| M8 | **The exposure variation is two settings**: the exposure on, and the size coefficient: the exposure stays and the centered log(apartments) is added as a feature with a coefficient $\theta$, so the size's full coefficient is $1 + \theta$ and "proportional to size" is $\theta = 0$, which its posterior interval tests. Plain "off" is not fitted: Model 2's Poisson GLM and NB2 totals scored 7.43–7.51 without the exposure (the summary's section 7.1, validation composite RMSE). | user, 2026-12-12, round 1 |
+| M9 | **The neighborhood enters the split at three levels**: ignored, fixed effects, hierarchical. P2 found no neighborhood share in the split's errors; the user includes the levels to check that inside the model. | user, 2026-12-12, round 1 |
+| M10 | **Further variations are listed, not decided now**; each is decided at a later stop, on the simpler variations' results: slopes that vary by neighborhood (possible only for the building-level features: project type, room shares, size); one learned prior scale shared by the coefficients (how the planner read the user's "global-level" hierarchy; the user may mean something else); heavy-tailed neighborhood effects; one neighborhood effect shared by both halves (it needs the joint fit, so choosing it reopens M24); Poisson and multinomial as simpler likelihoods; group-level features built from the id column. | user, 2026-12-12, round 1 |
+| M11 | **The fixed-effects level is a free adjustment per neighborhood with the features kept**: the same intercepts as the hierarchical level, with a wide fixed spread in place of a learned one, so the two levels share their code. A neighborhood absent from training gets no adjustment, in the mean and in an interval alike (an adjustment drawn from the wide spread would be absurd). A known cost: with free adjustments, the five neighborhood-level features' coefficients are estimated far less precisely, since the adjustments can take over their job. Not chosen: 150 indicator columns in place of the five neighborhood-level features. | user, 2026-12-12, round 1 |
+| M12 | **The total has the same three neighborhood levels, and each half chooses its own**: 9 combinations (for example a hierarchical total with a split that ignores neighborhoods). For an intercept the three levels are the whole range: spread 0, learned, wide. | user, 2026-12-12, round 1 |
+| M13 | **The plan and the model's documentation write every variation as LaTeX equations, each component explained and motivated** (§3). | user, 2026-12-12 |
+| M14 | **The neighborhood id reaches Model 3 as a group column of X**: Model 3's X keeps `neighborhood_id`, a constructor setting names the column, and it never enters the design matrix as a number (`FeatureTransformer` drops unlisted columns, `remainder="drop"`). The mixed-model convention (lme4, brms, Bambi). No change to `BaseAgeGroupModel`, Models 1 and 2, `cross_validation.py`, `permutation.py` or `shap_values.py`. Consequences: a second table in the notebooks; the neighborhood gets its own importance; exact SHAP would evaluate 2^11 coalitions. Not chosen: a `groups` argument on `fit` and `predict`. | user, 2026-12-12, round 2 |
+| M15 | **A neighborhood absent from training gets the average over neighborhoods under the hierarchical level**: the total's mean is multiplied by $e^{\sigma_u^2/2}$ per posterior draw (exact); the split, which has no closed form, gets no adjustment; an interval draws one new adjustment per posterior draw. `predict` stays deterministic. | user, 2026-12-12, round 2 |
+| M16 | **Priors come from the training rows where they can, and are weak and explained where they cannot** (table in §3). The centers are computed inside `fit` from the rows it receives. The earlier code's priors are not used. Caveat: a data-based center uses the data twice; only centers are taken and every width stays weak. The user confirms the table at A1. | user, 2026-12-12, round 3 |
+| M17 | **The fixed-effects spread is $s = 1$**: about 8 times the 12% spread P2 measured on training, so a neighborhood is free in practice and a one-building neighborhood still gets a finite estimate. | user's rule, 2026-12-12, round 3 |
+| M18 | **The prior predictive check runs once and is shown in the notebook**: the model draws from its priors; the notebook shows the simulated children per apartment and cohort shares. Nothing runs inside `fit`. | user, 2026-12-12, round 3 |
+| M19 | **Prior sensitivity: the best variation is refitted once with every prior twice as wide**, and its validation scores per cohort and main parameters are reported beside the original. Never used to choose. | user, 2026-12-12, round 3 |
+| M20 | **Every fit runs 4 chains of 500 warmup + 500 draws**, float64, one torch thread, one seed per chain. `fit` seeds torch only and restores its state and thread count, so the caller's random state is untouched (`pyro.set_rng_seed` is not used). | user, 2026-12-12, round 4 |
+| M21 | **Chains in parallel are preferred if possible, and decided after a probe** (A3: the code change, the speed-up, bit-for-bit equality). Until then: chains in sequence, which P1 proved. | user, 2026-12-12, round 4 |
+| M22 | **A fit that misses a diagnostic limit is recorded, marked, and cannot win**: `fit` always finishes and stores its worst R-hat, smallest effective sample size and divergences; a variation with R-hat above 1.01, effective sample size below 400, or any divergence is marked in the comparison table and cannot be the best model. | user, 2026-12-12, round 4 |
+| M23 | **The best variation is chosen on validation**: each is fitted once on the 913 training buildings and scored on the 305 validation buildings; the best composite RMSE among the unmarked ones wins. No Optuna study and no CV: the priors are fixed, so there is no numeric setting to search. A prediction is a total times a split, so each half is in effect chosen among its own few candidates (6 totals and 3 splits per feature set). Close scores are told apart by the paired bootstrap intervals (the interval of the difference between two models' scores, over resampled neighborhoods); with 305 buildings a narrow win may be chance, and the table says so. | user, 2026-12-12, round 5 |
+| M24 | **Joint against separate is settled first, on a small subset** (A2; the planner's choice of subset: no neighborhoods, and hierarchical on both halves). Expected: the same scores and parameters up to sampling noise (M7), so the probe mainly measures time and code. If one way dominates (faster, the paired interval of the score difference holds 0, the parameters agree within Monte Carlo error), only that way is built in `src/` and fits every variation. Otherwise the user decides on the numbers. | user, 2026-12-12, round 5 |
+| M25 | **Features: 2–5 sensible candidate sets per half, Model 2's best among them; the exact shortlist is decided later, on results** (D3). The start: `count__log_excess_household` and `probability__room_share_x_daycare`. A new interaction or transformation is used if it improves the predictions; a clearly inferior naive set may be skipped. Proposed additions: `glm_base` as the reference; `count__room_share_x_ses`; `probability__room_share_x_median_age`. | user, 2026-12-12, round 6 |
+| M26 | **Model 3 reports the existing metrics unchanged (RMSE chooses) and four Bayesian measures on validation, per cohort and for the total, reported only**: the 95% predictive interval's coverage and mean width; a posterior predictive check figure; CRPS; the log predictive density. | user, 2026-12-12, round 7 |
+| M27 | **No PIT histogram**: the four measures of M26 are enough. | user, 2026-12-12, round 7 |
+| M28 | **A dedicated notebook holds everything specific to Model 3** and logs each variation as an MLflow run; notebook 04 reads Model 3's best run for the shared views and the test look. | user, 2026-12-12, round 8 |
+| M29 | **Notebook 04 refits Model 3's best variation and requires its logged scores bit for bit**, as for Models 1 and 2. No saved posterior draws. | user, 2026-12-12, round 8 |
+| M30 | **Permutation importance and SHAP for Model 3 are decided after a cost measurement** (E1). | user, 2026-12-12, round 8 |
+| M31 | **Every model is validated by a recovery test** (the user's rule, "best practices to validate each model", applied by the planner): counts simulated from the model's own equations with known parameters; each true value must lie inside its 95% posterior interval. Six cases (each half at each neighborhood level) on one shared simulation helper, the size coefficient recovered in the total's; marked `slow`. Each case is written in the sub-task that builds its model, so an error shows at once. | user's rule, 2026-12-12, round 9 |
+| M32 | **Unit tests run real NUTS with tiny settings** (about 100 rows, 1 chain of 20 + 20); no mocked sampler. They check behavior, not accuracy. The chain count and lengths are constructor settings. | user, 2026-12-12, round 9 |
+| M33 | **The code is written in sub-tasks small enough for the user to follow each one.** Each adds one readable piece with its unit tests, ends at a stop, and shows the user the code it wrote with a short explanation. The split matters for the code; documentation sub-tasks may be larger. | user, 2026-12-12 |
+| M34 | **The old stack is deleted in a separate PR after Model 3 is merged**, with its own short plan. Model 3 imports nothing from it. | user, 2026-12-12, round 10 |
 
 ## 2. Probes
 
@@ -73,6 +103,9 @@ The probes' models are stand-ins: P1's is about 60 lines of plain Pyro with plac
 P2 uses two existing Model 2 runs. Neither is Model 3's code.
 
 ### 2.1 P1: one fit takes minutes, and the same seed gives the same draws everywhere
+
+In §2, "fixed effects" means neighborhoods ignored (features only). From M9 on, "fixed
+effects" is the neighborhood level with a free adjustment per neighborhood.
 
 2 chains in sequence, 500 warmup + 500 draws each, float64, one torch thread. Features: the
 total's `count__log_excess_household`, the split's `probability__room_share_x_daycare`.
@@ -159,24 +192,245 @@ only and applied as one ratio on the total):
 | 8, notebooks | 04's bit-for-bit rebuild check can hold for Model 3. |
 | 10, old stack | The hand-written NB2 factor is not needed. |
 
-## 3. Where the planning stands (handoff)
+## 3. The model and its variations
 
-Done on 2026-12-11: the read-only review (§0), decisions M1–M4, both probes (§2). Nothing is
-committed; `docs/MODEL3_PLAN.md` is the only tracked-side change, and it is untracked.
+Building $b$ is in neighborhood $j[b]$ and has $A_b$ apartments. $C_{b,k}$ is its count in cohort
+$k$, $C_b = \sum_k C_{b,k}$ its total. $x_b$ are the total's features, $w_b$ the split's.
 
-Next: the decision rounds, one topic each, each recorded in §1 as it is answered.
+**The total: how many children.**
 
-1. Structure and extensions: the ladder of steps (M3), from §2.3's first row.
-2. The neighborhood id's route into the model (a `groups` argument, a column of X, or another way).
-3. Priors and prior predictive checks.
-4. Inference and diagnostics.
-5. Tuning and variant selection.
-6. Features.
-7. Metrics and selection.
-8. MLflow and notebooks 03 and 04.
-9. Tests (contract, recovery on simulated data).
-10. The old stack.
+$$
+\log\mu_b = \log A_b + \beta_0 + x_b^\top\beta + u_{j[b]},
+\qquad
+C_b \sim \mathrm{NB2}(\mu_b, \delta),
+\qquad
+\mathrm{Var}(C_b) = \mu_b\,(1 + \delta\mu_b)
+$$
 
-Then: the parts, the sub-task table (who plans and who implements each, M4), the session prompts,
-an independent Fable 5.2 review of the whole plan, and the user's approval. Implementation starts
-only after that.
+- $\log A_b$, the exposure: twice the apartments, twice the expected children.
+- $\beta_0 + x_b^\top\beta$: the log of children per apartment, from the features.
+- $u_j$, the neighborhood's adjustment, at one of three levels (M9, M11, M12): ignored, $u_j = 0$;
+  fixed effects, $u_j \sim \mathcal N(0, s^2)$ with $s = 1$; hierarchical,
+  $u_j \sim \mathcal N(0, \sigma_u^2)$ with $\sigma_u$ learned, which pulls small neighborhoods
+  toward 0.
+- $\delta$: what a whole building shares beyond counting noise (about 0.058 by moments).
+- The size coefficient (M8):
+  $\log\mu_b = \log A_b + \theta\,(\log A_b - \overline{\log A}) + \beta_0 + x_b^\top\beta + u_{j[b]}$.
+  The size's full coefficient is $1 + \theta$; the exposure alone is $\theta = 0$. Centering keeps
+  $\beta_0$'s meaning (the rate at an average building).
+
+**The split: which cohorts.**
+
+$$
+G_{b,k} = \gamma_{0,k} + w_b^\top\gamma_k + v_{j[b],k}\ \ (k = \mathrm{kg}, \mathrm{el}),
+\qquad
+G_{b,\mathrm{hs}} = 0,
+\qquad
+p_{b,k} = \frac{e^{G_{b,k}}}{\sum_l e^{G_{b,l}}}
+$$
+
+$$
+(C_{b,\mathrm{kg}},\ C_{b,\mathrm{el}},\ C_{b,\mathrm{hs}}) \mid C_b \sim \mathrm{DM}(C_b,\ \xi\,\mathbf p_b),
+\qquad
+\mathrm{Var}(C_{b,k} \mid C_b) = C_b\,p_{b,k}(1 - p_{b,k})\,\frac{C_b + \xi}{1 + \xi}
+$$
+
+- $G_{b,k}$: one score per cohort; high school is the reference, since only differences matter.
+- $v_{j,k}$: the neighborhood's adjustment of the shares, the same three levels as $u_j$.
+- $\xi$: how closely a building follows its expected shares; a large $\xi$ is a plain multinomial.
+
+**Both halves.**
+$P(\text{counts}_b) = \mathrm{NB2}(C_b;\ \beta, u, \delta) \times \mathrm{DM}(\text{counts}_b \mid C_b;\ \gamma, v, \xi)$.
+No parameter is in both factors (M7).
+
+**Prediction.** $\hat C_{b,k} = \mathbb E[\mu_b]\,\mathbb E[p_{b,k}]$ over the posterior draws. A new
+neighborhood under the hierarchical total: $\mathbb E[e^{u}] = e^{\sigma_u^2/2}$ (M15).
+
+**Priors (M16, M17).**
+
+| Parameter | Prior | Source |
+|---|---|---|
+| $\beta_0$ | $\mathcal N(\log(\sum_b C_b / \sum_b A_b),\ 1)$; −0.17 on training | training: 0.84 children per apartment, the constant LightGBM's boosting starts from |
+| $\gamma_{0,k}$ | $\mathcal N(\log(n_k / n_{\mathrm{hs}}),\ 1)$; −0.23, +0.11 | training: the children's shares 27.3 / 38.3 / 34.4% |
+| $\beta$, $\gamma_k$ | $\mathcal N(0, 0.5^2)$ | weak; the features are scaled to about one standard deviation on the training rows |
+| $\theta$ | $\mathcal N(0, 0.5^2)$ | weak, centered on "proportional to size" |
+| $\delta$, $\xi$ | $\log(1/\delta) \sim \mathcal N(2, 1.5^2)$, $\log\xi \sim \mathcal N(3, 1.5^2)$ | weak; P1 ran with them |
+| $\sigma_u$, $\sigma_v$ | $\text{HalfNormal}(0.5)$ | weak; P1 ran with it; Half-Cauchy's heavy tail slows NUTS |
+| $s$ | 1 | weak: about 8 times the measured 12% |
+
+**The variations and what to expect** (validation composite RMSE; Model 2's best is 4.913; times
+are P1's doubled for 4 chains, the planner's arithmetic):
+
+| Half | Variation | Why | Estimate | Fit time |
+|---|---|---|---|---|
+| total | neighborhoods ignored, exposure on | the smallest total | about 4.94 (Model 2's NB2 + logistic run: 4.938) | 1 min |
+| total | the size coefficient | tests "proportional to size" | about the same | 1 min |
+| total | hierarchical | 19% of the total's residual variance is common to a neighborhood | about 4.82 (stand-in: −0.110 [−0.213, +0.003]) | 7 min |
+| total | fixed effects | what the pooling is worth | worse than hierarchical, and likely no better than ignoring neighborhoods: at a credibility of 0.47 a raw neighborhood mean holds about 1.1 times as much chance as signal | 7 min, assumed |
+| split | neighborhoods ignored | the smallest split | like Model 2's logistic split | 3 min |
+| split | hierarchical | the user's check of P2 | no gain: the split's neighborhood share is −0.02 to 0.00 | 12 min |
+| split | fixed effects | the same check, unpooled | no gain, possibly a loss | 12 min, assumed |
+
+"Assumed": P1 timed only the hierarchical form; the size coefficient's time is assumed too. Six
+total fits (3 levels × 2 exposure settings) and three split fits per feature set take about 55
+minutes separately; every pair of a total and a split is then a product of two fits. The split's
+two neighborhood levels are 24 of those minutes, for an effect P2 measured at 0: at D3 the planner
+proposes to fit them on one feature set only.
+
+Terms: *by moments* = estimated from the residuals' variance, without fitting a model;
+*credibility* = the weight a neighborhood's own data gets against the overall mean (0 none, 1
+all); *stand-in* = P2's shortcut, a ratio per neighborhood applied to Model 2's predictions;
+*CRPS* = a score in children for a whole predicted distribution, equal to the MAE for a single
+number; *log predictive density* = the log of the probability the model gave to the counts that
+occurred.
+
+## 4. Parts
+
+One branch, `feat/bayesian-dm-model`, and two PRs: **PR 1** (Parts Z, A, B, C: the notebook 04
+simplification, the probes' records, the model and its tests) and **PR 2** (Parts D, E, F: the
+notebooks, the run, the test look, the documents), from a second branch after PR 1 merges.
+
+- **Part Z, notebook 04's simplifications (M1).** One sub-task, notebook only, behavior unchanged:
+  04 still passes its read and rebuild cells on the current store.
+- **Part A, three probes that settle open decisions.** Scripts in `.mlflow-check/model3/`, each
+  checked by an independent subagent before its one run; they build on `p1_nuts.py`'s sketch and
+  touch nothing under `src/`.
+  - A1: simulate buildings from §3's priors alone (children per apartment, cohort shares, the
+    spread between buildings and between neighborhoods). The user confirms or changes the table.
+  - A2: joint against separate on two variations (M24): posterior means and intervals, validation
+    scores per cohort with the paired interval, fit time. The user gets a verdict table.
+  - A3: chains in parallel (M21: lines changed, speed-up, bit-for-bit equality with chains in
+    sequence), and torch loaded before LightGBM (§0's macOS rule; P1 probed only LightGBM first).
+- **Part B, the code design.** One section added to this plan: the files, classes, settings, fitted
+  attributes and methods, each field justified or dropped, with A1–A3's results applied. Starting
+  point, to be confirmed there: one model class per half in `modeling/`, each a
+  `BaseAgeGroupModel` with the settings `feature_transformer`, `neighborhood_column`, the
+  neighborhood level (a `Literal`), the chain settings and `random_state` (the total also the size
+  coefficient switch); the existing `TotalTimesProbabilityModel` multiplies the two when fitted
+  separately (it runs as it is; one annotation, `probability_model: CohortProbabilityModel`, is
+  widened); the Bayesian measures in `scoring.py`. B0 must also settle: where the draws of counts
+  and the draws from the priors live (the existing composite has no such method); and how the
+  contract test's refit runs, since it calls `fit(X, y)` without an exposure
+  (`test_modeling_contract.py:172-188`) and the Bayesian total needs one. Every open choice goes
+  to the user in the question dialog.
+- **Part C, the code (M33).** Small sub-tasks, each one piece with its unit tests (M32) and a stop
+  where the user reads the code. The list in §5 is fixed by Part B's design.
+- **Part D, the dedicated notebook (M28).** The prior check; the fits of all variations with their
+  diagnostics; the comparison table with the Bayesian measures; MLflow logging in the layout
+  `check_store.py` checks. The user clicks the run once. Then the stops on results: the feature
+  shortlist (M25), M10's list, the sensitivity refit (M19).
+- **Part E, notebook 04.** The cost measurement and the importance decision (M30); Model 3 in 04's
+  model table with the refit check (M29); the single test look of Model 3's best variation.
+- **Part F, the documents.** The model's own document with §3's equations
+  (a new file, in the form of `docs/TOTAL_TIMES_PROBABILITY_MODEL.md`); the tuning and MLflow guides; the summary's
+  sections 4.4 and 5–7 on `docs/project-summary`.
+
+## 5. Sub-tasks: one stop each, who plans, who implements, how the user verifies
+
+Plans = who writes the sub-task's design or verdict; Implements = who writes the code or runs it.
+Fable 5.2 plans wherever a design or a verdict is needed (M4); a sub-task that only follows an
+existing pattern is planned by its implementer, and Part C's sub-tasks follow B0's design.
+
+| Id | What | Plans | Implements | The user verifies |
+|---|---|---|---|---|
+| Z1 | 04: one model table replaces the `if/elif` blocks and name tuples; the paired difference takes a reference model (M1) | Opus 5.5 | Opus 5.5 | 04 passes its read and rebuild cells; the same differences as before; the pin tests pass |
+| A1 | Prior predictive probe; the prior table confirmed | Fable 5.2 | Opus 5.5 | the simulated ranges; the dialog |
+| A2 | Joint against separate on two variations; the verdict | Fable 5.2 | Opus 5.5 | the verdict table; the dialog if neither dominates |
+| A3 | Chains in parallel; torch before LightGBM | Fable 5.2 | Opus 5.5 | speed-up and equality; the dialog |
+| B0 | The code design section, with the sub-task list C1–Cn fixed | Fable 5.2 | Fable 5.2 | the section; every field justified |
+| C1 | The sampler: runs the chains, seeds, restores state, returns draws and diagnostics (M20, M22) | B0 | Opus 5.5 | the code; same seed same draws; random state untouched |
+| C2 | The total, neighborhoods ignored, exposure on: priors from the rows, `fit`, `predict`; the contract example as B0 settled it; the simulation helper and the first recovery case | B0 | Opus 5.5 | the code beside §3's equation; the contract tests; the true values inside their intervals |
+| C3 | The total's size coefficient (M8), with its recovery | B0 | Opus 5.5 | the diff; $\theta$ recovered on a simulated example |
+| C4 | The total's hierarchical level: the group column and the id-to-index map (M14), the new-neighborhood mean (M15); its recovery case | B0 | Opus 5.5 | the diff; the id column is not in the design matrix; the rule's test |
+| C5 | The total's fixed-effects level (M11, M17); its recovery case | B0 | Opus 5.5 | the diff; a new neighborhood gets the features' prediction |
+| C6 | The split, neighborhoods ignored; its recovery case | B0 | Opus 5.5 | the code beside §3's equation; rows sum to 1 |
+| C7 | The split's two neighborhood levels; their recovery cases | B0 | Opus 5.5 | rows sum to 1 at each level; a new neighborhood gets the no-neighborhood shares |
+| C8 | The two halves together: the product (or A2's joint model) and the draws of counts, with M15's interval rule | B0 | Opus 5.5 | cohort draws sum to the total's; a new neighborhood's interval is wider |
+| C9 | The draws from the priors (M18) | B0 | Opus 5.5 | the code; draws change with the prior, not with the counts |
+| C10 | The Bayesian measures in `scoring.py` (M26) | B0 | Opus 5.5 | each measure on a hand-computed example |
+| C11 | Independent review of the package (correctness, simplicity, readability); the slow recovery cases run once; PR 1's text | Fable 5.2 | Fable 5.2 | the findings, each reproduced; 6 recovery cases pass; the PR |
+| D1 | The notebook: data, Model 3's table, the prior check | Fable 5.2 | Opus 5.5 | the notebook opens; the prior figure |
+| D2 | The variations' fits, diagnostics, comparison table, MLflow logging | Fable 5.2 | Opus 5.5 | a run on 2 variations with tiny settings |
+| D3 | The run (the user clicks); the stops on results: features (M25), M10's list | Fable 5.2 | user clicks; Opus 5.5 | the comparison table; the dialogs |
+| D4 | The Bayesian measures, the posterior predictive figure, the sensitivity refit (M19) | Opus 5.5 | Opus 5.5 | coverage near 95% or explained |
+| E1 | The time and memory of SHAP and permutation importance for Model 3 (M30; 2^11 × 50 rows × 2,000 draws is 1.6 GB per call unless chunked) | Fable 5.2 | Opus 5.5 | the timings; the dialog |
+| E2 | Model 3 in 04: the refit check (M29), the shared views, `check_store.py` counts | Opus 5.5 | Opus 5.5 | 04 rebuilds Model 3 bit for bit |
+| E3 | The test look (the user clicks, once) | no design needed | user clicks; Sonnet 5.5 | `check_store.py` 0 failures |
+| F1 | The model's document and the guides | Opus 5.5 | Opus 5.5 | equations equal §3's |
+| F2 | The summary's sections; links | Fable 5.2 | Opus 5.5; Sonnet 5.5 for links | each number cites its table |
+| F3 | Independent review of the notebooks and documents; PR 2's text | Fable 5.2 | Fable 5.2 | the findings; the PR |
+
+At each stop the session prints: what was done, the code it wrote with a short explanation (Part
+C), the commit message in a code block, the next sub-task's prompt in one code block with its
+model, and at a PR the title, body, squash text, branch deletion and the next branch's commands.
+
+### Session prompts
+
+Opening (every session; joined with the sub-task text into one block):
+
+```
+Read docs/MODEL3_PLAN.md (§1 decisions, §3 the model, §5 sub-tasks, §6 record) and the files your
+sub-task names. First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f
+-flags +dataless | wc -l ; if not 0, tell me and wait. Rules: run only inside the project, scripts
+and outputs in .mlflow-check/model3/, with ~/.venvs/age-group-prediction/bin/python; static checks
+before long runs; each check and each probe runs once, a probe only after an independent subagent
+checked its script; do not commit or push: give me the commit message in a code block with no
+Co-Authored-By line. Every choice the plan did not settle is mine (M2): explain it in plain words
+with a number from this data, then ask in the question dialog, your recommendation first, options
+in plain words without ids. Design from what a real-data analyst sees, never from the simulator's
+hidden truth; results per cohort first. Do exactly one sub-task, add its entry to the record, then
+stop and print the next sub-task's prompt in one code block with its model. Follow best practices
+and do not overcomplicate: the simplest code that does the job, easy to read and follow (clear
+names, short functions, no clever tricks, no unneeded layers or options); justify every class,
+field and option or drop it; check library facts against the installed Pyro 1.9.1.
+```
+
+Z1 (Opus 5.5):
+
+```
+Sub-task Z1. Read notebooks/04_model_inspection.py and tests/unit/test_model_inspection_notebook.py.
+Replace the two if/elif blocks over the models, N_TUNING_RUNS, MODEL_COLORS and the hard-coded name
+tuples by one model table, and make the paired difference take a reference model and compare
+every other model with it (M1). Notebook only; nothing under src/. Behavior unchanged: run 04 as a
+script without a click on the current store and show me that its read and rebuild cells pass and
+the paired differences are the same as before; run the pin tests once. Show me the table and the
+diff.
+```
+
+A1 (Fable 5.2 plans, an Opus 5.5 subagent writes the script):
+
+```
+Sub-task A1. Read §3's prior table and .mlflow-check/model3/p1_nuts.py and m3_data.py. Write
+.mlflow-check/model3/a1_prior_predictive.py: with the training features and exposure, draw 1,000
+parameter sets from §3's priors (each neighborhood level, the centers computed from the training
+rows) and simulate counts. Print to a1.out, per level: quantiles of children per apartment, of the
+cohort shares, of a building's ratio to its expected count, and of the neighborhood adjustment; the
+share of simulated buildings above 3 children per apartment. Have an independent subagent check
+the script, then run it once. Explain each row to me in plain words, give your verdict per prior,
+and ask me in the dialog about any prior you would change. Record the confirmed table in §3.
+```
+
+Later prompts are printed by the session before them.
+
+## 6. Record
+
+- **Planning, session 1 (2026-12-11, Fable 5.2).** The review (§0), M1–M4, probes P1 and P2 (§2).
+- **Planning, session 2 (2026-12-12, Fable 5.2).** Ten rounds in the question dialog: M5–M34. The
+  user corrected the planner twice: ids such as "T1" in the dialog were unreadable (options are now
+  in plain words), and the ladder of gated steps became a set of variations compared together
+  (M5). The planner corrected one assumption: the DM's total is unknown only at prediction, so the
+  joint and the separate fits target the same posterior (M7). Independent review (Fable 5.2): 20
+  findings, each checked against the files and folded in. The main ones: "fixed effects" meant
+  two things between §2 and M9; the size coefficient is centered and added to the exposure (M8);
+  the fixed-effects level's expected score and cost were understated (M11, §3); the contract
+  test's refit has no exposure (B0); draws of counts come after the halves exist (C8); each
+  recovery case moves into the sub-task that builds its model (M31); C4 and C7 were split.
+  Confirmed by the review: every probe number, the prior centers, the factorization, the variance
+  formulas, the group-column route through SHAP and permutation importance.
+
+## 7. Where the plan stands
+
+Approved on 2026-12-12. Nothing under `src/`, `tests/` or `notebooks/` has changed. Next:
+Z1, then A1. Open by design, each with its stop: the prior table (A1), joint or separate (A2),
+chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
+importance views (E1).
