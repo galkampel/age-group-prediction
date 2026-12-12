@@ -153,7 +153,8 @@ def test_a_script_run_on_an_empty_store_stops_at_the_read(
         "shared_params",
         "tuning_dataset_inputs",
         "study_folder",
-        "N_TUNING_RUNS",
+        "MODELS",
+        "REFERENCE_MODEL",
         "select_best_runs",
         "read_tuning_run",
         "rebuild_best_run",
@@ -178,7 +179,7 @@ def test_a_script_run_on_an_empty_store_stops_at_the_read(
 def test_the_read_stops_unless_every_tuning_run_is_in_the_store() -> None:
     # The stop is the read cell's (the empty-store run above shows it stop): one
     # search of the setup's FINISHED tuning runs, the count per model and the
-    # distinct run keys per model both against N_TUNING_RUNS, before anything
+    # distinct run keys per model both against the model table's, before anything
     # is selected; no button, no run opened. The cell found by the tuning
     # runs' stage: the two evaluation runs' cells search the store too (the
     # best runs' skip, the final run's guard).
@@ -200,7 +201,7 @@ def test_the_read_stops_unless_every_tuning_run_is_in_the_store() -> None:
         assert clause in cell, clause
     assert ".nunique()" in cell
     assert re.search(
-        r"mo\.stop\(\s*_n_runs != N_TUNING_RUNS or _n_run_keys != N_TUNING_RUNS,", cell
+        r"mo\.stop\(\s*_n_runs != _expected or _n_run_keys != _expected,", cell
     )
     for call in (
         "select_best_runs(",
@@ -273,7 +274,10 @@ def test_the_inspection_notebook_copies_the_tuning_notebooks_setup(
     assert inspection["OBJECTIVE_METRIC"] == tuning["OBJECTIVE_METRIC"]
     # The folder 03 stores its studies in and tags its runs with.
     assert inspection["study_folder"] == tuning["tuner"].storage_dir.name
-    assert inspection["N_TUNING_RUNS"] == {
+    assert {
+        model_name: row["n_tuning_runs"]
+        for model_name, row in inspection["MODELS"].items()
+    } == {
         "independent_cohorts": len(tuning["MODEL1_RUN_SETTINGS"]),
         "total_times_probability": len(tuning["MODEL2_RUN_SETTINGS"]),
     }
@@ -731,9 +735,11 @@ def test_the_guard_refuses_a_run_whose_scores_differ_from_their_rebuild(
         )
 
 
-N_TUNING_RUNS_LINE = (
-    '    N_TUNING_RUNS = {"independent_cohorts": 8, "total_times_probability": 16}\n'
-)
+# The model table's line of each model's tuning runs.
+N_TUNING_RUNS_LINES = {
+    "independent_cohorts": '            "n_tuning_runs": 8,\n',
+    "total_times_probability": '            "n_tuning_runs": 16,\n',
+}
 
 
 def _run_on_the_tuning_store(
@@ -741,11 +747,12 @@ def _run_on_the_tuning_store(
 ) -> tuple[dict, str]:
     """A script run, on the tuning store, of a copy of the notebook that expects ``n_tuning_runs``."""
     source = NOTEBOOK_PATH.read_text(encoding="utf-8")
-    assert source.count(N_TUNING_RUNS_LINE) == 1
-    notebook_copy = _project_copy(
-        tmp_path,
-        source.replace(N_TUNING_RUNS_LINE, f"    N_TUNING_RUNS = {n_tuning_runs!r}\n"),
-    )
+    for model_name, line in N_TUNING_RUNS_LINES.items():
+        assert source.count(line) == 1, model_name
+        source = source.replace(
+            line, f'            "n_tuning_runs": {n_tuning_runs[model_name]},\n'
+        )
+    notebook_copy = _project_copy(tmp_path, source)
     return _run_notebook(notebook_copy, tuning_store["environment"])
 
 
@@ -1212,6 +1219,72 @@ def test_an_evaluation_run_that_fails_while_logging_holds_no_metrics(
     assert run.info.status == "FAILED"
     assert run.data.metrics == {}
     assert mlflow.active_run() is None
+
+
+def test_the_paired_difference_compares_every_other_model_with_the_reference(
+    notebook_defs: dict, tmp_path: Path
+) -> None:
+    # Z1 (MODEL3_PLAN.md, M1): each model other than the reference gets its own
+    # difference, labelled "<model> - <reference>", in the models' order; its
+    # replicates and its point scores are the model's minus the reference's.
+    # The store holds two models, so this path is checked on three made up.
+    bound_names = {"lower": "lower", "upper": "upper"}
+    columns = pd.MultiIndex.from_product(
+        [["cohort_x", "composite"], ["rmse", "bias"]], names=["cohort", "metric"]
+    )
+    rng = np.random.default_rng(0)
+    models = ["model_a", "model_b", "model_c"]
+    replicate_scores = {
+        model: pd.DataFrame(rng.normal(4.0, 0.3, (50, len(columns))), columns=columns)
+        for model in models
+    }
+    scores_df = pd.DataFrame(
+        [
+            {"model": model, "cohort": cohort, "metric": metric, "score": score}
+            for model in models
+            for (cohort, metric), score in zip(
+                columns, rng.normal(4.0, 0.3, len(columns)), strict=True
+            )
+        ]
+    )
+    difference_replicates, difference_df = notebook_defs["build_paired_difference"](
+        scores_df, replicate_scores, "model_b", 0.05, bound_names
+    )
+    labels = ["model_a - model_b", "model_c - model_b"]
+    assert list(difference_replicates) == labels
+    assert list(difference_df["model"].unique()) == labels
+    point_scores = scores_df.set_index(["model", "cohort", "metric"])["score"]
+    for model, label in zip(["model_a", "model_c"], labels, strict=True):
+        pd.testing.assert_frame_equal(
+            difference_replicates[label],
+            replicate_scores[model] - replicate_scores["model_b"],
+        )
+        rows = difference_df[difference_df["model"] == label]
+        np.testing.assert_array_equal(
+            rows["score"].to_numpy(),
+            (point_scores[model] - point_scores["model_b"]).to_numpy(),
+        )
+    # The logged metrics name one difference (the user's choice, Z1): a run
+    # given two is refused before it opens.
+    with (
+        _environment(_mlflow_environment(tmp_path)),
+        pytest.raises(ValueError, match="one paired difference per run"),
+    ):
+        notebook_defs["log_evaluation_run"](
+            "best runs",
+            {},
+            {},
+            "val",
+            scores_df,
+            difference_df,
+            bound_names,
+            {},
+            {},
+            {},
+            "studies",
+            {},
+        )
+    assert not (tmp_path / "mlflow.db").exists()
 
 
 def test_the_best_runs_tables_show_the_composite_and_every_metric_by_default(
@@ -1884,7 +1957,10 @@ def test_the_count_figures_and_the_shares_bars_are_built_by_functions(
 ) -> None:
     # M5: the test reading's figures are functions, so the final run logs them
     # at a fixed state; a script run defines them without the test click.
-    palette, model_colors = notebook_defs["PALETTE"], notebook_defs["MODEL_COLORS"]
+    palette = notebook_defs["PALETTE"]
+    model_colors = {
+        model_name: row["color"] for model_name, row in notebook_defs["MODELS"].items()
+    }
     buildings = pd.DataFrame(
         {
             "building_id": ["b0", "b1", "b2"],

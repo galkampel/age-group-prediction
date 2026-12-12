@@ -427,10 +427,34 @@ Later prompts are printed by the session before them.
   recovery case moves into the sub-task that builds its model (M31); C4 and C7 were split.
   Confirmed by the review: every probe number, the prior centers, the factorization, the variance
   formulas, the group-column route through SHAP and permutation importance.
+- **Z1 (2026-12-12, Opus 5.5).** Notebook 04 has one model table, `MODELS`: per model its
+  number of tuning runs, its color, its components from a run's parameters, and its model from
+  its components. Beside it is `REFERENCE_MODEL = "independent_cohorts"`. The table replaces
+  `N_TUNING_RUNS`, `MODEL_COLORS`, the two `if/elif` builders and the three name tuples.
+  `build_paired_difference` takes the reference model and returns one difference per other
+  model, labelled `<model> - <reference>`, with its replicates as `{label: replicates}`.
+  - **The user's decision:** the logged metric names stay `<dataset>/difference/<metric>/<stat>`,
+    and `log_evaluation_run` refuses a run with more than one compared model. Naming several
+    differences is decided at E2, together with `checks/check_store.py`.
+  - **Verified on the current store:** HEAD's notebook and the new one were run as scripts
+    (`.mlflow-check/model3/z1_compare.py` → `z1_compare.out`, checked by an independent
+    reviewer, run once). Both read 8 + 16 tuning runs. Both rebuild runs `2d7a0556` and
+    `aba4c8b3` with scores equal exactly. The validation scores, the difference rows and the
+    replicates are equal exactly. The table's colors are the old ones, and the store's run count
+    is unchanged. The composite differences equal the logged best-runs run's metrics; for
+    example, RMSE is −0.0768 [−0.1838, +0.0217].
+  - **Pin tests:** 38 passed (`tests/characterization/test_model_inspection_notebook.py`),
+    including a new three-model test of the difference and the refusal.
+  - **Not exercised by any run:** the cells behind the inspection and test buttons (the test
+    refit, the test difference, the color call sites). They are covered only by ruff and by
+    reading the diff.
+  - **For E2:** `forest_figure` and `ridge_figure` color models by their position in
+    `best_runs`. That order is `select_best_runs`' alphabetical one, which matches the table
+    today. A Model 3 name that sorts first would break the match.
 
 ## 7. Where the plan stands
 
-Approved on 2026-12-12. Nothing under `src/`, `tests/` or `notebooks/` has changed. Next:
-Z1, then A1. Open by design, each with its stop: the prior table (A1), joint or separate (A2),
+Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
+under `src/`. Next: A1. Open by design, each with its stop: the prior table (A1), joint or separate (A2),
 chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
 importance views (E1).

@@ -908,9 +908,9 @@ def _(mo):
 
     The FINISHED tuning runs of this setup are read from MLflow: those
     tagged with the study folder below and logged under the objective
-    metric. Unless every run is there (8 of the independent cohorts model,
-    16 of the total times probability model, each run key once), the
-    notebook stops at the read and shows the counts: a partial store is
+    metric. Unless every run is there (as many per model as the model
+    table below expects, each run key once), the notebook stops at the
+    read and shows the counts: a partial store is
     never selected from. Each model's best run is the lowest validation
     score of the composite by `selection_metric` (a tie goes to the lower
     study seed). It is rebuilt from what it logged (`components.json`,
@@ -923,8 +923,8 @@ def _(mo):
     inspected behind its button (the permutation importance and the SHAP
     values per cohort). The total, the cohorts' row sum, is scored, shuffled
     and explained as one more cohort (no log loss: it has no cohort split).
-    The two best runs' paired difference, per bootstrap replicate, shows
-    whether one is better; a "Metric" menu chooses the metric of each plot
+    Each best run's paired difference with the reference model's, per
+    bootstrap replicate, shows whether one is better; a "Metric" menu chooses the metric of each plot
     (`selection_metric` by default); the permutation importance always
     scores `selection_metric`. Then where the errors sit: each model's bias
     with its interval, per cohort and for the total; its errors by size
@@ -962,10 +962,8 @@ def _(
             "n_startup_trials": n_startup_trials,
         }.items()
     )
-    # The runs 03 logs per model, one per entry of its run settings.
-    N_TUNING_RUNS = {"independent_cohorts": 8, "total_times_probability": 16}
     mo.md(f"The tuning runs are read from the study folder `{study_folder}`.")
-    return N_TUNING_RUNS, study_folder
+    return (study_folder,)
 
 
 @app.cell
@@ -973,19 +971,108 @@ def _(
     COHORTS,
     COUNT_FEATURE_TRANSFORMERS,
     CountComponent,
-    METRICS,
+    PALETTE,
     PREDICTION_FLOOR,
     PROBABILITY_FEATURE_TRANSFORMERS,
     ProbabilityComponent,
     build_independent_cohorts_model,
     build_total_times_probability_model,
+    seed,
+):
+    def independent_cohorts_components(best_params, components_record):
+        """A count component per cohort, read from `best_params` by
+        `from_params`; each cohort's family and exposure from components.json
+        (`components_record`)."""
+        return tuple(
+            CountComponent.from_params(
+                best_params,
+                name=cohort,
+                family=components_record[cohort]["family"],
+                use_exposure=components_record[cohort]["use_exposure"],
+                feature_transformer_dict=COUNT_FEATURE_TRANSFORMERS[
+                    components_record[cohort]["family"]
+                ],
+            )
+            for cohort in COHORTS
+        )
+
+    def total_times_probability_components(best_params, components_record):
+        """The total's count component and the split's probability component,
+        read from `best_params` by `from_params`; each one's family (and the
+        total's exposure) from components.json (`components_record`)."""
+        total_record = components_record["total"]
+        probability_record = components_record["probability"]
+        return (
+            CountComponent.from_params(
+                best_params,
+                name="total",
+                family=total_record["family"],
+                use_exposure=total_record["use_exposure"],
+                feature_transformer_dict=COUNT_FEATURE_TRANSFORMERS[
+                    total_record["family"]
+                ],
+            ),
+            ProbabilityComponent.from_params(
+                best_params,
+                name="probability",
+                family=probability_record["family"],
+                feature_transformer_dict=PROBABILITY_FEATURE_TRANSFORMERS[
+                    probability_record["family"]
+                ],
+            ),
+        )
+
+    def independent_cohorts_model(components):
+        """The unfitted independent cohorts model of `components`, with 03's
+        floor and seed."""
+        return build_independent_cohorts_model(
+            components, y_min=PREDICTION_FLOOR, random_state=seed
+        )
+
+    def total_times_probability_model(components):
+        """The unfitted total times probability model of `components` (the
+        total's, then the split's), with 03's floor and seed."""
+        return build_total_times_probability_model(
+            *components, y_min=PREDICTION_FLOOR, random_state=seed
+        )
+
+    # One row per model. n_tuning_runs: the runs 03 logs for it, one per entry
+    # of its run settings. color: its color wherever a figure names it (the
+    # forest's, by the models' order). components_from_params: its components
+    # rebuilt from a tuning run's record. build_model: the unfitted model of
+    # its components.
+    MODELS = {
+        "independent_cohorts": {
+            "n_tuning_runs": 8,
+            "color": PALETTE["categorical"][0],
+            "components_from_params": independent_cohorts_components,
+            "build_model": independent_cohorts_model,
+        },
+        "total_times_probability": {
+            "n_tuning_runs": 16,
+            "color": PALETTE["categorical"][1],
+            "components_from_params": total_times_probability_components,
+            "build_model": total_times_probability_model,
+        },
+    }
+    # The model every other one is compared with: a paired difference is the
+    # other model's score minus the reference's.
+    REFERENCE_MODEL = "independent_cohorts"
+    return MODELS, REFERENCE_MODEL
+
+
+@app.cell
+def _(
+    COHORTS,
+    CountComponent,
+    METRICS,
+    MODELS,
     compute_metrics,
     io,
     json,
     mlflow,
     np,
     pd,
-    seed,
     train_age_group,
     val_age_group,
 ):
@@ -1024,65 +1111,27 @@ def _(
 
     def rebuild_best_run(run_id, model_name, components_record, best_params):
         """The best model of the tuning run `run_id` of `model_name`, rebuilt from
-        what it logged: its components read from `best_params` by `from_params`,
-        each with the family (and a count component's exposure)
+        what it logged: its components read from `best_params` by its row of
+        MODELS, each with the family (and a count component's exposure)
         `components_record` (components.json) gives it; built as 03 builds it,
         refit on the training part and scored on training and validation, every
         metric per cohort and for the composite. Also the count components'
         common exposure. A name this notebook lacks is a ValueError naming the
         run."""
-        # A name the run logged that this notebook lacks (a feature transformer
-        # renamed or removed, a cohort or a hyperparameter added) is a KeyError
-        # of from_params: refused as the guard refuses, naming the run.
+        # A name the run logged that this notebook lacks (a model not in
+        # MODELS, a feature transformer renamed or removed, a cohort or a
+        # hyperparameter added) is a KeyError: refused as the guard refuses,
+        # naming the run.
         try:
-            if model_name == "independent_cohorts":
-                components = tuple(
-                    CountComponent.from_params(
-                        best_params,
-                        name=cohort,
-                        family=components_record[cohort]["family"],
-                        use_exposure=components_record[cohort]["use_exposure"],
-                        feature_transformer_dict=COUNT_FEATURE_TRANSFORMERS[
-                            components_record[cohort]["family"]
-                        ],
-                    )
-                    for cohort in COHORTS
-                )
-                model = build_independent_cohorts_model(
-                    components, y_min=PREDICTION_FLOOR, random_state=seed
-                )
-            elif model_name == "total_times_probability":
-                total_record = components_record["total"]
-                probability_record = components_record["probability"]
-                components = (
-                    CountComponent.from_params(
-                        best_params,
-                        name="total",
-                        family=total_record["family"],
-                        use_exposure=total_record["use_exposure"],
-                        feature_transformer_dict=COUNT_FEATURE_TRANSFORMERS[
-                            total_record["family"]
-                        ],
-                    ),
-                    ProbabilityComponent.from_params(
-                        best_params,
-                        name="probability",
-                        family=probability_record["family"],
-                        feature_transformer_dict=PROBABILITY_FEATURE_TRANSFORMERS[
-                            probability_record["family"]
-                        ],
-                    ),
-                )
-                model = build_total_times_probability_model(
-                    *components, y_min=PREDICTION_FLOOR, random_state=seed
-                )
-            else:
-                raise ValueError(f"unknown model {model_name!r}")
+            components = MODELS[model_name]["components_from_params"](
+                best_params, components_record
+            )
         except KeyError as error:
             raise ValueError(
                 f"the tuning run {run_id}'s components cannot be rebuilt: "
                 f"this notebook has no {error}"
             ) from error
+        model = MODELS[model_name]["build_model"](components)
         model.fit(train_age_group.X, train_age_group.Y, exposure=train_age_group.exposure)
         scores_by_dataset = {}
         for dataset_name, dataset in (("train", train_age_group), ("val", val_age_group)):
@@ -1163,7 +1212,7 @@ def _(
 @app.cell
 def _(
     METRICS,
-    N_TUNING_RUNS,
+    MODELS,
     SELECTION_METRIC,
     check_best_run,
     mlflow,
@@ -1187,16 +1236,17 @@ def _(
         )
     )
     # Every run of each model, once: its count and its distinct run keys must
-    # both be N_TUNING_RUNS', so a duplicate cannot stand in for a missing run.
-    # An empty frame has no tag columns, hence the reindex.
+    # both be what the model table expects, so a duplicate cannot stand in for
+    # a missing run. An empty frame has no tag columns, hence the reindex.
+    _expected = {model_name: row["n_tuning_runs"] for model_name, row in MODELS.items()}
     _keys = tuning_runs_df.reindex(columns=["tags.model", "tags.run_key"])
     _n_runs = {
         model_name: int((_keys["tags.model"] == model_name).sum())
-        for model_name in N_TUNING_RUNS
+        for model_name in MODELS
     }
     _n_run_keys = {
         model_name: _keys.loc[_keys["tags.model"] == model_name, "tags.run_key"].nunique()
-        for model_name in N_TUNING_RUNS
+        for model_name in MODELS
     }
     print(
         "tuning_runs "
@@ -1204,13 +1254,13 @@ def _(
     )
     _counts_df = pd.DataFrame(
         {
-            "expected": N_TUNING_RUNS,
+            "expected": _expected,
             "finished_runs": _n_runs,
             "distinct_run_keys": _n_run_keys,
         }
     )
     mo.stop(
-        _n_runs != N_TUNING_RUNS or _n_run_keys != N_TUNING_RUNS,
+        _n_runs != _expected or _n_run_keys != _expected,
         mo.vstack(
             [
                 mo.md(
@@ -1342,31 +1392,36 @@ def _(pd):
             }
         )
 
-    def build_paired_difference(scores_df, replicate_scores, alpha, bound_names):
-        """The two best runs' paired difference, total times probability minus
-        independent cohorts: per replicate (both scored on the same replicate
-        rows), and a row per cohort and metric with the point scores'
-        difference and the replicates' statistics."""
-        difference_replicates = (
-            replicate_scores["total_times_probability"]
-            - replicate_scores["independent_cohorts"]
-        )
+    def build_paired_difference(
+        scores_df, replicate_scores, reference_model, alpha, bound_names
+    ):
+        """Each other model's paired difference with `reference_model`, the
+        other's score minus the reference's, labelled "<model> - <reference>":
+        {label: its replicates} (both scored on the same replicate rows), and a
+        row per label, cohort and metric with the point scores' difference and
+        the replicates' statistics."""
         point_scores = scores_df.set_index(["model", "cohort", "metric"])["score"]
-        difference_df = (
-            summarize_replicates(
-                point_scores["total_times_probability"]
-                - point_scores["independent_cohorts"],
-                difference_replicates,
-                alpha,
-                bound_names,
+        difference_replicates, difference_rows = {}, []
+        for model_name in replicate_scores:
+            if model_name == reference_model:
+                continue
+            label = f"{model_name} - {reference_model}"
+            difference_replicates[label] = (
+                replicate_scores[model_name] - replicate_scores[reference_model]
             )
-            .rename_axis(["cohort", "metric"])
-            .reset_index()
-        )
-        difference_df.insert(
-            0, "model", "total_times_probability - independent_cohorts"
-        )
-        return difference_replicates, difference_df
+            rows = (
+                summarize_replicates(
+                    point_scores[model_name] - point_scores[reference_model],
+                    difference_replicates[label],
+                    alpha,
+                    bound_names,
+                )
+                .rename_axis(["cohort", "metric"])
+                .reset_index()
+            )
+            rows.insert(0, "model", label)
+            difference_rows.append(rows)
+        return difference_replicates, pd.concat(difference_rows, ignore_index=True)
 
     return build_paired_difference, summarize_replicates
 
@@ -1468,6 +1523,7 @@ def _(
     CI_BOUND_NAMES,
     COHORTS,
     METRICS,
+    REFERENCE_MODEL,
     alpha,
     best_runs,
     bootstrap_evaluator,
@@ -1516,12 +1572,16 @@ def _(
     best_runs_val_scores_df = pd.concat(
         _scores_by_run, names=["model", "family", "use_exposure"]
     ).reset_index()
-    # The two best runs' paired difference per replicate: both were scored on
-    # the same replicate rows (one evaluator), so the difference keeps the
-    # pairing, and its interval is far narrower than either run's. Below 0
-    # the total times probability model scores lower.
+    # Each other best run's paired difference with the reference model's, per
+    # replicate: all were scored on the same replicate rows (one evaluator), so
+    # the difference keeps the pairing, and its interval is far narrower than
+    # either run's. Below 0 the compared model scores lower than the reference.
     best_difference_replicates, best_difference_df = build_paired_difference(
-        best_runs_val_scores_df, best_replicate_scores, alpha, CI_BOUND_NAMES
+        best_runs_val_scores_df,
+        best_replicate_scores,
+        REFERENCE_MODEL,
+        alpha,
+        CI_BOUND_NAMES,
     )
     mo.md(
         "**The two best runs, bootstrapped on validation** (each score with its "
@@ -1647,12 +1707,6 @@ def _():
         "grid": "#e1e0d9",
         "axis": "#c3c2b7",
     }
-    # Each model's color wherever a figure names it: the forest's, by the
-    # models' order.
-    MODEL_COLORS = {
-        "independent_cohorts": PALETTE["categorical"][0],
-        "total_times_probability": PALETTE["categorical"][1],
-    }
 
     def style_figure(figure, palette):
         """Set the figures' shared style on `figure`, from `palette`: the
@@ -1677,7 +1731,7 @@ def _():
                 tickfont={"color": palette["muted"]},
             )
 
-    return MODEL_COLORS, PALETTE, style_figure
+    return PALETTE, style_figure
 
 
 @app.cell
@@ -1932,6 +1986,7 @@ def _(METRICS, SELECTION_METRIC, mo):
 def _(
     CI_BOUND_NAMES,
     PALETTE,
+    REFERENCE_MODEL,
     best_difference_df,
     best_difference_metric,
     best_difference_plot,
@@ -1940,7 +1995,7 @@ def _(
     mo,
     ridge_figure,
 ):
-    _difference_name = best_difference_df["model"].iloc[0]
+    _difference_names = ", ".join(best_difference_replicates)
     # The chosen plot and metric, one x axis for every cohort so the rule at
     # 0 lines up.
     if best_difference_plot.value == "forest":
@@ -1955,7 +2010,7 @@ def _(
         )
     elif best_difference_plot.value == "ridge":
         best_difference_figure = ridge_figure(
-            {_difference_name: best_difference_replicates},
+            best_difference_replicates,
             best_difference_metric.value,
             PALETTE,
             share_x_axis=True,
@@ -1966,13 +2021,13 @@ def _(
     mo.vstack(
         [
             mo.md(
-                f"**The paired difference on validation, {_difference_name}: "
+                f"**The paired difference on validation, {_difference_names}: "
                 f"{best_difference_metric.value} per cohort, for the composite and "
                 "for the total** "
-                "(per bootstrap replicate, so the pairing counts; below 0 the total "
-                "times probability model scores lower; 0 inside the 95% interval: no "
-                "difference shown; for bias the sign gives the direction, not which "
-                "model is better)"
+                "(per bootstrap replicate, so the pairing counts; below 0 the "
+                f"compared model scores lower than {REFERENCE_MODEL}; 0 inside the "
+                "95% interval: no difference shown; for bias the sign gives the "
+                "direction, not which model is better)"
             ),
             mo.hstack([best_difference_plot, best_difference_metric], justify="start"),
             best_difference_figure,
@@ -2555,11 +2610,10 @@ def _():
     ):
         """The 22 figures of one dataset (`dataset_name`: "val" or "test") by artifact
         path: the forest and the ridge of `metric_name` for the two runs and for
-        their difference; per model the permutation figure of the composite, each
-        cohort and the total, and the beeswarm of each cohort and the total.
-        `permutation_results` is {model: {cohort (the composite first, the total
-        last): {split: result}}}."""
-        difference_name = difference_df["model"].iloc[0]
+        their difference (`difference_replicates` is {label: its replicates}); per
+        model the permutation figure of the composite, each cohort and the total,
+        and the beeswarm of each cohort and the total. `permutation_results` is
+        {model: {cohort (the composite first, the total last): {split: result}}}."""
         figures = {
             f"figures/{dataset_name}_forest_runs_{metric_name}.html": forest_figure(
                 scores_df,
@@ -2581,7 +2635,7 @@ def _():
                 rule_at=0,
             ),
             f"figures/{dataset_name}_ridge_difference_{metric_name}.html": ridge_figure(
-                {difference_name: difference_replicates},
+                difference_replicates,
                 metric_name,
                 palette,
                 share_x_axis=True,
@@ -2636,6 +2690,12 @@ def _(mlflow):
         each of `figures` ({artifact path: figure}); per best run its best
         parameters (what `from_params` reads) and its components' declaration;
         each of `dataset_inputs` ({context: MLflow dataset}) as an input."""
+        # The metrics name one difference: a second would overwrite the first.
+        if difference_df["model"].nunique() > 1:
+            raise ValueError(
+                "one paired difference per run: naming several is decided when a "
+                f"third model joins, got {sorted(difference_df['model'].unique())}"
+            )
         # The score and its interval: the mean, median and SD are in the tables.
         statistics = ["score", bound_names["lower"], bound_names["upper"]]
         composite_scores = scores_df[scores_df["cohort"] == "composite"]
@@ -2857,20 +2917,18 @@ def _(
     CI_BOUND_NAMES,
     COHORTS,
     METRICS,
-    PREDICTION_FLOOR,
+    MODELS,
+    REFERENCE_MODEL,
     alpha,
     best_runs,
     best_runs_val_scores_df,
     bootstrap_evaluator,
-    build_independent_cohorts_model,
     build_paired_difference,
-    build_total_times_probability_model,
     compute_metrics,
     mo,
     pd,
     run_test_evaluation,
     score_total,
-    seed,
     summarize_replicates,
     test_age_group,
     train_age_group,
@@ -2898,16 +2956,7 @@ def _(
         {},
     )
     for _model_name, _run in best_runs.items():
-        if _model_name == "independent_cohorts":
-            _model = build_independent_cohorts_model(
-                _run["components"], y_min=PREDICTION_FLOOR, random_state=seed
-            )
-        elif _model_name == "total_times_probability":
-            _model = build_total_times_probability_model(
-                *_run["components"], y_min=PREDICTION_FLOOR, random_state=seed
-            )
-        else:
-            raise ValueError(f"unknown model {_model_name!r}")
+        _model = MODELS[_model_name]["build_model"](_run["components"])
         _model.fit(
             train_val_age_group.X,
             train_val_age_group.Y,
@@ -2952,9 +3001,10 @@ def _(
     test_scores_df = pd.concat(
         _scores_by_run, names=["model", "family", "use_exposure"]
     ).reset_index()
-    # The two runs' paired difference per test replicate, as on validation.
+    # The paired difference with the reference model per test replicate, as on
+    # validation.
     test_difference_replicates, test_difference_df = build_paired_difference(
-        test_scores_df, test_replicate_scores, alpha, CI_BOUND_NAMES
+        test_scores_df, test_replicate_scores, REFERENCE_MODEL, alpha, CI_BOUND_NAMES
     )
     # Each model's composite score per metric on validation (refit on the
     # training part: the selection evidence, optimistic) and on test (refit on
@@ -3011,6 +3061,7 @@ def _(METRICS, SELECTION_METRIC, mo):
 def _(
     CI_BOUND_NAMES,
     PALETTE,
+    REFERENCE_MODEL,
     forest_figure,
     mo,
     ridge_figure,
@@ -3022,7 +3073,7 @@ def _(
     test_scores_df,
     val_against_test_df,
 ):
-    _difference_name = test_difference_df["model"].iloc[0]
+    _difference_names = ", ".join(test_difference_replicates)
     if test_plot.value == "forest":
         test_runs_figure = forest_figure(
             test_scores_df,
@@ -3045,7 +3096,7 @@ def _(
             test_replicate_scores, test_metric.value, PALETTE
         )
         test_difference_figure = ridge_figure(
-            {_difference_name: test_difference_replicates},
+            test_difference_replicates,
             test_metric.value,
             PALETTE,
             share_x_axis=True,
@@ -3065,10 +3116,10 @@ def _(
             mo.hstack([test_plot, test_metric], justify="start"),
             test_runs_figure,
             mo.md(
-                f"**Their paired difference on the test part, {_difference_name}** "
-                "(below 0 the total times probability model scores lower; 0 inside "
-                "the interval: no difference shown; for bias the sign gives the "
-                "direction, not which model is better)"
+                f"**Their paired difference on the test part, {_difference_names}** "
+                f"(below 0 the compared model scores lower than {REFERENCE_MODEL}; 0 "
+                "inside the interval: no difference shown; for bias the sign gives "
+                "the direction, not which model is better)"
             ),
             test_difference_figure,
             mo.md(
@@ -3325,7 +3376,7 @@ def _(
 
 
 @app.cell
-def _(COHORTS, SELECTION_METRIC, mo, test_age_group):
+def _(COHORTS, MODELS, SELECTION_METRIC, mo, test_age_group):
     # The reading of the test predictions. The tables: each model's best or
     # worst k buildings by a metric over each building's own cells, one
     # cohort, the total or the composite (its three cohorts' cells); the metric
@@ -3344,9 +3395,10 @@ def _(COHORTS, SELECTION_METRIC, mo, test_age_group):
         options=RANKING_METRIC_NAMES, value=SELECTION_METRIC.name, label="Rank by"
     )
     test_reading_k = mo.ui.number(start=1, stop=50, value=5, label="k")
+    _model_names = list(MODELS)
     test_reading_model = mo.ui.dropdown(
-        options=["independent_cohorts", "total_times_probability"],
-        value="independent_cohorts",
+        options=_model_names,
+        value=_model_names[0],
         label="Model",
     )
     test_figures_cohort = mo.ui.dropdown(
@@ -3417,6 +3469,7 @@ def _(
 @app.cell
 def _(
     COHORTS,
+    MODELS,
     RANKING_METRIC_NAMES,
     mo,
     test_building_scores_df,
@@ -3449,7 +3502,7 @@ def _(
     # and the predicted counts, then the scores derived from them, on the
     # chosen cohort), worst first; its best or worst k with their features.
     test_ranked_buildings, _chosen_views, _every_views = {}, [], []
-    for _model in ("independent_cohorts", "total_times_probability"):
+    for _model in MODELS:
         _buildings = (
             test_buildings_df[test_buildings_df["model"] == _model]
             .drop(columns="model")
@@ -3614,6 +3667,7 @@ def _(COHORTS, mo):
 
 @app.cell
 def _(
+    MODELS,
     mo,
     test_building_scores_df,
     test_reading_k,
@@ -3627,7 +3681,7 @@ def _(
     _end, _cohort = test_waterfall_end.value, test_waterfall_cohort.value
     _metric, _k = test_reading_metric.value, test_reading_k.value
     _menus = {}
-    for _model in ("independent_cohorts", "total_times_probability"):
+    for _model in MODELS:
         _scores = (
             test_building_scores_df[
                 (test_building_scores_df["model"] == _model)
@@ -3809,7 +3863,7 @@ def _(go, style_figure):
 
 @app.cell
 def _(
-    MODEL_COLORS,
+    MODELS,
     PALETTE,
     counts_histogram_figure,
     counts_scatter_figure,
@@ -3823,7 +3877,7 @@ def _(
     _model, _count = test_reading_model.value, test_figures_cohort.value
     _buildings = test_buildings_df[test_buildings_df["model"] == _model]
     test_counts_histogram = counts_histogram_figure(
-        _buildings, _count, MODEL_COLORS[_model], PALETTE
+        _buildings, _count, MODELS[_model]["color"], PALETTE
     )
     test_counts_scatter = counts_scatter_figure(_buildings, _count, PALETTE)
     mo.vstack(
@@ -3941,7 +3995,7 @@ def _(go, np, style_figure):
 def _(
     COHORTS,
     METRICS,
-    MODEL_COLORS,
+    MODELS,
     PALETTE,
     RANKING_METRIC_NAMES,
     compute_metrics,
@@ -4019,7 +4073,10 @@ def _(
     ).reset_index()
     # The shares as grouped bars, the truth with its 95% interval.
     test_selection_shares_bars = selection_shares_bars_figure(
-        _true, _predicted, MODEL_COLORS, PALETTE
+        _true,
+        _predicted,
+        {_name: _row["color"] for _name, _row in MODELS.items()},
+        PALETTE,
     )
     mo.vstack(
         [
@@ -4059,7 +4116,7 @@ def _(
 @app.cell
 def _(
     CI_BOUND_NAMES,
-    MODEL_COLORS,
+    MODELS,
     PALETTE,
     SELECTION_METRIC,
     beeswarm_figure,
@@ -4174,7 +4231,9 @@ def _(
     for _model in best_runs:
         _buildings = test_buildings_df[test_buildings_df["model"] == _model]
         _figures[f"figures/test_counts_histogram_{_model}_total.html"] = (
-            counts_histogram_figure(_buildings, "total", MODEL_COLORS[_model], PALETTE)
+            counts_histogram_figure(
+                _buildings, "total", MODELS[_model]["color"], PALETTE
+            )
         )
         _figures[f"figures/test_counts_scatter_{_model}_total.html"] = (
             counts_scatter_figure(_buildings, "total", PALETTE)
@@ -4203,7 +4262,10 @@ def _(
             )
     _figures["figures/test_selection_shares_bars_all.html"] = (
         selection_shares_bars_figure(
-            test_age_group.Y, test_predictions, MODEL_COLORS, PALETTE
+            test_age_group.Y,
+            test_predictions,
+            {_name: _row["color"] for _name, _row in MODELS.items()},
+            PALETTE,
         )
     )
     _n_metrics = log_evaluation_run(
