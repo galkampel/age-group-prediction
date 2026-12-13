@@ -85,6 +85,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M32 | **Unit tests run real NUTS with tiny settings** (about 100 rows, 1 chain of 20 + 20); no mocked sampler. They check behavior, not accuracy. The chain count and lengths are constructor settings. | user, 2026-12-12, round 9 |
 | M33 | **The code is written in sub-tasks small enough for the user to follow each one.** Each adds one readable piece with its unit tests, ends at a stop, and shows the user the code it wrote with a short explanation. The split matters for the code; documentation sub-tasks may be larger. | user, 2026-12-12 |
 | M34 | **The old stack is deleted in a separate PR after Model 3 is merged**, with its own short plan. Model 3 imports nothing from it. | user, 2026-12-12, round 10 |
+| M35 | **The separate fits are used for all the tuning, and both ways are implemented in Python.** A2 (§6): separate is faster in both variations (the joint run is 17% and 28% slower), every validation score's paired interval holds 0, and the parameters agree up to sampling error in practice (one block of the split exceeded the 3-error rule in one variation, at most 0.14 of a posterior standard deviation). Replaces M24's "only that way is built": the joint fit is kept as a second way, for which B0 proposes a thin composition of the two halves' model functions. The verdict's rules, set in the dialog before the run: the separate time is the sum of its two runs in sequence with a gap under 10% a tie; all five score rows must hold 0; every main parameter within 3 Monte Carlo errors. | user, 2026-12-13, A2 |
 
 ## 2. Probes
 
@@ -373,18 +374,21 @@ Opening (every session; joined with the sub-task text into one block):
 ```
 Read docs/MODEL3_PLAN.md (§1 decisions, §3 the model, §5 sub-tasks, §6 record) and the files your
 sub-task names. First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f
--flags +dataless | wc -l ; if not 0, tell me and wait. Rules: run only inside the project, scripts
+-flags +dataless | wc -l ; if not 0, download them with brctl download and recount before going on.
+Rules: run only inside the project, scripts
 and outputs in .mlflow-check/model3/, with ~/.venvs/age-group-prediction/bin/python; static checks
 before long runs; each check and each probe runs once, a probe only after an independent subagent
 checked its script; do not commit or push: give me the commit message in a code block with no
 Co-Authored-By line. Every choice the plan did not settle is mine (M2): explain it in plain words
-with a number from this data, then ask in the question dialog, your recommendation first, options
+with a number from this data, give the best practice and the justification of each option, then
+ask in the question dialog, your recommendation first, options
 in plain words without ids. Design from what a real-data analyst sees, never from the simulator's
 hidden truth; results per cohort first. Do exactly one sub-task, add its entry to the record, then
 stop and print the next sub-task's prompt in one code block with its model. Follow best practices
 and do not overcomplicate: the simplest code that does the job, easy to read and follow (clear
 names, short functions, no clever tricks, no unneeded layers or options); justify every class,
-field and option or drop it; check library facts against the installed Pyro 1.9.1.
+field and option or drop it; write the scripts in Pyro and check library facts against the
+installed Pyro 1.9.1.
 ```
 
 Z1 (Opus 5.5):
@@ -501,10 +505,63 @@ Later prompts are printed by the session before them.
     adjustments. The first and fourth blocks are not paired draws.
   - **Environment.** 161 project files had been offloaded by iCloud during the session; they
     were downloaded with `brctl download` before the run.
+- **A2 (2026-12-12 to 13, Fable 5.2 planned, Opus 5.5 wrote the script).** Joint against
+  separate: `.mlflow-check/model3/a2_joint_vs_separate.py` → `a2.out` (`fit` saves the draws,
+  `report` reads them). Six NUTS fits of §3's model with the confirmed priors on the 913 training
+  buildings, 4 chains of 500 + 500 in sequence, a different seed block per run. Checked by an
+  independent reviewer before the run (Fable 5.2: the model's log density equals §3's equations
+  to 1e-11, the joint model equals the two halves exactly; no error), run once.
+  - **The verdict's rules, the user's, set before the run:** see M35.
+  - **The verdict:**
+
+    | Condition | Neighborhoods ignored | Hierarchical |
+    |---|---|---|
+    | Fit time, joint against separate (total + split) | 260 s against 223 s (59 + 164): joint 17% slower | 2,268 s against 1,773 s (392 + 1,381): joint 28% slower |
+    | Paired interval of the RMSE difference holds 0 | all five rows | all five rows |
+    | Main parameters within 3 Monte Carlo errors | no: 4 of 41 beyond 3 (largest 3.96), 12 beyond 2 | yes: 0 of 44 beyond 3 (largest 2.61), 2 beyond 2 |
+    | Worst R-hat, joint / separate | 1.005 / 1.002 | 1.007 / 1.005 |
+    | Smallest effective sample size, joint / separate | 1,067 / 1,216 | 678 / 770 |
+    | Divergences | 0 / 0 | 0 / 0 |
+
+  - **Validation RMSE, joint / separate, and joint − separate with its 95% paired interval**
+    (1,000 resamples of the neighborhoods):
+
+    | Row | Neighborhoods ignored | Hierarchical |
+    |---|---|---|
+    | kindergarten | 4.7197 / 4.7200, −0.0002 [−0.0035, +0.0033] | 4.7263 / 4.7291, −0.0029 [−0.0067, +0.0010] |
+    | elementary | 4.9182 / 4.9174, +0.0008 [−0.0026, +0.0042] | 4.9077 / 4.9102, −0.0025 [−0.0112, +0.0069] |
+    | high school | 5.3113 / 5.3046, +0.0067 [−0.0007, +0.0153] | 4.9797 / 4.9815, −0.0017 [−0.0067, +0.0037] |
+    | composite | 4.9891 / 4.9866, +0.0025 [−0.0008, +0.0066] | 4.8724 / 4.8747, −0.0024 [−0.0066, +0.0023] |
+    | total | 10.9670 / 10.9613, +0.0056 [−0.0028, +0.0140] | 10.5050 / 10.5169, −0.0119 [−0.0252, +0.0011] |
+
+    The differences are of the size of the score's spread between single chains (0.001–0.015),
+    against 0.077 between Models 1 and 2.
+  - **The failed condition, open.** The 12 rows beyond 2 errors are one block of the split with
+    neighborhoods ignored: the room-share coefficients and their daycare interactions, correlated
+    at about −0.82 within a pair. The largest gap is 0.14 of a posterior standard deviation, and
+    it is the same in all four chains of each way (0.018–0.021 joint against 0.022–0.024
+    separate, for one coefficient). The same coefficients agree in the hierarchical variation
+    (largest gap 0.05). One run cannot tell chance from a small sampler effect at 500 + 500
+    draws; this was looked at after the run on the saved draws, outside the reviewed script. The
+    recovery tests (M31) check each way against known values.
+  - **The user's decision (M35):** the separate fits for all the tuning; both ways implemented
+    in Python.
+  - **Also seen, for D3's expectations (validation, one look).** Neighborhoods ignored: composite
+    4.987. Hierarchical on both halves: 4.875, with high school 5.305 → 4.982 and the total
+    10.96 → 10.52; Model 2's best is 4.913. $\sigma_u$ = 0.146 [0.116, 0.180]; $\sigma_v$ = 0.031
+    and 0.022 with intervals that reach 0.001, as P2 found for the split.
+  - **For §3's fit times.** The hierarchical split took 23 minutes, not the 12 assumed from P1
+    (1,381 s against 2 × 351 s); the other three fits were at or below P1's doubled times (59,
+    164, 392 s). Three split fits and six total fits per feature set are then nearer 70 minutes
+    than 55.
+  - **For B0.** The joint model is the two halves' model functions called in one trace. Pyro's
+    `effective_sample_size` can return a negative value on very short chains (seen at 20 draws),
+    which would turn a Monte Carlo error into NaN. `torch.set_num_threads(1)` must come before
+    the data is loaded: the reviewer's snippet without it crashed (cause not isolated).
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
-under `src/`. A1 is done: the prior table in §3 is confirmed. Next: A2. Open by design, each with its stop: joint or separate (A2),
-chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
+under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
+both ways implemented (M35). Next: A3. Open by design, each with its stop: chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
 importance views (E1).
