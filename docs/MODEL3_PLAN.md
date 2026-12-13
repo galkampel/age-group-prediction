@@ -3,7 +3,7 @@
 **Approved by the user on 2026-12-12**, after two planning sessions (2026-12-11 and
 2026-12-12). Branch `feat/bayesian-dm-model`, from `main`. The planning changed nothing under
 `src/`, `tests/` or `notebooks/`; its probes are git-ignored scripts in `.mlflow-check/model3/`.
-§1 holds the decisions, §3 the model, §5 the sub-tasks, §7 where the plan stands.
+§1 holds the decisions, §3 the model, §5 the sub-tasks, §7 where the plan stands, §8 the code design.
 
 ## 0. Context
 
@@ -81,13 +81,25 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M28 | **A dedicated notebook holds everything specific to Model 3** and logs each variation as an MLflow run; notebook 04 reads Model 3's best run for the shared views and the test look. | user, 2026-12-12, round 8 |
 | M29 | **Notebook 04 refits Model 3's best variation and requires its logged scores bit for bit**, as for Models 1 and 2. No saved posterior draws. | user, 2026-12-12, round 8 |
 | M30 | **Permutation importance and SHAP for Model 3 are decided after a cost measurement** (E1). | user, 2026-12-12, round 8 |
-| M31 | **Every model is validated by a recovery test** (the user's rule, "best practices to validate each model", applied by the planner): counts simulated from the model's own equations with known parameters; each true value must lie inside its 95% posterior interval. Six cases (each half at each neighborhood level) on one shared simulation helper, the size coefficient recovered in the total's; marked `slow`. Each case is written in the sub-task that builds its model, so an error shows at once. | user's rule, 2026-12-12, round 9 |
+| M31 | **Every model is validated by a recovery test** (the user's rule, "best practices to validate each model", applied by the planner): counts simulated from the model's own equations with known parameters; each true value must lie inside its 95% posterior interval. Six cases (each half at each neighborhood level) on one shared simulation helper, the size coefficient recovered in the total's; marked `slow`. Each case is written in the sub-task that builds its model, so an error shows at once. Pass rule: M48. | user's rule, 2026-12-12, round 9 |
 | M32 | **Unit tests run real NUTS with tiny settings** (about 100 rows, 1 chain of 20 + 20); no mocked sampler. They check behavior, not accuracy. The chain count and lengths are constructor settings. | user, 2026-12-12, round 9 |
 | M33 | **The code is written in sub-tasks small enough for the user to follow each one.** Each adds one readable piece with its unit tests, ends at a stop, and shows the user the code it wrote with a short explanation. The split matters for the code; documentation sub-tasks may be larger. | user, 2026-12-12 |
 | M34 | **The old stack is deleted in a separate PR after Model 3 is merged**, with its own short plan. Model 3 imports nothing from it. | user, 2026-12-12, round 10 |
 | M35 | **The separate fits are used for all the tuning, and both ways are implemented in Python.** A2 (§6): separate is faster in both variations (the joint run is 17% and 28% slower), every validation score's paired interval holds 0, and the parameters agree up to sampling error in practice (one block of the split exceeded the 3-error rule in one variation, at most 0.14 of a posterior standard deviation). Replaces M24's "only that way is built": the joint fit is kept as a second way, for which B0 proposes a thin composition of the two halves' model functions. The verdict's rules, set in the dialog before the run: the separate time is the sum of its two runs in sequence with a gap under 10% a tie; all five score rows must hold 0; every main parameter within 3 Monte Carlo errors. | user, 2026-12-13, A2 |
 | M36 | **A fit runs its chains in parallel with joblib, one process per chain**, each seeded as in sequence (the first seed plus the chain's number). A3 (§6): the draws equal the sequential fit's bit for bit, and the fit is about 3.8 times faster with 4 chains, for about 5 added lines. Settles M21. Not chosen: Pyro's own `num_chains` (equal draws too, but 32–48% slower here, two workarounds, and it waits forever on a worker that died); chains in sequence. | user, 2026-12-13, A3 |
 | M37 | **LightGBM is imported before torch inside `src/`, at the Model 3 module that imports torch, and a test guards it.** A3 (§6): a fresh process that imports torch first crashes in a LightGBM fit. The import sits on the line above torch's with a comment; one test in a fresh process imports the package and fits a LightGBM model, so deleting the old stack (M34), which holds the rule today, cannot remove the protection. B0 names the file. Not chosen: the package's top `__init__.py`; the notebooks and documents only. | user, 2026-12-13, A3 |
+| M38 | **The Bayesian total works with and without an exposure**, by a `use_exposure` setting as `CountModel` has. Off: no offset, and the intercept's prior center is the log of the mean count per row (M16's rule with every exposure 1). The size coefficient needs the exposure: asking for it without one raises. M8 is unchanged: the tuned variations all have the exposure. The contract examples run without one, so the contract test's tests are unchanged; only three examples are added. | user, 2026-12-13, B0 |
+| M39 | **Model 3 is a new class, `BayesianTotalTimesSplitModel`, a `BaseAgeGroupModel` built like `TotalTimesProbabilityModel` and not inheriting from it.** The two share about 10 lines (fit each half on a copy, multiply the predictions); inheriting would force the name `probability_model`, a widened annotation in the parent and casts for the draw methods. `TotalTimesProbabilityModel` is not changed. Replaces Part B's starting point. | user, 2026-12-13, B0 |
+| M40 | **The chain settings live in one sampler object, `NutsSampler`**, passed to each half as `estimator=` is passed to `CountModel`. The number of processes is not a setting: one process per chain (M36); a one-chain fit runs in the calling process. Not chosen: an `n_jobs` field; four fields on each model. | user, 2026-12-13, B0 |
+| M41 | **Model 3's code is a subpackage, `modeling/bayesian/`, whose `__init__.py` begins with `import lightgbm`** (M37): Python runs it before any module of the subpackage, so one line covers every module and every joblib worker. Two tests: the first import statement of that file is `import lightgbm`; and a fresh process imports the package and fits one LightGBM model. The second cannot fail while the old stack, which holds the same rule, is imported by the package root; it becomes the guard after M34. Not chosen: flat modules, each repeating the line. | user, 2026-12-13, B0 |
+| M42 | **Draws from the priors come from a second sampler, `PriorSampler`**: a model fitted with it holds parameter draws from the priors, and the same count-draw methods give prior datasets (M18). As brms's `sample_prior = "only"`. Not chosen: a dedicated method per model. | user, 2026-12-13, B0 |
+| M43 | **The noise prior's center, 3, is a fixed, documented constant.** The training value by moments is 2.85, 0.1 prior widths away, and the prior covers a noise of 0.004–0.5. Not chosen: computing it in `fit` (no residuals exist before the fit); a constructor setting. | user, 2026-12-13, B0 |
+| M44 | **No setting for the prior widths in PR 1.** How M19's refit widens the priors is decided at D4. | user, 2026-12-13, B0 |
+| M45 | **Model 3 chooses its fit by a named mode**: `fit_method`, `"separate"` (the default, M35) or `"joint"`, and `joint_sampler` for the joint run; `fit` raises when the two disagree. The joint fit is thin: each half exposes `prepare` and `set_fitted`, and the joint run calls the two halves' Pyro functions in one trace. | user, 2026-12-13, B0 |
+| M46 | **The neighborhood logic of both halves lives in one small class, `Neighborhoods`**: the level, the ids seen at fit, and every per-level branch. Not chosen: a shared parent class of the halves; the logic repeated in each half. | user, 2026-12-13, B0 |
+| M47 | **A draw of counts is two steps, each in its own part**: the total draws totals, the split splits given totals, and Model 3's `sample_counts` chains them. | user, 2026-12-13, B0 |
+| M48 | **A recovery test passes by two rules** (refines M31, whose intervals stay 95%). Each coefficient and single parameter: the true value within 3 posterior standard deviations of the posterior mean. The neighborhood adjustments: at least 90% inside their 95% intervals. A correct model's 95% interval misses the truth 5% of the time, so "each inside" would fail a correct model: about 46% of the time with 12 coefficients, almost always with 150 adjustments. Under M48 a correct model fails about 3% of the time; a wrong sign or a missing term is tens of standard deviations away. Not chosen: M31 as written. | user, 2026-12-13, B0 |
+| M49 | **Torch is set once, when `modeling/bayesian` is imported, to one thread and float64; only the seed is set per chain.** What can be set once is set once. One thread is also a crash guard: LightGBM, sklearn and torch each load their own OpenMP, and with LightGBM first any torch operation on several threads crashes or hangs (C1's record). `SeededTorch` seeds the CPU generator and puts the caller's random state back; nothing else. Refines M20: a fit no longer puts back the caller's thread count and default type, and nothing usable is lost (several threads crash). Probe C1b: torch work runs before and after LightGBM fits; LightGBM gained nothing from threads at 200,000 rows, so whether torch's setting reaches LightGBM stays open and does not matter at 913 rows. Not chosen: a block per computation; the setting in the notebooks. | user, 2026-12-13, C1 |
 
 ## 2. Probes
 
@@ -317,9 +329,9 @@ notebooks, the run, the test look, the documents), from a second branch after PR
   and the draws from the priors live (the existing composite has no such method); and how the
   contract test's refit runs, since it calls `fit(X, y)` without an exposure
   (`test_modeling_contract.py:172-188`) and the Bayesian total needs one. Every open choice goes
-  to the user in the question dialog.
+  to the user in the question dialog. Settled in §8.
 - **Part C, the code (M33).** Small sub-tasks, each one piece with its unit tests (M32) and a stop
-  where the user reads the code. The list in §5 is fixed by Part B's design.
+  where the user reads the code. The list in §5 is fixed by Part B's design. Settled in §8.
 - **Part D, the dedicated notebook (M28).** The prior check; the fits of all variations with their
   diagnostics; the comparison table with the Bayesian measures; MLflow logging in the layout
   `check_store.py` checks. The user clicks the run once. Then the stops on results: the feature
@@ -343,17 +355,21 @@ existing pattern is planned by its implementer, and Part C's sub-tasks follow B0
 | A2 | Joint against separate on two variations; the verdict | Fable 5.2 | Opus 5.5 | the verdict table; the dialog if neither dominates |
 | A3 | Chains in parallel; torch before LightGBM | Fable 5.2 | Opus 5.5 | speed-up and equality; the dialog |
 | B0 | The code design section, with the sub-task list C1–Cn fixed | Fable 5.2 | Fable 5.2 | the section; every field justified |
-| C1 | The sampler: runs the chains in parallel (M36), seeds, restores state, returns draws and diagnostics (M20, M22); the import order and its test (M37) | B0 | Opus 5.5 | the code; same seed same draws; random state untouched |
-| C2 | The total, neighborhoods ignored, exposure on: priors from the rows, `fit`, `predict`; the contract example as B0 settled it; the simulation helper and the first recovery case | B0 | Opus 5.5 | the code beside §3's equation; the contract tests; the true values inside their intervals |
-| C3 | The total's size coefficient (M8), with its recovery | B0 | Opus 5.5 | the diff; $\theta$ recovered on a simulated example |
-| C4 | The total's hierarchical level: the group column and the id-to-index map (M14), the new-neighborhood mean (M15); its recovery case | B0 | Opus 5.5 | the diff; the id column is not in the design matrix; the rule's test |
-| C5 | The total's fixed-effects level (M11, M17); its recovery case | B0 | Opus 5.5 | the diff; a new neighborhood gets the features' prediction |
-| C6 | The split, neighborhoods ignored; its recovery case | B0 | Opus 5.5 | the code beside §3's equation; rows sum to 1 |
-| C7 | The split's two neighborhood levels; their recovery cases | B0 | Opus 5.5 | rows sum to 1 at each level; a new neighborhood gets the no-neighborhood shares |
-| C8 | The two halves together: the product (or A2's joint model) and the draws of counts, with M15's interval rule | B0 | Opus 5.5 | cohort draws sum to the total's; a new neighborhood's interval is wider |
-| C9 | The draws from the priors (M18) | B0 | Opus 5.5 | the code; draws change with the prior, not with the counts |
-| C10 | The Bayesian measures in `scoring.py` (M26) | B0 | Opus 5.5 | each measure on a hand-computed example |
-| C11 | Independent review of the package (correctness, simplicity, readability); the slow recovery cases run once; PR 1's text | Fable 5.2 | Fable 5.2 | the findings, each reproduced; 6 recovery cases pass; the PR |
+| C1 | The subpackage with its import order (M41); `SeededTorch`, `NutsDiagnostics`, `NutsSampler` (§8.2). Tests: on a one-parameter model with a known posterior: same seed, same draws; two chains in parallel equal two one-chain runs seeded *s* and *s* + 1; the caller's torch, numpy and `random` state untouched; a two-chain fit inside a joblib worker equals the same fit outside; the diagnostics on known arrays, a NaN included; the two import tests. Recovery (slow, 4 × (500 + 500)): the known posterior mean within 3 posterior standard deviations | B0 | Opus 5.5 | the code; the test names |
+| C2 | The total's equations, neighborhoods ignored, with and without the exposure (M38): `TotalInputs` without its neighborhood and size fields, and `BayesianTotalModel` with its constructor (`sampler`, `feature_transformer`, `use_exposure`) and `pyro_model` only. The class is abstract until C3, so the contract test does not see it yet. Tests: the log density against scipy, both exposure settings | B0 | Opus 5.5 | the code beside §3's equation |
+| C3 | The total's wrapper: `TotalTrainingData`, `prepare`, `set_fitted`, `fit`, `predict`; its contract example. `sampler` is annotated `NutsSampler` until C13. Tests: the prior center from the rows, both exposure settings; a missing exposure raises; a failed run leaves the model as it was; fresh writable arrays | B0 | Opus 5.5 | the code; the contract tests pass |
+| C4 | The simulation helper and the total's first recovery case (tests only). Tests: slow: $\beta_0$, $\beta$, $\delta$ by M48; the diagnostics within M22's limits | B0 | Opus 5.5 | the true values beside the posterior |
+| C5 | The size coefficient (M8): the setting, `log_exposure_center`. Tests: the centering uses the training mean at `predict`; raises without the exposure. C4's case gains $\theta \ne 0$ | B0 | Opus 5.5 | the diff |
+| C6 | `Neighborhoods`, levels ignored and hierarchical (§8.3). Tests: positions, −1 for an unseen id; the id column removed at every level; the Pyro sites and shapes per level; the three `unseen` rules | B0 | Opus 5.5 | the code |
+| C7 | The hierarchical total (M14, M15): the two neighborhood settings, the inputs' fields, `neighborhoods_`. Tests: the id column is not in the design matrix; an unseen neighborhood's mean has the $e^{\sigma_u^2/2}$ factor. Recovery: $\sigma_u$, and the adjustments by coverage | B0 | Opus 5.5 | the diff |
+| C8 | The fixed-effects level in `Neighborhoods`, and the fixed-effects total (M11, M17). Tests: an unseen neighborhood gets the features' prediction. Recovery case | B0 | Opus 5.5 | the diff |
+| C9 | The split, neighborhoods ignored: `SplitInputs`, `SplitTrainingData`, `BayesianSplitModel` without `split_totals` and the neighborhood settings (§8.5); its contract example. Tests: the log density against scipy; rows sum to 1; a cohort without a child raises. Recovery: $\gamma_0$, $\gamma$, $\xi$ | B0 | Opus 5.5 | the code beside §3's equation |
+| C10 | The split's two neighborhood levels. Tests: rows sum to 1 at each level; an unseen neighborhood gets the no-neighborhood shares. Two recovery cases | B0 | Opus 5.5 | the diff |
+| C11 | `BayesianTotalTimesSplitModel`: both fits and `predict` (§8.6, M45); its contract example. Tests: the joint log density equals the two halves' sum; the prediction is the product; `fit_method` and `joint_sampler` that disagree raise; after a joint fit each half holds only its own sites | B0 | Opus 5.5 | the code |
+| C12 | The count draws: `sample_totals`, `split_totals`, `sample_counts` (M47, M15). Tests: cohort draws sum to that draw's total; the draws' mean is near `predict`; an unseen neighborhood's draws are wider under hierarchical and not under fixed effects | B0 | Opus 5.5 | the code |
+| C13 | `PriorSampler` (M42, M18); the `sampler` annotations widened. Tests: the draws are unchanged when the counts are permuted between rows (same sums, so same centers) and change when a center changes; the observed sites are not returned; same seed, same draws; the two halves' prior draws are not correlated in a joint prior fit | B0 | Opus 5.5 | the code |
+| C14 | The Bayesian measures in `scoring.py` (M26); the stop on the log predictive density (§8.8). Tests: each measure on a hand-computed example | B0 | Opus 5.5 | the dialog; the code |
+| C15 | Independent review of the package (correctness, simplicity, readability); the six slow recovery cases run once more; PR 1's text | Fable 5.2 | Fable 5.2 | the findings, each reproduced; the PR |
 | D1 | The notebook: data, Model 3's table, the prior check | Fable 5.2 | Opus 5.5 | the notebook opens; the prior figure |
 | D2 | The variations' fits, diagnostics, comparison table, MLflow logging | Fable 5.2 | Opus 5.5 | a run on 2 variations with tiny settings |
 | D3 | The run (the user clicks); the stops on results: features (M25), M10's list | Fable 5.2 | user clicks; Opus 5.5 | the comparison table; the dialogs |
@@ -365,6 +381,11 @@ existing pattern is planned by its implementer, and Part C's sub-tasks follow B0
 | F2 | The summary's sections; links | Fable 5.2 | Opus 5.5; Sonnet 5.5 for links | each number cites its table |
 | F3 | Independent review of the notebooks and documents; PR 2's text | Fable 5.2 | Fable 5.2 | the findings; the PR |
 
+Each code sub-task adds only what its row names; a setting, field or attribute of §8 that belongs
+to a later row is added there. B0 renumbered the code sub-tasks: what earlier records call C8
+(the draws of counts), C9 (the draws from the priors), C10 (the measures) and C11 (the review)
+are now C12, C13, C14 and C15.
+
 At each stop the session prints: what was done, the code it wrote with a short explanation (Part
 C), the commit message in a code block, the next sub-task's prompt in one code block with its
 model, and at a PR the title, body, squash text, branch deletion and the next branch's commands.
@@ -374,8 +395,8 @@ model, and at a PR the title, body, squash text, branch deletion and the next br
 Opening (every session; joined with the sub-task text into one block):
 
 ```
-Read docs/MODEL3_PLAN.md (§1 decisions, §3 the model, §5 sub-tasks, §6 record) and the files your
-sub-task names. First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f
+Read docs/MODEL3_PLAN.md (§1 decisions, §3 the model, §5 sub-tasks, §6 record, §8 the code
+design) and the files your sub-task names. First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f
 -flags +dataless | wc -l ; if not 0, download them with brctl download and recount before going on.
 Rules: run only inside the project, scripts
 and outputs in .mlflow-check/model3/, with ~/.venvs/age-group-prediction/bin/python; static checks
@@ -416,6 +437,32 @@ cohort shares, of a building's ratio to its expected count, and of the neighborh
 share of simulated buildings above 3 children per apartment. Have an independent subagent check
 the script, then run it once. Explain each row to me in plain words, give your verdict per prior,
 and ask me in the dialog about any prior you would change. Record the confirmed table in §3.
+```
+
+C1 (Opus 5.5):
+
+```
+Sub-task C1. Read §8.1, §8.2 and §8.7, M20, M22, M32, M36, M37, M40, M41, M48, the "For B0" notes
+in §6's A2 and A3 entries, and .mlflow-check/model3/a2_joint_vs_separate.py (run_one_chain,
+worst_r_hat, smallest_ess) and a3_parallel_chains.py (fit_with_joblib, short_fit) as sketches.
+Write src/age_group_prediction/modeling/bayesian/__init__.py (import lightgbm as its first import
+statement, with the reason) and sampling.py with SeededTorch, NutsDiagnostics and NutsSampler
+exactly as §8.2 describes them; export NutsSampler and NutsDiagnostics from modeling/__init__.py.
+PriorSampler is C13's, not yours. Write tests/unit/test_modeling_bayesian_sampling.py on a
+one-parameter Pyro model whose posterior is known in closed form: the same seed gives the same
+draws; two chains in parallel equal two one-chain runs seeded s and s + 1; the caller's torch
+default type, thread count and random state, and numpy's and random's state, are untouched after
+a fit; a two-chain fit inside a joblib worker equals the same fit outside; the diagnostics on
+arrays with a known answer, one of them with a NaN; the first import statement of
+bayesian/__init__.py is import lightgbm; in a fresh process, importing
+age_group_prediction.modeling.bayesian and then fitting a LightGBM model works (M37); and, marked
+slow with the default 4 chains of 500 + 500, the known posterior mean lies within 3 posterior
+standard deviations of the sampled mean (M48). The other tests use one chain of 20 + 20 unless
+the test is about chains. Check each library fact §8.2 lists against the installed Pyro 1.9.1,
+torch and joblib 1.5.3 before relying on it, and stop and ask me if one does not hold. Run ruff,
+mypy (with --cache-dir in the scratchpad) and the new test file once each (the slow test
+included), then tests/unit/test_modeling_contract.py once. Show me the code with a short
+explanation of each class.
 ```
 
 Later prompts are printed by the session before them.
@@ -610,10 +657,375 @@ Later prompts are printed by the session before them.
     torch: unpickling a tensor argument would load torch first. A worker function in a module
     under `src/` is found by its import, which M37's order then covers. Whether the number of
     processes is a setting, and what one chain does (M32's tiny tests), is B0's to propose.
+- **B0 (2026-12-13, Fable 5.2).** The code design, §8, and the code sub-tasks C1–C15 (§5).
+  Twelve questions in the dialog; the user's decisions are M38–M48.
+  - **The user corrected the planner twice.** The Bayesian total must work with and without an
+    exposure, as the other models do (M38); the planner had read M8 as "always on". And Model 3
+    inherits from the existing composite only if the two share implementation: they share about
+    10 lines, and the user chose a new class in the same spirit (M39).
+  - **Three questions were unclear and asked again in plainer words:** the optional
+    `joint_sampler` alone (the user chose the named mode, M45); where the count draws live
+    (M47); and the recovery rule, which read as a change of the interval from 95% to 90% (M48).
+  - **A1–A3 applied:** the noise center as a constant (M43); count draws in numpy from the
+    parameter draws, so Pyro's `DirichletMultinomial.sample` is not used; the joint model as the
+    two Pyro functions in one trace; workers take numpy arrays and functions found by import;
+    one process per chain with joblib.
+  - **Independent review** (Fable 5.2, before the user saw the section; the installed sources
+    read, two short snippets run, no NUTS): 18 findings, all applied. The main ones:
+    - With both samplers at the default seed the two halves would share their random numbers,
+      and the prior check most of all: seeds at least `n_chains` apart, and the prior check as
+      one joint prior fit (§8.6).
+    - `Predictive` returns the observed sites unless told otherwise (§8.2).
+    - `torch.manual_seed` also reseeds the MPS generator, which cannot be restored: the CPU
+      generator is seeded directly (§8.2).
+    - `torch.as_tensor` warns on the read-only arrays pandas 3 gives: `prepare` copies (§8.4).
+    - A NaN R-hat could vanish in a Python `max` (§8.2).
+    - "Each true value inside its 95% interval" fails a correct model by chance: asked, M48.
+    - The fresh-process import test cannot fail while the old stack is imported: a static test
+      was added (M41).
+    - The id column under level "ignored" was undefined: removed at every level (§8.3).
+    - The first total sub-task was split in two (C2, C3), and each row now says which of §8's
+      fields it leaves to a later row.
+  - **Confirmed by the review:** joblib's one-job and nested-backend behavior, pickling by
+    name, the Pyro calls, the contract test's discovery and checks for the new classes, the
+    unseen-neighborhood rules against M11 and M15, and the Dirichlet-then-multinomial draw.
+  - **Found while designing:** joblib's default inside one of its own workers is threads, which
+    would share torch's random state; `backend="loky"` is named and C1 tests it.
+- **C1 (2026-12-13, Opus 5.5).** The subpackage `modeling/bayesian/`: its `__init__.py` begins
+  with `import lightgbm` and its reason (M37, M41); `sampling.py` holds `SeededTorch`,
+  `NutsDiagnostics` (with one named constructor, `from_chains`) and `NutsSampler` (`sample`,
+  `run_chain`) as §8.2; `modeling/__init__.py` exports `NutsSampler` and `NutsDiagnostics`. Tests:
+  `tests/unit/test_modeling_bayesian_sampling.py`, 9 tests on a normal mean with a normal prior.
+  - **Library facts checked** in the installed Pyro 1.9.1, torch 2.14.0 and joblib 1.5.3: all of
+    §8.2's list holds (one job runs in the calling process; a named `"loky"` starts processes
+    inside a loky worker; loky sends `sys.path` to its workers; `torch.manual_seed` ends in
+    `default_generator.manual_seed`). One remark of §8.2 is wrong: torch 2.14 has
+    `torch.mps.get_rng_state` and `set_rng_state`, so the MPS state can be read back. The
+    decision stands: seeding only the CPU generator touches nothing else that would need restoring.
+  - **Found by the plan's reviewer (Fable 5.2), applied:** Pyro's `effective_sample_size` crashes
+    the process (segmentation fault, 4 of 4) when LightGBM was loaded before torch and torch runs
+    more than one thread, on any site with more than one element; one thread runs. So
+    `NutsDiagnostics.from_chains` computes inside `SeededTorch` itself, and no caller can reach
+    it with more threads. One thread is a crash guard here, not only a matter of reproducibility.
+    The test module imports the project above torch and Pyro for the same reason.
+  - **Verified further at the user's request** (Fable 5.2, fresh processes, 3 runs each). Three
+    OpenMP copies load in one process: LightGBM's (Homebrew), sklearn's and torch's. With
+    LightGBM first, any torch operation on several threads crashes, not only the ESS (a
+    1500 × 1500 matrix product, an `exp` on 4 million numbers). After a multithreaded LightGBM
+    fit in the same process it hangs instead. With torch first, a multithreaded LightGBM fit
+    crashes. No import order lets both use several threads, and `KMP_DUPLICATE_LIB_OK` and
+    `DYLD_INSERT_LIBRARIES` change nothing. One torch thread is enough.
+  - **The user's questions and decisions:**
+    - The sampler stays a `BaseEstimator`, so nested `set_params` names such as
+      `total_model__sampler__random_state` reach it.
+    - The one-thread rule lives in the code, not in the notebooks: a notebook setting protects
+      neither the tests nor the scripts.
+    - What can be set once is set once (M49): `bayesian/__init__.py` sets torch to one thread
+      and float64 after `import lightgbm` and `import torch`. `SeededTorch` keeps only the
+      per-chain seed and puts back the caller's random state. `from_chains` needs no block.
+      This replaces the first version, where `SeededTorch` also set and restored the thread
+      count and type, and the diagnostics borrowed it with an unused seed.
+  - **Probe C1b** (`.mlflow-check/model3/c1_global_settings.py` → `c1_global_settings.out`,
+    checked by an independent reviewer (Fable 5.2, three fixes applied), run once; four cases,
+    each in a fresh process, 3 LightGBM fits of 200,000 × 20, 200 trees):
+
+    | Case | Fit seconds | Torch work |
+    |---|---|---|
+    | LightGBM alone, default threads | 1.80, 1.89, 2.51 | — |
+    | LightGBM alone, one thread | 1.82, 1.78, 1.78 | — |
+    | the package, torch set once, then the fits | 1.62, 1.62, 1.61 | after: ran, 1 thread, float64 |
+    | the same, torch work before and after | 1.61, 1.55, 1.51 | before and after: ran |
+
+    Torch work: the ESS, an `exp` on 10 million numbers (OpenMP), a matrix product
+    (Accelerate). Safe: no crash, no hang. Not settled: LightGBM gained nothing from threads at
+    this size, so the probe cannot show whether torch's setting reaches LightGBM. At the
+    project's 913 rows it cannot matter.
+  - **Limit:** a caller who later changes torch's thread count or type changes them for
+    one-chain fits in its own process. The real fits run 4 chains in workers, which import the
+    subpackage and get the settings afresh.
+  - **The user's review of `NutsSampler`, decided in the dialog:** `run_chain(pyro_model, chain,
+    *model_args)`, the model's arguments last as in `sample` and `mcmc.run`. `run_chain` keeps
+    returning the chain's draws and its divergences as plain data, not Pyro's `MCMC` object
+    (which would carry the kernel and the model between processes). The diagnostics stay inside
+    `sample`, where the chain dimension exists. Readability: the parallel results are unpacked
+    with `zip`, each step of `sample` has a comment, and a sample site is called a `parameter`.
+    The parameter names are read explicitly from chain 0 (every chain has the same ones), and
+    the returned draws are the chains concatenated, in place of a reshape of the stacked array
+    (the same values).
+    The user's names in `sample`: `chains_draws` (one dict per chain), `chain_draws` (one
+    chain's), `chain_draws_dict` (every parameter stacked by chain, also `from_chains`'
+    parameter).
+  - **Pyro's ESS goes negative on tiny chains**, as A2 saw: −4 for the four draws `[0, 1, 0, 1]`.
+    It is stored as it is; M22's limits mark it.
+  - **Checks, each run once:** ruff (lint passed; the formatter rewrapped five lines), mypy (30
+    files, no issue), the new test file (9 passed in 18 s, the slow 4 × (500 + 500) test 5.3 s),
+    `test_modeling_contract.py` (22 passed). After M49: ruff, mypy (no issue), and one run of the
+    sampler tests, the old stack's torch tests (`test_bayesian_conditional.py`,
+    `test_distributions.py`, which now see float64 from the import) and the contract test: 82
+    passed. The caller-state test now checks the random states only; the fresh-process test
+    also checks one thread and float64 after the import and runs torch work after a LightGBM
+    fit.
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-both ways implemented (M35). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). Next: B0. Open by design, each with its stop: the code design (B0), the feature shortlist and M10's list (D3), the
-importance views (E1).
+both ways implemented (M35). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. Next: C2. Open by design, each with
+its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
+the prior widths of the sensitivity refit (D4), the importance views (E1).
+
+## 8. The code design (B0)
+
+Decided with the user on 2026-12-13 (M38–M48). Names below are the code's names.
+
+### 8.1 Files
+
+All new, under `src/age_group_prediction/modeling/bayesian/` (M41):
+
+| File | Holds |
+|---|---|
+| `__init__.py` | `import lightgbm  # noqa: F401` as its first import statement, with the reason (M37); torch set once to one thread and float64 (M49); then the exports |
+| `sampling.py` | `SeededTorch`, `NutsDiagnostics`, `NutsSampler`, `PriorSampler` |
+| `neighborhoods.py` | `NeighborhoodLevel`, `Neighborhoods` |
+| `total.py` | `TotalInputs`, `TotalTrainingData`, `BayesianTotalModel` |
+| `split.py` | `SplitInputs`, `SplitTrainingData`, `BayesianSplitModel` |
+| `model.py` | `BayesianTotalTimesSplitModel` |
+
+Changed:
+
+- `modeling/__init__.py` exports what a caller builds or reads: the three models, `NutsSampler`,
+  `PriorSampler`, `NutsDiagnostics` and `NeighborhoodLevel`. The contract test finds a model only
+  through this import. `SeededTorch`, `Neighborhoods` and the four records are not exported.
+- `scoring.py` gains the Bayesian measures (C14).
+- `tests/unit/test_modeling_contract.py` gains three examples, each with a one-chain 20 + 20
+  sampler; its tests are unchanged (M38).
+
+Not changed: `BaseAgeGroupModel`, Models 1 and 2, `hyperparameter_tuning/` (M23: no Optuna
+study), `inspection/`.
+
+Consequence: importing `age_group_prediction.modeling` loads torch and Pyro. Today the package
+root already loads them through the old stack.
+
+### 8.2 The sampler (`sampling.py`)
+
+**`SeededTorch(seed)`**, a context manager, justified by M20 and its two callers (the samplers).
+On entry: `torch.default_generator.manual_seed(seed)`. On exit: the caller's random state is put
+back. The one thread and float64 are set once at the subpackage's import (M49, C1). Notes:
+
+- `torch.default_generator.manual_seed` seeds the same CPU stream as `torch.manual_seed`, so
+  A2's and A3's draws are unchanged. `torch.manual_seed` would also reseed this machine's MPS
+  generator, which nothing here uses and which would then need restoring too (`torch/random.py`;
+  C1 corrected "cannot be read back": torch 2.14 has `torch.mps.get_rng_state`).
+- `pyro.set_rng_seed` and `pyro.clear_param_store` are not called: the first also sets numpy's
+  and `random`'s state, and the models have no `pyro.param` (NUTS reads the store only for
+  those).
+
+**`NutsDiagnostics`**, a frozen dataclass, M22's three numbers: `worst_r_hat`,
+`smallest_effective_sample_size` (both over every element of every sampled site),
+`n_divergences`. One record, so a model stores it and a notebook logs it in one line. A NaN
+must show: the worst value is numpy's `max` or `min` over all elements, which returns NaN if any
+element is NaN (a chain that never moved has a NaN R-hat). The notebook marks a fit unless
+`worst_r_hat <= 1.01`, which marks a NaN too.
+
+**`NutsSampler(BaseEstimator)`**: a `BaseEstimator` for `get_params`, `clone` and a readable
+`repr`, as `NegativeBinomialRegressor` is.
+
+| Setting | Default | Why |
+|---|---|---|
+| `n_chains` | 4 | M20; 1 in the unit tests (M32) |
+| `n_warmup` | 500 | M20 |
+| `n_draws` | 500 | M20 |
+| `random_state` | 0 | chain *c* is seeded `random_state + c` (M36); an integer, never `None`: a fit must be reproducible (M29) |
+
+- `sample(pyro_model, *model_args) -> tuple[dict[str, np.ndarray], NutsDiagnostics]`: runs
+  `run_chain` once per chain with `joblib.Parallel(n_jobs=n_chains, backend="loky")`, stacks the
+  chains, computes the diagnostics inside `SeededTorch`, and returns each site's draws as
+  `(n_chains * n_draws, ...)`, chain after chain. Nothing in `src/` needs the chain dimension
+  after the diagnostics.
+- `run_chain(pyro_model, chain, *model_args) -> tuple[dict[str, np.ndarray], int]`: one NUTS chain
+  inside `SeededTorch(random_state + chain)`; returns its draws and its number of divergences.
+
+No other setting: NUTS runs with Pyro's defaults, without a progress bar.
+
+Facts the design rests on (each checked by the reviewer in the installed source):
+
+- joblib starts no process for one job, with or without `backend="loky"`, so a one-chain fit
+  runs in the calling process (M40).
+- `backend="loky"` is named because joblib's default inside one of its own workers is threads
+  (`joblib/_parallel_backends.py`, `get_nested_backend`), and threads would share torch's one
+  random state. Named, it starts processes there too. C1 tests a two-chain fit inside a joblib
+  worker. Not covered: a fit called from a thread-backend worker runs its chains in sequence in
+  that thread, with a joblib warning.
+- A worker loads LightGBM before torch because joblib pickles the task's function first, and
+  that function is `run_chain`, a method of a class in `sampling.py`: unpickling it imports the
+  subpackage, whose `__init__` imports LightGBM. For the same reason `model_args` are numpy
+  arrays and plain values, never tensors, and `pyro_model` is a static method of a model class,
+  pickled by its name.
+- The Pyro functions turn the arrays into tensors with `torch.as_tensor`, which copies nothing.
+  It warns on a read-only array, and `np.asarray` of a DataFrame is read-only under pandas 3, so
+  `prepare` builds every array as a fresh copy (§8.4).
+- Pyro's `effective_sample_size` can be negative on very short chains (A2's note). The number is
+  stored as it is; M22's limits are applied by the notebook.
+- Not verified, for C1 to watch: A2's reviewer saw a crash when `torch.set_num_threads(1)` came
+  after the data was loaded. In a one-chain fit the data exists before `SeededTorch` is entered.
+
+**`PriorSampler(BaseEstimator)`** (M42), settings `n_draws = 1000` (A1's number) and
+`random_state = 0`. `sample(pyro_model, *model_args) -> tuple[dict[str, np.ndarray], None]`:
+the parameter sites drawn from the priors with `pyro.infer.Predictive`, inside `SeededTorch`; no
+diagnostics. `Predictive` returns observed sites too unless told otherwise, so `return_sites` is
+the model's unobserved sample sites, read from one trace of the model. The same call shape as
+`NutsSampler.sample`, so a model takes either.
+
+### 8.3 Neighborhoods (`neighborhoods.py`)
+
+`NeighborhoodLevel = Literal["ignored", "fixed_effects", "hierarchical"]` (M9, M12).
+
+**`Neighborhoods`**, a frozen dataclass (M46). It exists so that the three levels are written
+once for both halves and the halves hold no per-level branch.
+
+| Field | Why |
+|---|---|
+| `level` | which of the three |
+| `column` | the id column's name in X (M14), stored as given; `None` if X has no id column |
+| `ids` | the ids seen at fit (a `pd.Index`); empty when ignored |
+
+| Method | What it does |
+|---|---|
+| `from_training_rows(level, column, X)` | builds the object; raises if a level other than ignored has no column |
+| `without_id_column(X)` | X without the id column, at every level: the notebook varies only the level, so the column is there under `"ignored"` too, and it must not enter the design matrix when `feature_transformer` is `None` (M14) |
+| `positions(X)` | each row's position in `ids` (int64); −1 for an id not seen at fit |
+| `pyro_effects(site_prefix, level, shape)`, static | inside a Pyro function: the adjustments as scale × raw (non-centered, as A2). Hierarchical: the scale is sampled, HalfNormal(0.5). Fixed effects: the scale is the constant 1 (M17). Ignored: 0, and no site |
+| `effects_at_rows(parameter_draws, site_prefix, X, unseen, rng)` | per draw and row of new data, the adjustment from the stored draws. For an unseen id, `unseen` says what to use: `"zero"`; `"expected"` ($\sigma^2/2$ per draw, M15's mean rule, valid on the total's log scale only); `"drawn"` (one new adjustment per draw and unseen neighborhood, M15's interval rule). Under fixed effects an unseen id always gets 0 (M11) |
+
+### 8.4 The total (`total.py`)
+
+**`BayesianTotalModel(BaseAgeGroupModel)`**: §3's NB2 total. `y` is a Series, the total per row.
+
+| Setting | Default | Why |
+|---|---|---|
+| `sampler` | required | `NutsSampler` or `PriorSampler` (M40, M42) |
+| `feature_transformer` | `None` | the wrapper's convention; the caller scales the features, the priors assume columns of about unit spread |
+| `use_exposure` | `False` | M38; `CountModel`'s name and default |
+| `size_coefficient` | `False` | M8's $\theta$; raises without `use_exposure` |
+| `neighborhood_level` | `"ignored"` | M12 |
+| `neighborhood_column` | `None` | M14 |
+
+| Fitted attribute | Why |
+|---|---|
+| `parameter_draws_` | the draws by site name; "parameter", not "posterior", since `PriorSampler` fills it too |
+| `diagnostics_` | M22; `None` after a `PriorSampler` |
+| `feature_transformer_` | the wrapper's convention |
+| `design_columns_` | the coefficients' names, for the notebook's parameter tables; with `feature_transformer=None` nothing else holds them |
+| `use_exposure_` | `predict` follows how the model was fitted, as `CountModel` |
+| `log_exposure_center_` | M8's centering, the training mean, needed at `predict`; `None` without the size coefficient |
+| `neighborhoods_` | the `Neighborhoods` built at fit |
+
+| Method | What it does |
+|---|---|
+| `prepare(X, y, exposure)` | checks the settings and the exposure, builds the features, the neighborhoods and the prior center; returns a `TotalTrainingData`; sets nothing |
+| `pyro_model(inputs)`, static | §3's equations: the priors, `Neighborhoods.pyro_effects`, the NB2 likelihood (torch's own, P1) |
+| `set_fitted(training_data, parameter_draws, diagnostics)` | assigns every fitted attribute together |
+| `fit(X, y, exposure=None)` | `prepare`, `sampler.sample(self.pyro_model, inputs)`, `set_fitted`: three lines |
+| `predict(X, exposure=None)` | $\mathbb E[\mu_b]$ over the draws; an unseen neighborhood by `"expected"` (M15) |
+| `sample_totals(X, exposure, rng)` | step 1 of a count draw (M47): one NB2 total per draw and row, `(n_draws, n_rows)`; an unseen neighborhood by `"drawn"` |
+
+`prepare` and `set_fitted` are public because the joint fit calls them (M45). They are two
+methods, not one, so that a failed run leaves the model as it was: nothing is assigned before
+the sampling succeeded (the wrapper's rule).
+
+**`TotalInputs`**, a frozen dataclass of numpy arrays and plain values: everything `pyro_model`
+reads, and nothing a worker would need torch to unpickle. Fields: `features`, `log_exposure`
+(zeros without an exposure), `log_exposure_center` (`None` without the size coefficient;
+`pyro_model` subtracts it), `neighborhood_level`, `neighborhood_positions`, `n_neighborhoods`,
+`intercept_prior_center`, `totals`. `prepare` builds each array as a fresh float64 copy
+(`np.array(..., dtype=float)`; positions int64): writable for `torch.as_tensor`, and an integer
+or boolean feature column cannot break the matrix product.
+
+**`TotalTrainingData`**, a frozen dataclass: what `prepare` returns. `inputs` (a `TotalInputs`)
+and the preprocessing fitted on the rows: `feature_transformer`, `design_columns`,
+`neighborhoods`. Two records, because the worker takes only arrays and `set_fitted` needs the
+rest.
+
+Priors: §3's table. The widths and the noise center 3 (M43) are named constants at the top of
+the module, each with its line of the table as a comment. Site names are A2's (`total_intercept`,
+`total_coefficients`, `total_log_inverse_dispersion`, `total_neighborhood_scale`,
+`total_neighborhood_raw`), plus `total_size_coefficient`.
+
+### 8.5 The split (`split.py`)
+
+**`BayesianSplitModel(BaseAgeGroupModel)`**: §3's Dirichlet-multinomial split. `y` is the cohort
+counts, one column per cohort; the last column is the reference cohort (score 0). `fit` raises
+on fewer than two cohorts or a cohort without a child (its prior center would be infinite), as
+`CohortProbabilityModel` does. An exposure is ignored.
+
+Settings: `sampler`, `feature_transformer`, `neighborhood_level`, `neighborhood_column`, as the
+total's. Fitted attributes: `parameter_draws_`, `diagnostics_`, `feature_transformer_`,
+`design_columns_`, `neighborhoods_`, as the total's, and `cohorts_` (y's columns, for
+`predict`'s frame).
+
+| Method | What it does |
+|---|---|
+| `prepare(X, y)`, `pyro_model(inputs)`, `set_fitted(...)`, `fit(X, y, exposure=None)` | as the total's; the likelihood is Pyro's `DirichletMultinomial` |
+| `predict(X, exposure=None)` | $\mathbb E[p_{b,k}]$ over the draws, a DataFrame with y's columns, indexed like X; an unseen neighborhood by `"zero"` (M15) |
+| `split_totals(X, totals, rng)` | step 2 of a count draw (M47): `totals` is `(n_draws, n_rows)`; per draw and row the shares are drawn from the Dirichlet and the total is split by a multinomial, which together are the Dirichlet-multinomial; `(n_draws, n_rows, n_cohorts)`; an unseen neighborhood by `"drawn"` |
+
+`SplitInputs`: `features`, `neighborhood_level`, `neighborhood_positions`, `n_neighborhoods`,
+`intercept_prior_centers`, `counts`. `SplitTrainingData`: `inputs`, `feature_transformer`,
+`design_columns`, `neighborhoods`, `cohorts`. Site names are A2's (`split_intercepts`,
+`split_coefficients`, `split_log_concentration`, `split_neighborhood_scale`,
+`split_neighborhood_raw`).
+
+The count draws of both halves are numpy's, from the `rng` the caller passes; torch is not
+involved after the fit. Notes for C12: numpy's `dirichlet` takes one concentration vector, so
+the shares are gamma draws divided by their sum; a row whose concentrations are all below about
+1e-4 gives gammas of 0 and shares of NaN, on which `multinomial` raises (this needs $\xi$ far
+in its prior's low tail).
+
+### 8.6 Model 3 (`model.py`)
+
+**`BayesianTotalTimesSplitModel(BaseAgeGroupModel)`** (M39).
+
+| Setting | Default | Why |
+|---|---|---|
+| `total_model` | required | a `BayesianTotalModel` |
+| `split_model` | required | a `BayesianSplitModel` |
+| `fit_method` | `"separate"` | M35, M45 |
+| `joint_sampler` | `None` | the joint run's sampler; `fit` raises if it is missing under `"joint"` or given under `"separate"` |
+
+Fitted attributes: `total_model_`, `split_model_`, the fitted copies.
+
+| Method | What it does |
+|---|---|
+| `fit(X, y, exposure=None)` | `"separate"`: fits a copy of each half, the total on y's row sums, each with its own sampler. `"joint"`: calls each copy's `prepare`, runs `joint_sampler.sample(self.pyro_model, total_inputs, split_inputs)`, and calls each copy's `set_fitted` with the sites whose names start with its prefix (`total_`, `split_`) and the run's diagnostics, which cover both halves |
+| `pyro_model(total_inputs, split_inputs)`, static | the two halves' Pyro functions in one trace: two lines (A2's `joint_model`) |
+| `predict(X, exposure=None)` | the total's prediction times the split's, as `TotalTimesProbabilityModel` |
+| `sample_counts(X, exposure, rng)` | `split_model_.split_totals(X, total_model_.sample_totals(X, exposure, rng), rng)`; raises if the halves hold different numbers of draws |
+
+Draw *i* of the total is paired with draw *i* of the split. After a joint fit they are the same
+draw. After separate fits the two are independent, so any pairing is valid (M7), provided the
+two runs do not share their random numbers: chain *c* is seeded `random_state + c`, so the two
+halves' samplers get `random_state` values at least `n_chains` apart (A2 used 100). The same
+holds in the contract example and the unit tests.
+
+The prior check (M18): the notebook fits a copy of the model with `fit_method="joint"` and
+`joint_sampler=PriorSampler(...)` and calls `sample_counts`. One trace, so the two halves'
+priors are drawn independently. Nothing new in the model.
+
+### 8.7 Tests
+
+- **Unit tests** (M32): real NUTS, one chain of 20 + 20, about 100 rows; one file per module,
+  `tests/unit/test_modeling_bayesian_<module>.py`.
+- **The equations**: each Pyro function's log density at fixed parameter values equals the same
+  quantity written with scipy (A2's reviewer check, kept as a test).
+- **Recovery** (M31, M48): `tests/unit/bayesian_simulation.py` simulates counts from §3's
+  equations with numpy and known parameters. Six cases marked `slow`, with the default 4 chains
+  of 500 + 500; each is written and run once in the sub-task that builds its model or right
+  after it, and all six run once more at C15. The total's first case is simulated and fitted
+  with $\theta \ne 0$ from C5 on, so the size coefficient has no case of its own.
+- **The contract**: three examples in `test_modeling_contract.py`, none with an exposure (M38).
+
+### 8.8 Open, each with its stop
+
+- C14: the log predictive density per cohort has no closed form under NB2 × DM (the total's
+  and the whole count vector's do). C14 explains the options and asks.
+- D4: how M19's refit widens the priors (M44).
