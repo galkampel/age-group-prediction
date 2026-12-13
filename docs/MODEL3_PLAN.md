@@ -71,7 +71,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M18 | **The prior predictive check runs once and is shown in the notebook**: the model draws from its priors; the notebook shows the simulated children per apartment and cohort shares. Nothing runs inside `fit`. | user, 2026-12-12, round 3 |
 | M19 | **Prior sensitivity: the best variation is refitted once with every prior twice as wide**, and its validation scores per cohort and main parameters are reported beside the original. Never used to choose. | user, 2026-12-12, round 3 |
 | M20 | **Every fit runs 4 chains of 500 warmup + 500 draws**, float64, one torch thread, one seed per chain. `fit` seeds torch only and restores its state and thread count, so the caller's random state is untouched (`pyro.set_rng_seed` is not used). | user, 2026-12-12, round 4 |
-| M21 | **Chains in parallel are preferred if possible, and decided after a probe** (A3: the code change, the speed-up, bit-for-bit equality). Until then: chains in sequence, which P1 proved. | user, 2026-12-12, round 4 |
+| M21 | **Chains in parallel are preferred if possible, and decided after a probe** (A3: the code change, the speed-up, bit-for-bit equality). Until then: chains in sequence, which P1 proved. Decided at A3: M36. | user, 2026-12-12, round 4 |
 | M22 | **A fit that misses a diagnostic limit is recorded, marked, and cannot win**: `fit` always finishes and stores its worst R-hat, smallest effective sample size and divergences; a variation with R-hat above 1.01, effective sample size below 400, or any divergence is marked in the comparison table and cannot be the best model. | user, 2026-12-12, round 4 |
 | M23 | **The best variation is chosen on validation**: each is fitted once on the 913 training buildings and scored on the 305 validation buildings; the best composite RMSE among the unmarked ones wins. No Optuna study and no CV: the priors are fixed, so there is no numeric setting to search. A prediction is a total times a split, so each half is in effect chosen among its own few candidates (6 totals and 3 splits per feature set). Close scores are told apart by the paired bootstrap intervals (the interval of the difference between two models' scores, over resampled neighborhoods); with 305 buildings a narrow win may be chance, and the table says so. | user, 2026-12-12, round 5 |
 | M24 | **Joint against separate is settled first, on a small subset** (A2; the planner's choice of subset: no neighborhoods, and hierarchical on both halves). Expected: the same scores and parameters up to sampling noise (M7), so the probe mainly measures time and code. If one way dominates (faster, the paired interval of the score difference holds 0, the parameters agree within Monte Carlo error), only that way is built in `src/` and fits every variation. Otherwise the user decides on the numbers. | user, 2026-12-12, round 5 |
@@ -86,6 +86,8 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M33 | **The code is written in sub-tasks small enough for the user to follow each one.** Each adds one readable piece with its unit tests, ends at a stop, and shows the user the code it wrote with a short explanation. The split matters for the code; documentation sub-tasks may be larger. | user, 2026-12-12 |
 | M34 | **The old stack is deleted in a separate PR after Model 3 is merged**, with its own short plan. Model 3 imports nothing from it. | user, 2026-12-12, round 10 |
 | M35 | **The separate fits are used for all the tuning, and both ways are implemented in Python.** A2 (§6): separate is faster in both variations (the joint run is 17% and 28% slower), every validation score's paired interval holds 0, and the parameters agree up to sampling error in practice (one block of the split exceeded the 3-error rule in one variation, at most 0.14 of a posterior standard deviation). Replaces M24's "only that way is built": the joint fit is kept as a second way, for which B0 proposes a thin composition of the two halves' model functions. The verdict's rules, set in the dialog before the run: the separate time is the sum of its two runs in sequence with a gap under 10% a tie; all five score rows must hold 0; every main parameter within 3 Monte Carlo errors. | user, 2026-12-13, A2 |
+| M36 | **A fit runs its chains in parallel with joblib, one process per chain**, each seeded as in sequence (the first seed plus the chain's number). A3 (§6): the draws equal the sequential fit's bit for bit, and the fit is about 3.8 times faster with 4 chains, for about 5 added lines. Settles M21. Not chosen: Pyro's own `num_chains` (equal draws too, but 32–48% slower here, two workarounds, and it waits forever on a worker that died); chains in sequence. | user, 2026-12-13, A3 |
+| M37 | **LightGBM is imported before torch inside `src/`, at the Model 3 module that imports torch, and a test guards it.** A3 (§6): a fresh process that imports torch first crashes in a LightGBM fit. The import sits on the line above torch's with a comment; one test in a fresh process imports the package and fits a LightGBM model, so deleting the old stack (M34), which holds the rule today, cannot remove the protection. B0 names the file. Not chosen: the package's top `__init__.py`; the notebooks and documents only. | user, 2026-12-13, A3 |
 
 ## 2. Probes
 
@@ -341,7 +343,7 @@ existing pattern is planned by its implementer, and Part C's sub-tasks follow B0
 | A2 | Joint against separate on two variations; the verdict | Fable 5.2 | Opus 5.5 | the verdict table; the dialog if neither dominates |
 | A3 | Chains in parallel; torch before LightGBM | Fable 5.2 | Opus 5.5 | speed-up and equality; the dialog |
 | B0 | The code design section, with the sub-task list C1–Cn fixed | Fable 5.2 | Fable 5.2 | the section; every field justified |
-| C1 | The sampler: runs the chains, seeds, restores state, returns draws and diagnostics (M20, M22) | B0 | Opus 5.5 | the code; same seed same draws; random state untouched |
+| C1 | The sampler: runs the chains in parallel (M36), seeds, restores state, returns draws and diagnostics (M20, M22); the import order and its test (M37) | B0 | Opus 5.5 | the code; same seed same draws; random state untouched |
 | C2 | The total, neighborhoods ignored, exposure on: priors from the rows, `fit`, `predict`; the contract example as B0 settled it; the simulation helper and the first recovery case | B0 | Opus 5.5 | the code beside §3's equation; the contract tests; the true values inside their intervals |
 | C3 | The total's size coefficient (M8), with its recovery | B0 | Opus 5.5 | the diff; $\theta$ recovered on a simulated example |
 | C4 | The total's hierarchical level: the group column and the id-to-index map (M14), the new-neighborhood mean (M15); its recovery case | B0 | Opus 5.5 | the diff; the id column is not in the design matrix; the rule's test |
@@ -558,10 +560,60 @@ Later prompts are printed by the session before them.
     `effective_sample_size` can return a negative value on very short chains (seen at 20 draws),
     which would turn a Monte Carlo error into NaN. `torch.set_num_threads(1)` must come before
     the data is loaded: the reviewer's snippet without it crashed (cause not isolated).
+- **A3 (2026-12-13, Fable 5.2 planned, Opus 5.5 wrote the script).** Chains in parallel, and
+  the import order: `.mlflow-check/model3/a3_parallel_chains.py` → `a3.out`. It reuses A2's
+  models, data, seeds and settings by import. Checked by an independent reviewer before the run
+  (Fable 5.2: the seeds, data, chain order and comparison are sound; three points applied), a
+  smoke run against A2's smoke draws, then run once.
+  - **What Pyro 1.9.1's own `num_chains > 1` does** (`pyro/infer/mcmc/api.py`): one spawned
+    process per chain, chain *c* seeded with the caller's torch seed plus *c*, so the same seeds
+    as one seed per chain. Its workers keep float64 but start with torch's default 6 threads
+    (pinned with `OMP_NUM_THREADS=1` around the run), validate while sampling (the caller's
+    setting does not reach them; turned off in a wrapper of the model, as in A2), and load torch
+    before LightGBM. With more chains than CPUs minus one it runs them in sequence, silently.
+    Its parent waits on a queue with no check that the workers live.
+  - **Part 1, the hierarchical total and split, 4 chains of 500 + 500 in 4 processes:**
+
+    | | joblib, one process per chain | Pyro's own `num_chains=4` |
+    |---|---|---|
+    | Draws equal to A2's, bit for bit | all 10 sites, largest difference 0 | all 10 sites, largest difference 0 |
+    | Total, wall seconds (A2 in sequence: 392) | 112, 3.5 times faster | 166, 2.4 times faster |
+    | Split, wall seconds (A2 in sequence: 1,381) | 192, 7.2 times faster | 253, 5.5 times faster |
+    | Divergences | 0 | 0 |
+    | Lines added to the sequential loop (hand count) | about 5: a worker function, one `Parallel` call | about 10: the seed, two arguments, the thread pin, the validation wrapper |
+
+    Wall seconds hold the process start, the imports and, for joblib, each worker's own data
+    load: 3.9 s and 0.6 s beyond the longest chain's own time.
+  - **The split's 7.2 overstates the gain.** A2's split chains took about 350 s each; the same
+    chains took about 190 s each here, four at once (the machine's state on A2's night is the
+    likely cause, not isolated). Within this run, the chains' own seconds against the wall time
+    give 3.8 for the total and 3.95 for the split. Pyro's own way was 48% and 32% slower than
+    joblib; the cause was not isolated.
+  - **Part 2, the import order, each in a fresh process** (one LightGBM fit, then one NUTS chain
+    of 50 + 50 on the total with neighborhoods ignored):
+
+    | Order | LightGBM fit | NUTS fit | Exit |
+    |---|---|---|---|
+    | LightGBM, then torch and Pyro | ran | ran | 0 |
+    | torch and Pyro, then LightGBM | crashed | not reached | segmentation fault |
+
+    The crash is inside the LightGBM fit, after the data loaded, in the smoke run and in the
+    probe alike. The two orders' draws could not be compared: the torch-first process saved
+    nothing. Indirectly: Pyro's workers loaded torch first, fitted no LightGBM model, and gave
+    draws equal to A2's, so the order breaks LightGBM and not NUTS.
+  - **The user's decisions:** chains in parallel with joblib (M36); the import rule in `src/`
+    where torch is imported, with a test (M37).
+  - **Not probed:** restoring a saved booster with torch first (the failure the old stack's
+    comment names; the live stack refits and does not restore one); a marimo kernel itself.
+  - **For §3's fit times.** With M36 a feature set's nine fits take about 20 minutes, not 70.
+  - **For B0.** The joblib worker takes no tensor and imports the project (LightGBM) before
+    torch: unpickling a tensor argument would load torch first. A worker function in a module
+    under `src/` is found by its import, which M37's order then covers. Whether the number of
+    processes is a setting, and what one chain does (M32's tiny tests), is B0's to propose.
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-both ways implemented (M35). Next: A3. Open by design, each with its stop: chains in parallel (A3), the code design (B0), the feature shortlist and M10's list (D3), the
+both ways implemented (M35). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). Next: B0. Open by design, each with its stop: the code design (B0), the feature shortlist and M10's list (D3), the
 importance views (E1).
