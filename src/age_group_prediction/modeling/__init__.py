@@ -9,7 +9,7 @@ rebuilt here.
 """
 
 from .base import BaseAgeGroupModel
-from .bayesian import NutsDiagnostics, NutsSampler
+from .bayesian import BayesianTotalModel, NutsDiagnostics, NutsSampler
 from .cohort_probability import (
     CalibrationMethod,
     Classifier,
@@ -23,6 +23,7 @@ from .total_times_probability import TotalTimesProbabilityModel
 
 __all__ = [
     "BaseAgeGroupModel",
+    "BayesianTotalModel",
     "CalibrationMethod",
     "Classifier",
     "CohortModels",

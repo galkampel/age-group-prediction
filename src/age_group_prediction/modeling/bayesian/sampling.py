@@ -25,7 +25,7 @@ class SeededTorch:
     (``__init__.py``); only the seed differs per chain. NUTS draws only from
     torch's CPU generator. ``pyro.set_rng_seed`` would also set numpy's and
     ``random``'s state, and ``torch.manual_seed`` would also reseed other
-    devices' generators (M20).
+    devices' generators.
     """
 
     def __init__(self, seed: int) -> None:
@@ -41,7 +41,7 @@ class SeededTorch:
 
 @dataclass(frozen=True)
 class NutsDiagnostics:
-    """A fit's three convergence numbers (M22); the limits are applied by the caller."""
+    """A fit's three convergence numbers; the limits are applied by the caller."""
 
     worst_r_hat: float
     smallest_effective_sample_size: float
@@ -72,7 +72,7 @@ class NutsDiagnostics:
 
 
 class NutsSampler(BaseEstimator):
-    """NUTS with Pyro's defaults, its chains in parallel, one process each (M36).
+    """NUTS with Pyro's defaults, its chains in parallel, one process each.
 
     Chain ``c`` is seeded ``random_state + c``, so the draws do not depend on
     whether the chains ran in parallel or in sequence. One chain runs in the

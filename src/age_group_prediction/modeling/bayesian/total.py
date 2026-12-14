@@ -1,17 +1,21 @@
 """Model 3's total: how many children a building has, an NB2 count fitted by NUTS.
 
-The equations are docs/MODEL3_PLAN.md §3, the design §8.4. Neighborhoods are
-not in the model yet (C7), nor the size coefficient (C5).
+The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
+Neighborhoods are not in the model yet, nor the size coefficient.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Self
 
 import numpy as np
+import pandas as pd
 import pyro
 import pyro.distributions as dist
 import torch
+from numpy.typing import ArrayLike
+from sklearn.utils.validation import check_consistent_length, check_is_fitted
 
 from ...feature_engineering import FeatureTransformer
 from ..base import BaseAgeGroupModel
@@ -19,10 +23,9 @@ from .sampling import NutsSampler
 
 __all__ = ["BayesianTotalModel", "TotalInputs"]
 
-# The priors, §3's table (M16, M43). The intercept's center is computed from
-# the training rows; every other number is fixed here. Priors are part of the
-# model's definition, not settings (M43, M44); D4 decides how the sensitivity
-# refit widens them.
+# The priors. The intercept's center is computed from the training rows;
+# every other number is fixed here. Priors are part of the model's
+# definition, as the likelihood is, not settings.
 
 # β0 ~ N(log(Σ C_b / Σ A_b), 0.5²): a citywide 0.37–1.9 children per apartment (5%–95%).
 INTERCEPT_PRIOR_WIDTH = 0.5
@@ -39,26 +42,25 @@ class TotalInputs:
     """Everything ``pyro_model`` reads, as numpy arrays and plain values.
 
     No tensor, so a joblib worker unpickles it without loading torch before
-    LightGBM (§8.2).
+    LightGBM.
     """
 
-    features: np.ndarray  # (n_rows, n_features): x_b
+    X: np.ndarray  # (n_rows, n_features): x_b, the features
     # (n_rows,): log A_b; without an exposure, zeros: every building counts as
-    # 1 apartment, so the offset drops out (M38)
+    # 1 apartment, so the offset drops out
     log_exposure: np.ndarray
-    # β0's prior center, from the training rows (M16, M38)
+    # β0's prior center, from the training rows
     intercept_prior_center: float
     totals: np.ndarray  # (n_rows,): C_b, the observed totals
 
 
 class BayesianTotalModel(BaseAgeGroupModel):
-    """§3's NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ`` and ``C_b ~ NB2(μ_b, δ)``.
+    """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ`` and ``C_b ~ NB2(μ_b, δ)``.
 
     ``Var(C_b) = μ_b (1 + δ μ_b)``: δ is what a whole building shares beyond
     counting noise. Without an exposure, ``log A_b`` is 0: every building
-    counts as 1 apartment, so the offset drops out (M38).
-
-    ``fit`` and ``predict`` come in C3; until then the class is abstract.
+    counts as 1 apartment, so the offset drops out. ``y`` is a Series,
+    the total per row.
     """
 
     def __init__(
@@ -76,7 +78,7 @@ class BayesianTotalModel(BaseAgeGroupModel):
     @staticmethod
     def pyro_model(inputs: TotalInputs) -> None:
         """The priors and the NB2 likelihood, observed on ``inputs.totals``."""
-        features = torch.as_tensor(inputs.features)
+        X = torch.as_tensor(inputs.X)
         log_exposure = torch.as_tensor(inputs.log_exposure)
         totals = torch.as_tensor(inputs.totals)
 
@@ -86,10 +88,8 @@ class BayesianTotalModel(BaseAgeGroupModel):
         )
         coefficients = pyro.sample(
             "total_coefficients",
-            # One vector parameter: an event, not a plate (§8.9).
-            dist.Normal(
-                torch.zeros(features.shape[1]), COEFFICIENT_PRIOR_WIDTH
-            ).to_event(1),
+            # One vector parameter: an event, not a plate.
+            dist.Normal(torch.zeros(X.shape[1]), COEFFICIENT_PRIOR_WIDTH).to_event(1),
         )
         log_inverse_dispersion = pyro.sample(
             "total_log_inverse_dispersion",
@@ -97,10 +97,10 @@ class BayesianTotalModel(BaseAgeGroupModel):
                 LOG_INVERSE_DISPERSION_PRIOR_CENTER, LOG_INVERSE_DISPERSION_PRIOR_WIDTH
             ),
         )
-        log_mean = log_exposure + intercept + features @ coefficients
+        log_mean = log_exposure + intercept + X @ coefficients
         # torch's NB with r = 1/δ "failures" and success log-odds log μ - log r
         # has mean μ and variance μ (1 + μ / r) = μ (1 + δ μ).
-        # The buildings are independent given the parameters: a plate (M50, §8.9).
+        # The buildings are independent given the parameters: a plate.
         with pyro.plate("total_buildings", len(totals)):
             pyro.sample(
                 "total",
@@ -110,3 +110,62 @@ class BayesianTotalModel(BaseAgeGroupModel):
                 ),
                 obs=totals,
             )
+
+    def fit(
+        self, X: pd.DataFrame, y: pd.Series, exposure: ArrayLike | None = None
+    ) -> Self:
+        """Sample β0, β and δ given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
+        # Rows are paired by position. A one-row X would broadcast its mean to
+        # every total silently; Pyro's plate catches the other mismatches.
+        check_consistent_length(X, y)
+        exposure_values = self._check_exposure(X, exposure, expected=self.use_exposure)
+        if exposure_values is None:
+            # Every building counts as 1 apartment: the offset is 0.
+            exposure_values = np.ones(len(X))
+        # Fresh float64 copies, here and for X below: torch.as_tensor warns on
+        # the read-only arrays pandas 3 gives, and an integer or boolean column
+        # cannot break the matrix product.
+        totals = np.array(y, dtype=float)
+        # A column (n, 1), e.g. a one-column DataFrame, would broadcast against
+        # the (n,) means into n × n terms and fit silently.
+        if totals.ndim != 1:
+            raise ValueError(f"y must be one-dimensional, got shape {totals.shape}")
+        feature_transformer, X = self._fit_features(X, y)
+        inputs = TotalInputs(
+            X=np.array(X, dtype=float),
+            log_exposure=np.log(exposure_values),
+            # β0's center: the log of the rows' children per apartment.
+            intercept_prior_center=float(np.log(totals.sum() / exposure_values.sum())),
+            totals=totals,
+        )
+        parameter_draws, diagnostics = self.sampler.sample(self.pyro_model, inputs)
+        # Set together, only once the sampling succeeded.
+        self.parameter_draws_ = parameter_draws
+        self.diagnostics_ = diagnostics
+        self.feature_transformer_ = feature_transformer
+        # The coefficients' names, in their order; predict selects X's columns by them.
+        self.feature_names_: list[str] = list(X.columns)
+        # predict follows how the model was fitted, not the current setting,
+        # which set_params may change later (as CountModel).
+        self.use_exposure_ = self.use_exposure
+        return self
+
+    def predict(self, X: pd.DataFrame, exposure: ArrayLike | None = None) -> np.ndarray:
+        """E[μ_b] for each row of ``X``: the expected total averaged over the draws."""
+        check_is_fitted(self)
+        exposure_values = self._check_exposure(X, exposure, expected=self.use_exposure_)
+        if exposure_values is None:
+            exposure_values = np.ones(len(X))
+        # By name, in the fitted order: the coefficients are matched by position.
+        X = self._transform_features(X)[self.feature_names_]
+        # (n_draws,) and (n_draws, n_features)
+        intercepts = self.parameter_draws_["total_intercept"]
+        coefficients = self.parameter_draws_["total_coefficients"]
+        # log μ per draw and row, (n_draws, n_rows), as in pyro_model.
+        log_mean = (
+            np.log(exposure_values)
+            + intercepts[:, None]
+            + coefficients @ X.to_numpy(dtype=float).T
+        )
+        # The mean of μ over the draws, not μ at the mean draw.
+        return np.exp(log_mean).mean(axis=0)  # (n_rows,)

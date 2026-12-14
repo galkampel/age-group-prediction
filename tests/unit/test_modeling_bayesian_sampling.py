@@ -2,7 +2,7 @@
 
 The model: ``mean ~ N(0, 1)`` and each observation ``~ N(mean, 1)``, so the
 posterior is ``N(Σy / (n + 1), 1 / (n + 1))``. Real NUTS with one chain of
-20 + 20 unless a test is about chains (M32); these tests check behavior, and
+20 + 20 unless a test is about chains; these tests check behavior, and
 only the slow one checks accuracy.
 """
 
@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 from joblib import Parallel, delayed
 
-# The project before torch and Pyro: it loads LightGBM first (M37), here and in
+# The project before torch and Pyro: it loads LightGBM first, here and in
 # the joblib worker that imports this module by name.
 # isort: off
 import age_group_prediction.modeling.bayesian as bayesian_package
@@ -168,7 +168,7 @@ def test_a_fresh_process_after_the_import() -> None:
     # and torch work after it run. A fresh process, since this one has loaded
     # both already. The LightGBM fit cannot fail while the package root imports
     # the old stack, which loads LightGBM first; it becomes the guard once that
-    # stack is deleted (M41).
+    # stack is deleted.
     completed = subprocess.run(
         [sys.executable, "-c", AFTER_THE_IMPORT],
         check=False,
