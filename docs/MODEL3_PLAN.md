@@ -100,6 +100,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M47 | **A draw of counts is two steps, each in its own part**: the total draws totals, the split splits given totals, and Model 3's `sample_counts` chains them. | user, 2026-12-13, B0 |
 | M48 | **A recovery test passes by two rules** (refines M31, whose intervals stay 95%). Each coefficient and single parameter: the true value within 3 posterior standard deviations of the posterior mean. The neighborhood adjustments: at least 90% inside their 95% intervals. A correct model's 95% interval misses the truth 5% of the time, so "each inside" would fail a correct model: about 46% of the time with 12 coefficients, almost always with 150 adjustments. Under M48 a correct model fails about 3% of the time; a wrong sign or a missing term is tens of standard deviations away. Not chosen: M31 as written. | user, 2026-12-13, B0 |
 | M49 | **Torch is set once, when `modeling/bayesian` is imported, to one thread and float64; only the seed is set per chain.** What can be set once is set once. One thread is also a crash guard: LightGBM, sklearn and torch each load their own OpenMP, and with LightGBM first any torch operation on several threads crashes or hangs (C1's record). `SeededTorch` seeds the CPU generator and puts the caller's random state back; nothing else. Refines M20: a fit no longer puts back the caller's thread count and default type, and nothing usable is lost (several threads crash). Probe C1b: torch work runs before and after LightGBM fits; LightGBM gained nothing from threads at 200,000 rows, so whether torch's setting reaches LightGBM stays open and does not matter at 913 rows. Not chosen: a block per computation; the setting in the notebooks. | user, 2026-12-13, C1 |
+| M50 | **The total's building terms are a `pyro.plate`, not one event**: `with pyro.plate("total_buildings", n)` around the NB2 likelihood, in place of A2's `.to_event(1)`. The log density is the same sum; the plate says that the buildings are independent given the parameters, gives one log-probability per building (C14) and checks the site's shape. Fable 5.2 checked the installed Pyro 1.9.1 and found the plate preferred, with no downside here. The plate is named by its half (`total_buildings`; the split's will be `split_buildings`), because the joint fit runs both halves in one trace and two plates with one name raise there (the user, 2026-12-14). When to use a plate and when an event: §8.9. | user, 2026-12-14, C2 |
 
 ## 2. Probes
 
@@ -766,11 +767,56 @@ Later prompts are printed by the session before them.
     also checks one thread and float64 after the import and runs torch work after a LightGBM
     fit.
 
+- **C2 (2026-12-14, Opus 5.5).** `modeling/bayesian/total.py`: §3's prior numbers as four
+  named constants, each with its line of the table; `TotalInputs` (`features`, `log_exposure`,
+  `intercept_prior_center`, `totals`); `BayesianTotalModel` with its constructor (`sampler`,
+  `feature_transformer`, `use_exposure`) and the static `pyro_model`: the NB2 total with the
+  neighborhoods ignored, the exposure as an offset (zeros when off), torch's own
+  `NegativeBinomial` with `total_count` $= 1/\delta$ and `logits` $= \log\mu - \log(1/\delta)$.
+  Site names are A2's. Abstract until C3 and not exported, so the contract test does not see it.
+  - **The user's decision (dialog):** the buildings in a plate, not A2's one event (M50), and
+    an explanation of plates and events, with a coin and a building's split as the examples (§8.9). Verified at the user's request
+    by Fable 5.2 in the installed Pyro 1.9.1: plate preferred, the same log density under NUTS.
+    Same draws as A2 are likely but not tested.
+  - **Library facts checked:** torch's NB mean `r·e^logits` and variance `mean / σ(−logits)`,
+    so μ(1 + δμ); Pyro's validation is on by default and accepts integer-valued float totals;
+    `log_prob_sum` covers the observed site; the plate's own site adds 0 and is not drawn.
+  - **Test** (`tests/unit/test_modeling_bayesian_total.py`): the log density at fixed values
+    equals §3 written with scipy (`norm`, `nbinom` with n = r, p = r/(r + μ)), with §3's
+    numbers as literals, so the constants are checked too; parametrized `with_exposure`, which
+    varies only the hand-built inputs (`pyro_model` has no exposure branch; `use_exposure` is
+    first read in C3). The constructor is untested until C3: the class cannot be instantiated.
+  - **§8.9 rewritten at the user's request:** the first version (four buildings, NB2 and DM
+    code, shapes, five formulas) did not make the difference clear. The rewrite uses a coin
+    flipped three times and one building's split into cohorts. Fable 5.2 checked it in Pyro
+    1.9.1 (numbers, shapes, equal sums) and found the first version's claim false that two
+    plates with one name may follow each other in one trace: they raise. Hence the plate's name
+    `total_buildings` (M50), the user's choice; the test file was run once more after the
+    rename.
+  - **The user's review of `total.py`, four notes:**
+    - **The priors stay named constants in the module, not a config file.** Fable 5.2's
+      verdict: a prior is part of the model's definition, as the likelihood is, unlike
+      `configs/simulation.yml`, which is the simulated world. Stan and the Pyro, NumPyro and
+      PyMC examples write priors in the model code; brms and Bambi take them as fit arguments;
+      none uses a file, which would also hide them from `get_params`, `clone` and MLflow.
+    - **`TotalInputs` stays a record.** Fable 5.2's verdict: by C7 eight fields, several of them
+      arrays of the same shape, pass by position through `sample(pyro_model, *model_args)`, so
+      two swapped arrays would run silently; the joint model stays two lines; a named data
+      object is Stan's `data` block. Made easier to read: `kw_only=True`, and `pyro_model`
+      unpacks the three arrays at its top, so its body reads like §3.
+    - **`to_event` on the coefficients:** β is one vector parameter, as in $x_b^\top\beta$.
+    - **No exposure is zeros, said plainly** (the user's choice): every building counts as 1
+      apartment, so the offset drops out.
+    - Checks, each run once: ruff, mypy (31 files, no issue), the total's tests (2 passed).
+  - **Checks, each run once:** ruff (lint passed; the formatter rewrapped one file), mypy (31
+    files, no issue), the new test file (2 passed in 2.8 s). The formatter's wrap of one field's
+    comment was then moved above the field by hand.
+
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-both ways implemented (M35). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. Next: C2. Open by design, each with
+both ways implemented (M35). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). Next: C3. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -923,7 +969,7 @@ once for both halves and the halves hold no per-level branch.
 | Method | What it does |
 |---|---|
 | `prepare(X, y, exposure)` | checks the settings and the exposure, builds the features, the neighborhoods and the prior center; returns a `TotalTrainingData`; sets nothing |
-| `pyro_model(inputs)`, static | §3's equations: the priors, `Neighborhoods.pyro_effects`, the NB2 likelihood (torch's own, P1) |
+| `pyro_model(inputs)`, static | §3's equations: the priors, `Neighborhoods.pyro_effects`, the NB2 likelihood (torch's own, P1) in a plate over the buildings (M50, §8.9) |
 | `set_fitted(training_data, parameter_draws, diagnostics)` | assigns every fitted attribute together |
 | `fit(X, y, exposure=None)` | `prepare`, `sampler.sample(self.pyro_model, inputs)`, `set_fitted`: three lines |
 | `predict(X, exposure=None)` | $\mathbb E[\mu_b]$ over the draws; an unseen neighborhood by `"expected"` (M15) |
@@ -1028,4 +1074,106 @@ priors are drawn independently. Nothing new in the model.
 
 - C14: the log predictive density per cohort has no closed form under NB2 × DM (the total's
   and the whole count vector's do). C14 explains the options and asks.
-- D4: how M19's refit widens the priors (M44).
+- D4: how M19's refit widens the priors (M44). Fable 5.2's advice from C2: one
+  `prior_width_multiplier = 1.0` per half, carried to the workers as a field of the record;
+  changing the module's constants at run time would not reach the loky workers, which
+  re-import the module.
+
+### 8.9 Plates and events (M50)
+
+One question decides between the two: **is this several separate outcomes, or one outcome
+written with several numbers?**
+
+**A plate: several separate outcomes.** Flip a coin three times. Each flip is its own outcome.
+Once you know the coin, meaning its chance of heads $q$, the first flip tells you nothing about
+the second: the flips are independent given $q$. So the probability of the three results is the
+product of three probabilities, one per flip:
+
+$$
+P(\text{heads}, \text{tails}, \text{heads} \mid q) = q \times (1 - q) \times q
+\qquad (q = 0.7:\ 0.7 \times 0.3 \times 0.7 = 0.147)
+$$
+
+A plate tells Pyro "these are separate outcomes". Pyro keeps one log-probability per flip and
+adds them.
+
+```python
+with pyro.plate("flips", 3):
+    pyro.sample("flip", dist.Bernoulli(0.7), obs=torch.tensor([1.0, 0.0, 1.0]))
+# three log-probabilities, one per flip: log 0.7, log 0.3, log 0.7
+```
+
+**An event: one outcome written with several numbers.** A building has 10 children, and they
+split into kindergarten, elementary and high school, say (3, 4, 3). That is *one* outcome, the
+split, written with three numbers. The numbers are tied: they must add up to 10, so once you know
+3 and 4, the last is 3. Its probability is therefore not a product of three separate
+probabilities but one probability of the whole split. With shares 0.3, 0.4 and 0.3:
+
+$$
+P(3, 4, 3 \mid 10 \text{ children}) = \frac{10!}{3!\,4!\,3!}\; 0.3^3 \times 0.4^4 \times 0.3^3 \approx 0.078
+$$
+
+Pyro keeps one log-probability for the whole split.
+
+```python
+pyro.sample("split", dist.Multinomial(10, torch.tensor([0.3, 0.4, 0.3])),
+            obs=torch.tensor([3.0, 4.0, 3.0]))
+# one log-probability for the whole split: log 0.078
+```
+
+**In Model 3:**
+
+- **The buildings' totals are the coin flips.** Each building's number of children is its own
+  outcome, independent of the others given the parameters $\beta_0, \beta, \delta$ (and the
+  neighborhood adjustments $u$, below). They take a plate (C2): $p(C_1, \dots, C_n) = \prod_b \mathrm{NB2}(C_b;\ \mu_b, \delta)$.
+- **One building's three cohort counts are the split.** They are one outcome, tied to the
+  building's total, so they form an event. The Dirichlet-multinomial makes the event by itself
+  (C9).
+- **The coefficients $\beta = (\beta_1, \dots, \beta_p)$:** their entries are independent, so a
+  plate would give the same result. `.to_event(1)` is used only because β is one vector
+  parameter, not a set of data points.
+- **The split has both:** a plate over the buildings, and inside it one event per building.
+
+**What the choice changes.** The choice exists only for independent numbers; tied numbers, like
+the split, are always an event. For independent numbers NUTS adds up all the log-probabilities
+anyway, so a plate and an event give the same number. The plate keeps one value per building,
+which C14's log predictive density needs, and it raises if the data's size does not match the
+number of buildings.
+
+**With neighborhoods: independent given what?** Buildings of one neighborhood are indeed
+dependent while their adjustment $u_j$ is unknown. The plate does not deny this: it claims
+independence only *given* $u_j$. A plate's independence is always *given everything sampled
+outside the plate*. Without neighborhoods that is $\beta_0, \beta, \delta$.
+With the neighborhood term (C7) the adjustments $u_j$ are sampled too, outside the buildings'
+plate. In code $u_j = \sigma_u \times \mathrm{raw}_j$, both sampled outside the plate, so giving
+them gives $u_j$. The plate says:
+
+$$
+C_b \perp C_{b'} \mid \beta_0, \beta, \delta, u,
+\qquad
+p(C_1, \dots, C_n \mid \beta_0, \beta, \delta, u) = \prod_b \mathrm{NB2}(C_b;\ \mu_b, \delta),
+\qquad
+\log\mu_b = \log A_b + \beta_0 + x_b^\top\beta + u_{j[b]}
+$$
+
+Two buildings of one neighborhood are related, but only through their shared $u_j$; once $u_j$
+is given, nothing else ties them. They are dependent only when $u_j$ is unknown and we average
+over its possible values:
+
+$$
+p(C_1, \dots, C_n \mid \beta_0, \beta, \delta, \sigma_u)
+= \int \prod_b \mathrm{NB2}(C_b;\ \mu_b, \delta)\ \prod_j \mathcal N(u_j;\ 0, \sigma_u^2)\ du
+$$
+
+This integral does not split into one factor per building (only into one per neighborhood).
+NUTS never computes it: it draws $u$ with the other parameters, and at each draw the buildings'
+terms are separate. So the plate stays right.
+
+In the coin picture, each neighborhood has its own coin. While a coin's chance of heads is
+unknown, a heads makes the next flip of that coin likelier to be heads too, so its flips are
+dependent. Once the chance is known, they are separate. The same already holds without neighborhoods:
+all buildings share β, and they are independent only given β.
+
+**Plate names.** Two plates with one name in one trace raise an error, even one after the other.
+The joint fit runs both halves in one trace, so each half names its plate with its prefix:
+`total_buildings`, and `split_buildings` in C9.
