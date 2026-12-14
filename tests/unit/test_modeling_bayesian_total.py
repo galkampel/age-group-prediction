@@ -1,4 +1,4 @@
-"""The Bayesian total: its Pyro model against the equations written with scipy, and its fit and predict."""
+"""The Bayesian total: its Pyro model against the equations written with scipy, its fit and predict, and its recovery of known values."""
 
 from __future__ import annotations
 
@@ -12,12 +12,22 @@ from scipy import stats
 
 # The project before torch and Pyro: it loads LightGBM first.
 # isort: off
-from age_group_prediction.feature_engineering import Center, FeatureTransformer, Plan
+from age_group_prediction.feature_engineering import (
+    Center,
+    CenterByReferencePoint,
+    DomainScale,
+    FeatureTransformer,
+    Log,
+    OneHot,
+    Plan,
+    Standardize,
+)
 from age_group_prediction.modeling.bayesian import NutsDiagnostics, NutsSampler
 from age_group_prediction.modeling.bayesian.total import (
     BayesianTotalModel,
     TotalInputs,
 )
+from tests.unit.bayesian_simulation import simulate_totals, simulated_buildings
 
 import torch
 from pyro import poutine
@@ -127,7 +137,7 @@ def test_the_log_density_equals_section_3_written_with_scipy(
             TOTALS, inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
         ).sum()
     )
-    assert pyro_log_density.item() == pytest.approx(expected, rel=1e-10)
+    assert float(pyro_log_density) == pytest.approx(expected, rel=1e-10)
 
 
 @pytest.mark.parametrize("with_exposure", [True, False])
@@ -270,3 +280,128 @@ def test_predict_follows_how_the_model_was_fitted() -> None:
 
     with pytest.raises(ValueError, match="pass `exposure`"):
         model.predict(X)
+
+
+# The recovery case: the true values are what the real training buildings show.
+# β0 and β: the fit of this total on the 913 training buildings with these
+# same columns, rounded. β0 is the log rate at zero features, not the log of
+# the 0.84 children per apartment: the daycare column and the indicators are
+# not centered.
+TRUE_INTERCEPT = -0.41
+TRUE_COEFFICIENTS = {
+    "ses": 0.03,
+    "median_age": -0.06,
+    "avg_household_size": 0.49,
+    "4_rooms_share": 0.03,
+    "5_rooms_share": 0.08,
+    "6_rooms_share": 0.08,
+    "n_daycares_500m": -0.01,
+    "school_status_existing": 0.10,
+    "school_status_planned": -0.02,
+    "project_type_new_area": 0.27,
+}
+# δ, the training buildings' value by moments.
+TRUE_DISPERSION = 0.058
+
+
+def _real_total_feature_transformer() -> FeatureTransformer:
+    """The transformer of the real total's 10 columns, as notebook 03's count__log_excess_household."""
+    room_shares = ["4_rooms_share", "5_rooms_share", "6_rooms_share"]
+    categories = {
+        "school_status": ("none", "existing", "planned"),
+        "project_type": ("urban_renewal", "new_area"),
+    }
+    return FeatureTransformer(
+        column_plans=(
+            (
+                Plan(name="standardize", transforms=(Standardize(),)),
+                ["ses", "median_age"],
+            ),
+            (
+                # The log of the household's excess over one adult, standardized.
+                Plan(
+                    name="log_excess_household",
+                    transforms=(
+                        CenterByReferencePoint(reference_point=1.0),
+                        Log(),
+                        Standardize(),
+                    ),
+                ),
+                ["avg_household_size"],
+            ),
+            (
+                Plan(
+                    name="center_scale_by_0.1",
+                    transforms=(Center(), DomainScale(scale=0.1)),
+                ),
+                room_shares,
+            ),
+            (
+                Plan(name="scale_by_2", transforms=(DomainScale(scale=2.0),)),
+                ["n_daycares_500m"],
+            ),
+            (
+                Plan(
+                    name="one_hot_drop_first",
+                    transforms=(OneHot(categories=categories, drop="first"),),
+                ),
+                list(categories),
+            ),
+        )
+    )
+
+
+@pytest.mark.slow
+def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
+    # Real-looking buildings, as many as the training rows; only their
+    # children are drawn, from the model's own equation with known values.
+    buildings = simulated_buildings(n_buildings=913, random_state=0)
+    apartments = buildings["n_apartments"].to_numpy(dtype=float)
+    features = _real_total_feature_transformer().fit_transform(buildings)
+    # By name, so a misspelled or missing column raises instead of shifting.
+    coefficients = pd.Series(TRUE_COEFFICIENTS)[features.columns].to_numpy()
+    totals = simulate_totals(
+        features=features.to_numpy(dtype=float),
+        apartments=apartments,
+        intercept=TRUE_INTERCEPT,
+        coefficients=coefficients,
+        dispersion=TRUE_DISPERSION,
+        rng=np.random.default_rng(0),
+    )
+
+    # The defaults: 4 chains of 500 warmup + 500 draws.
+    model = BayesianTotalModel(sampler=NutsSampler(), use_exposure=True).fit(
+        features, pd.Series(totals, index=features.index), apartments
+    )
+
+    draws = model.parameter_draws_
+    posterior = pd.DataFrame(
+        {
+            "true": [TRUE_INTERCEPT, *coefficients, -np.log(TRUE_DISPERSION)],
+            "posterior_mean": [
+                draws["total_intercept"].mean(),
+                *draws["total_coefficients"].mean(axis=0),
+                draws["total_log_inverse_dispersion"].mean(),
+            ],
+            "posterior_sd": [
+                draws["total_intercept"].std(),
+                *draws["total_coefficients"].std(axis=0),
+                draws["total_log_inverse_dispersion"].std(),
+            ],
+        },
+        index=["intercept", *features.columns, "log(1/dispersion)"],
+    )
+    posterior["sds_off"] = (
+        posterior["posterior_mean"] - posterior["true"]
+    ) / posterior["posterior_sd"]
+    print(posterior.round(4).to_string())
+    print(model.diagnostics_)
+
+    # Each true value within 3 posterior standard deviations of the posterior
+    # mean: a correct model fails this about 3% of the time over 12 values,
+    # while a wrong sign or a missing term is tens of deviations off.
+    assert (posterior["sds_off"].abs() < 3).all()
+    # The limits a fit must meet to count.
+    assert model.diagnostics_.worst_r_hat <= 1.01
+    assert model.diagnostics_.smallest_effective_sample_size >= 400
+    assert model.diagnostics_.n_divergences == 0

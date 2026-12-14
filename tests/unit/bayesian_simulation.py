@@ -1,0 +1,64 @@
+"""Data for the Bayesian models' recovery tests: real-looking buildings, simulated children.
+
+The buildings (their features and apartments) come from the project's simulator;
+only the children are drawn here, from the model's own equations with known
+parameter values, so a test can check that a fit finds those values again.
+The equations are in docs/MODEL3_PLAN.md §3.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from age_group_prediction.preprocessing import ShareTransformer
+from student_simulator import StudentPopulationSimulator, load_simulation_config
+
+CONFIG_PATH = Path(__file__).resolve().parents[2] / "configs" / "simulation.yml"
+
+
+def simulated_buildings(n_buildings: int, random_state: int) -> pd.DataFrame:
+    """``n_buildings`` buildings drawn at random from a city simulated as notebook 03's.
+
+    Only their features and apartments are meant to be used: their own
+    children counts come from the simulator's equations, not the model's.
+    """
+    # Notebook 03's city: 150 neighborhoods at 9 buildings each on average,
+    # about 1,500 buildings (the config alone has 60 neighborhoods).
+    config = load_simulation_config(CONFIG_PATH).with_overrides(
+        {
+            "simulation": {"n_neighborhoods": 150},
+            "building": {"buildings_per_neighborhood_rate": 9.0},
+        }
+    )
+    city = StudentPopulationSimulator.from_config(config).simulate().dataset
+    # The room shares the feature plans read, the 3-room share their reference.
+    city = ShareTransformer(
+        ("3_rooms", "4_rooms", "5_rooms", "6_rooms"), reference_column="3_rooms"
+    ).fit_transform(city)
+    return city.sample(n=n_buildings, random_state=random_state)
+
+
+def simulate_totals(
+    *,
+    features: np.ndarray,
+    apartments: np.ndarray,
+    intercept: float,
+    coefficients: np.ndarray,
+    dispersion: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Each building's total, ``C_b ~ NB2(μ_b, δ)`` with ``log μ_b = log A_b + β0 + x_bᵀβ``.
+
+    ``dispersion`` is δ: ``Var(C_b) = μ_b (1 + δ μ_b)``.
+    """
+    mean = apartments * np.exp(intercept + features @ coefficients)
+    # numpy's negative binomial with n = 1/δ and p = n / (n + μ) has mean μ
+    # and variance μ (1 + δ μ): the model's NB2.
+    inverse_dispersion = 1.0 / dispersion
+    totals = rng.negative_binomial(
+        inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
+    )
+    return totals.astype(float)

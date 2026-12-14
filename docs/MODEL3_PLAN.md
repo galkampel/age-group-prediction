@@ -903,12 +903,70 @@ Later prompts are printed by the session before them.
       file), mypy (31 files, no issue), the total's tests (14 passed in 3.8 s), the contract
       test (27 passed in 4.5 s). The sampler's test file changed in comments only and was not
       rerun.
+- **C4 (2026-12-14, Opus 5.5).** The simulation helper `tests/unit/bayesian_simulation.py` and the
+  total's first recovery case in `test_modeling_bayesian_total.py`, marked slow. Tests only.
+  - **The user's decisions (dialog):**
+    - **Real buildings, simulated children** (fake-data simulation on the real predictors, the
+      Bayesian workflow's practice). The user asked why buildings should be invented at all.
+      `simulated_buildings` runs the project's simulator as notebook 03 does (150 neighborhoods,
+      rate 9.0) and picks 913 buildings at random. Their real apartments are the exposure and the
+      real total's 10 columns (`count__log_excess_household`'s plan) are the features. Only the
+      totals are drawn, by `simulate_totals`, from §3's equation. No real child count is used, so
+      no data set is looked at. This settled the apartments too: the user had first asked for a
+      probe fitting log-normal, gamma, negative binomial and other distributions to the
+      apartments by AIC; with real buildings nothing is fitted, and no probe ran.
+    - **913 buildings**, the training size: the posterior is as precise as the real fit's.
+    - **The true β is the training fit's** (A2's separate total on these columns, rounded to 2
+      decimals).
+    - **Interactions** (Model 2's room share × household size and × SES sets) are left to the
+      feature shortlist at D3: in this test an interaction is one more column, with no new code
+      path.
+  - **Settled by consequence:** β0 = −0.41, A2's intercept for these columns (the daycare column
+    and the indicators are not centered, so β0 is the rate at zero features; the simulated
+    totals give 0.840 children per apartment, as training). δ = 0.058, the training value by
+    moments; the true log(1/δ) = 2.847 is computed from it.
+  - **The result** (one fit, 4 chains of 500 + 500, 21 s; seeds: buildings 0, totals 0, sampler 0):
+
+    | Parameter | True | Posterior mean | Posterior SD | SDs off |
+    |---|---|---|---|---|
+    | intercept | −0.41 | −0.391 | 0.030 | +0.64 |
+    | ses | 0.03 | 0.015 | 0.017 | −0.85 |
+    | median_age | −0.06 | −0.068 | 0.019 | −0.41 |
+    | avg_household_size | 0.49 | 0.463 | 0.021 | −1.30 |
+    | 4_rooms_share | 0.03 | 0.008 | 0.015 | −1.42 |
+    | 5_rooms_share | 0.08 | 0.072 | 0.017 | −0.46 |
+    | 6_rooms_share | 0.08 | 0.065 | 0.029 | −0.53 |
+    | n_daycares_500m | −0.01 | 0.001 | 0.013 | +0.86 |
+    | school_status_existing | 0.10 | 0.067 | 0.029 | −1.16 |
+    | school_status_planned | −0.02 | −0.056 | 0.036 | −1.02 |
+    | project_type_new_area | 0.27 | 0.262 | 0.023 | −0.34 |
+    | log(1/δ) | 2.847 | 2.673 | 0.073 | −2.40 |
+
+    Diagnostics: worst R-hat 1.0016, smallest effective sample size 1,143, 0 divergences.
+  - **Reading.** Every value is within 3 posterior SDs (M48) and the diagnostics meet M22's
+    limits. The largest gap is the building noise, 2.4 SDs: the fit puts δ at 0.069 against the
+    true 0.058, a little more noise than simulated. With 12 values, a largest gap of 2.4 or more
+    happens about one time in five by chance. One seed cannot tell chance from a small
+    sampler or prior effect; C15 runs every recovery case again, and the later cases (C5, C7)
+    fit δ again.
+  - **Reviews (Fable 5.2):** the plan (sound; five small points applied: the plain pytest call,
+    β aligned by name with `pd.Series(...)[X.columns]`, log(1/δ) computed, the totals a float
+    Series, clearer names), and the code before the checks (sound; the NB2 draw checked on 2
+    million draws, the transformer equal to notebook 03's, the 913 rows equal to the
+    notebook's city, an ignored exposure would fail by about 3.6 on the intercept). Applied:
+    one line wrapped for the formatter, `_real_total_feature_transformer`'s name, the table
+    printed once, a clearer β0 comment, and C3's `log_prob_sum().item()` written as `float(...)`
+    (the one mypy error in the file, outside the configured scope until now). For later: when
+    a second recovery case needs the truth-beside-posterior table, it moves into the helper.
+  - **Checks, each run once:** ruff (lint passed, the formatter changed nothing), mypy on the two
+    files (no issue), the total's tests with `-rP` (15 passed in 25 s; the recovery case 21 s).
+    pytest has no `addopts`, so the slow case runs in every full-suite run.
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). Next: C4. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. Next: C5. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -1142,7 +1200,8 @@ are then drawn independently. Nothing new in the model.
 - **The equations**: each Pyro function's log density at fixed parameter values equals the same
   quantity written with scipy (A2's reviewer check, kept as a test).
 - **Recovery** (M31, M48): `tests/unit/bayesian_simulation.py` simulates counts from §3's
-  equations with numpy and known parameters. Six cases marked `slow`, with the default 4 chains
+  equations with numpy and known parameters, on real buildings from the project's simulator
+  (their features and apartments; C4). Six cases marked `slow`, with the default 4 chains
   of 500 + 500; each is written and run once in the sub-task that builds its model or right
   after it, and all six run once more at C15. The total's first case is simulated and fitted
   with $\theta \ne 0$ from C5 on, so the size coefficient has no case of its own.
