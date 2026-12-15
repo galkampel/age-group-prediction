@@ -55,6 +55,8 @@ DRAWS = {
     "total_intercept": np.array([-0.5, 0.5]),
     "total_coefficients": np.array([[0.1, 0.0, -0.2], [-0.3, 0.2, 0.1]]),
     "total_log_inverse_dispersion": np.array([3.0, 3.0]),
+    # Read only by a model fitted with the size coefficient.
+    "total_size_coefficient": np.array([0.4, -0.2]),
 }
 DIAGNOSTICS = NutsDiagnostics(
     worst_r_hat=1.0, smallest_effective_sample_size=2.0, n_divergences=0
@@ -100,18 +102,24 @@ def _recorded_inputs(sampler: _HandWrittenDrawsSampler) -> TotalInputs:
     return inputs
 
 
-@pytest.mark.parametrize("with_exposure", [True, False])
+@pytest.mark.parametrize(
+    ("with_exposure", "size_coefficient"),
+    [(True, None), (False, None), (True, 0.3)],
+    ids=["exposure", "no exposure", "size coefficient"],
+)
 def test_the_log_density_equals_section_3_written_with_scipy(
-    with_exposure: bool,
+    with_exposure: bool, size_coefficient: float | None
 ) -> None:
     # Without an exposure every exposure is 1: the offset is 0 and the
     # intercept's center is the log of the mean total per row.
     exposure = APARTMENTS if with_exposure else np.ones(N_ROWS)
     log_exposure = np.log(exposure)
     center = float(np.log(TOTALS.sum() / exposure.sum()))
+    log_exposure_center = None if size_coefficient is None else log_exposure.mean()
     inputs = TotalInputs(
         X=FEATURES,
         log_exposure=log_exposure,
+        log_exposure_center=log_exposure_center,
         intercept_prior_center=center,
         totals=TOTALS,
     )
@@ -121,14 +129,22 @@ def test_the_log_density_equals_section_3_written_with_scipy(
         "total_coefficients": torch.as_tensor(COEFFICIENTS),
         "total_log_inverse_dispersion": torch.tensor(LOG_INVERSE_DISPERSION),
     }
+    if size_coefficient is not None:
+        parameters["total_size_coefficient"] = torch.tensor(size_coefficient)
     conditioned = poutine.condition(BayesianTotalModel.pyro_model, data=parameters)
     pyro_log_density = poutine.trace(conditioned).get_trace(inputs).log_prob_sum()
 
     # The equations with the prior numbers written out, not the module's constants.
-    mean = np.exp(log_exposure + INTERCEPT + FEATURES @ COEFFICIENTS)
+    log_mean = log_exposure + INTERCEPT + FEATURES @ COEFFICIENTS
+    size_prior = 0.0
+    if size_coefficient is not None:
+        log_mean += size_coefficient * (log_exposure - log_exposure.mean())
+        size_prior = stats.norm.logpdf(size_coefficient, 0.0, 0.5)
+    mean = np.exp(log_mean)
     inverse_dispersion = np.exp(LOG_INVERSE_DISPERSION)  # r = 1/δ
     expected = (
-        stats.norm.logpdf(INTERCEPT, center, 0.5)
+        size_prior
+        + stats.norm.logpdf(INTERCEPT, center, 0.5)
         + stats.norm.logpdf(COEFFICIENTS, 0.0, 0.25).sum()
         + stats.norm.logpdf(LOG_INVERSE_DISPERSION, 3.0, 1.5)
         # scipy's nbinom(n, p) has mean n (1 - p) / p: with n = r and
@@ -162,6 +178,16 @@ def test_a_missing_exposure_raises() -> None:
     model = BayesianTotalModel(sampler=_HandWrittenDrawsSampler(), use_exposure=True)
     with pytest.raises(ValueError, match="pass `exposure`"):
         model.fit(X, Y)
+
+
+def test_the_size_coefficient_without_the_exposure_raises() -> None:
+    # θ scales the log of the apartments: an exposure passed but not used
+    # would leave θ multiplying zeros.
+    model = BayesianTotalModel(
+        sampler=_HandWrittenDrawsSampler(), size_coefficient=True
+    )
+    with pytest.raises(ValueError, match="size coefficient needs the exposure"):
+        model.fit(X, Y, APARTMENTS)
 
 
 def test_a_y_of_one_column_raises() -> None:
@@ -245,6 +271,52 @@ def test_fit_turns_integer_columns_into_floats() -> None:
     assert inputs.totals.dtype == np.float64
 
 
+def test_the_size_term_is_centered_on_the_training_mean_of_log_apartments() -> None:
+    sampler = _HandWrittenDrawsSampler()
+    model = BayesianTotalModel(
+        sampler=sampler, use_exposure=True, size_coefficient=True
+    ).fit(X, Y, APARTMENTS)
+
+    training_center = np.log(APARTMENTS).mean()
+    assert _recorded_inputs(sampler).log_exposure_center == pytest.approx(
+        training_center, rel=1e-12
+    )
+    assert model.log_exposure_center_ == pytest.approx(training_center, rel=1e-12)
+
+    # New rows three times as large: their own mean of log A is larger by
+    # log 3, so centering them on it would give other numbers.
+    new_apartments = 3 * APARTMENTS
+    log_new = np.log(new_apartments)
+    mean_per_draw = [
+        np.exp(
+            log_new
+            + size_coefficient * (log_new - training_center)
+            + intercept
+            + FEATURES @ coefficients
+        )
+        for intercept, coefficients, size_coefficient in zip(
+            DRAWS["total_intercept"],
+            DRAWS["total_coefficients"],
+            DRAWS["total_size_coefficient"],
+            strict=True,
+        )
+    ]
+    expected = (mean_per_draw[0] + mean_per_draw[1]) / 2
+    np.testing.assert_allclose(model.predict(X, new_apartments), expected, rtol=1e-12)
+    # As fitted, not as currently set.
+    model.set_params(size_coefficient=False)
+    np.testing.assert_allclose(model.predict(X, new_apartments), expected, rtol=1e-12)
+
+
+def test_without_the_size_coefficient_there_is_no_center() -> None:
+    sampler = _HandWrittenDrawsSampler()
+
+    model = BayesianTotalModel(sampler=sampler, use_exposure=True).fit(X, Y, APARTMENTS)
+
+    assert _recorded_inputs(sampler).log_exposure_center is None
+    assert model.log_exposure_center_ is None
+
+
 @pytest.mark.parametrize("with_exposure", [True, False])
 def test_predict_averages_the_expected_total_over_the_draws(
     with_exposure: bool,
@@ -302,6 +374,10 @@ TRUE_COEFFICIENTS = {
 }
 # δ, the training buildings' value by moments.
 TRUE_DISPERSION = 0.058
+# θ, the training buildings' slope of children per apartment on size alone:
+# the largest buildings have fewer. Given the features it is about 0, which
+# could not show that the fit finds a size effect.
+TRUE_SIZE_COEFFICIENT = -0.10
 
 
 def _real_total_feature_transformer() -> FeatureTransformer:
@@ -365,31 +441,44 @@ def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
         apartments=apartments,
         intercept=TRUE_INTERCEPT,
         coefficients=coefficients,
+        size_coefficient=TRUE_SIZE_COEFFICIENT,
         dispersion=TRUE_DISPERSION,
         rng=np.random.default_rng(0),
     )
 
     # The defaults: 4 chains of 500 warmup + 500 draws.
-    model = BayesianTotalModel(sampler=NutsSampler(), use_exposure=True).fit(
-        features, pd.Series(totals, index=features.index), apartments
-    )
+    model = BayesianTotalModel(
+        sampler=NutsSampler(), use_exposure=True, size_coefficient=True
+    ).fit(features, pd.Series(totals, index=features.index), apartments)
 
     draws = model.parameter_draws_
     posterior = pd.DataFrame(
         {
-            "true": [TRUE_INTERCEPT, *coefficients, -np.log(TRUE_DISPERSION)],
+            "true": [
+                TRUE_INTERCEPT,
+                *coefficients,
+                -np.log(TRUE_DISPERSION),
+                TRUE_SIZE_COEFFICIENT,
+            ],
             "posterior_mean": [
                 draws["total_intercept"].mean(),
                 *draws["total_coefficients"].mean(axis=0),
                 draws["total_log_inverse_dispersion"].mean(),
+                draws["total_size_coefficient"].mean(),
             ],
             "posterior_sd": [
                 draws["total_intercept"].std(),
                 *draws["total_coefficients"].std(axis=0),
                 draws["total_log_inverse_dispersion"].std(),
+                draws["total_size_coefficient"].std(),
             ],
         },
-        index=["intercept", *features.columns, "log(1/dispersion)"],
+        index=[
+            "intercept",
+            *features.columns,
+            "log(1/dispersion)",
+            "size coefficient",
+        ],
     )
     posterior["sds_off"] = (
         posterior["posterior_mean"] - posterior["true"]
@@ -398,7 +487,7 @@ def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
     print(model.diagnostics_)
 
     # Each true value within 3 posterior standard deviations of the posterior
-    # mean: a correct model fails this about 3% of the time over 12 values,
+    # mean: a correct model fails this about 3.5% of the time over 13 values,
     # while a wrong sign or a missing term is tens of deviations off.
     assert (posterior["sds_off"].abs() < 3).all()
     # The limits a fit must meet to count.

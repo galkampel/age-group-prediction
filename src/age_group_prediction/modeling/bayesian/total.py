@@ -1,7 +1,7 @@
 """Model 3's total: how many children a building has, an NB2 count fitted by NUTS.
 
 The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
-Neighborhoods are not in the model yet, nor the size coefficient.
+Neighborhoods are not in the model yet.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ COEFFICIENT_PRIOR_WIDTH = 0.25
 LOG_INVERSE_DISPERSION_PRIOR_CENTER = 3.0
 # ... and the width keeps the prior weak: a noise δ of 0.004–0.5.
 LOG_INVERSE_DISPERSION_PRIOR_WIDTH = 1.5
+# θ ~ N(0, 0.5²): weak, centered on children proportional to apartments (θ = 0).
+SIZE_COEFFICIENT_PRIOR_WIDTH = 0.5
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,6 +51,9 @@ class TotalInputs:
     # (n_rows,): log A_b; without an exposure, zeros: every building counts as
     # 1 apartment, so the offset drops out
     log_exposure: np.ndarray
+    # The training mean of log A_b, which the size term subtracts; None
+    # without the size coefficient, and then the model has no θ
+    log_exposure_center: float | None
     # β0's prior center, from the training rows
     intercept_prior_center: float
     totals: np.ndarray  # (n_rows,): C_b, the observed totals
@@ -61,6 +66,10 @@ class BayesianTotalModel(BaseAgeGroupModel):
     counting noise. Without an exposure, ``log A_b`` is 0: every building
     counts as 1 apartment, so the offset drops out. ``y`` is a Series,
     the total per row.
+
+    With ``size_coefficient``, ``log μ_b`` gains ``θ (log A_b - mean log A)``,
+    the mean over the training rows: the size's full coefficient is ``1 + θ``,
+    and θ = 0 is children proportional to apartments.
     """
 
     def __init__(
@@ -69,11 +78,13 @@ class BayesianTotalModel(BaseAgeGroupModel):
         sampler: NutsSampler,
         feature_transformer: FeatureTransformer | None = None,
         use_exposure: bool = False,
+        size_coefficient: bool = False,
     ) -> None:
         # Stored verbatim: set_params assigns attributes without re-entering here.
         self.sampler = sampler
         self.feature_transformer = feature_transformer
         self.use_exposure = use_exposure
+        self.size_coefficient = size_coefficient
 
     @staticmethod
     def pyro_model(inputs: TotalInputs) -> None:
@@ -98,6 +109,14 @@ class BayesianTotalModel(BaseAgeGroupModel):
             ),
         )
         log_mean = log_exposure + intercept + X @ coefficients
+        if inputs.log_exposure_center is not None:
+            size_coefficient = pyro.sample(
+                "total_size_coefficient", dist.Normal(0.0, SIZE_COEFFICIENT_PRIOR_WIDTH)
+            )
+            # Centered, so β0 stays the rate at a building of average size.
+            log_mean = log_mean + size_coefficient * (
+                log_exposure - inputs.log_exposure_center
+            )
         # torch's NB with r = 1/δ "failures" and success log-odds log μ - log r
         # has mean μ and variance μ (1 + μ / r) = μ (1 + δ μ).
         # The buildings are independent given the parameters: a plate.
@@ -114,7 +133,13 @@ class BayesianTotalModel(BaseAgeGroupModel):
     def fit(
         self, X: pd.DataFrame, y: pd.Series, exposure: ArrayLike | None = None
     ) -> Self:
-        """Sample β0, β and δ given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
+        """Sample β0, β, δ and, with the size coefficient, θ given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
+        # θ scales the log of the apartments, which only the exposure gives;
+        # without it θ would multiply zeros silently.
+        if self.size_coefficient and not self.use_exposure:
+            raise ValueError(
+                "the size coefficient needs the exposure (use_exposure=True)"
+            )
         # Rows are paired by position. A one-row X would broadcast its mean to
         # every total silently; Pyro's plate catches the other mismatches.
         check_consistent_length(X, y)
@@ -131,9 +156,14 @@ class BayesianTotalModel(BaseAgeGroupModel):
         if totals.ndim != 1:
             raise ValueError(f"y must be one-dimensional, got shape {totals.shape}")
         feature_transformer, X = self._fit_features(X, y)
+        log_exposure = np.log(exposure_values)
+        log_exposure_center = (
+            float(log_exposure.mean()) if self.size_coefficient else None
+        )
         inputs = TotalInputs(
             X=np.array(X, dtype=float),
-            log_exposure=np.log(exposure_values),
+            log_exposure=log_exposure,
+            log_exposure_center=log_exposure_center,
             # β0's center: the log of the rows' children per apartment.
             intercept_prior_center=float(np.log(totals.sum() / exposure_values.sum())),
             totals=totals,
@@ -148,6 +178,8 @@ class BayesianTotalModel(BaseAgeGroupModel):
         # predict follows how the model was fitted, not the current setting,
         # which set_params may change later (as CountModel).
         self.use_exposure_ = self.use_exposure
+        # predict centers new rows on it, as for the training rows.
+        self.log_exposure_center_ = log_exposure_center
         return self
 
     def predict(self, X: pd.DataFrame, exposure: ArrayLike | None = None) -> np.ndarray:
@@ -161,11 +193,20 @@ class BayesianTotalModel(BaseAgeGroupModel):
         # (n_draws,) and (n_draws, n_features)
         intercepts = self.parameter_draws_["total_intercept"]
         coefficients = self.parameter_draws_["total_coefficients"]
+        log_exposure = np.log(exposure_values)
         # log μ per draw and row, (n_draws, n_rows), as in pyro_model.
         log_mean = (
-            np.log(exposure_values)
+            log_exposure
             + intercepts[:, None]
             + coefficients @ X.to_numpy(dtype=float).T
         )
+        # As fitted, not as currently set. Centered on the training mean, not
+        # the new rows' own: a row's prediction must not depend on the rows
+        # predicted with it.
+        if self.log_exposure_center_ is not None:
+            size_coefficients = self.parameter_draws_["total_size_coefficient"]
+            log_mean += size_coefficients[:, None] * (
+                log_exposure - self.log_exposure_center_
+            )
         # The mean of μ over the draws, not μ at the mean draw.
         return np.exp(log_mean).mean(axis=0)  # (n_rows,)

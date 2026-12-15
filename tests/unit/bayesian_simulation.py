@@ -47,14 +47,20 @@ def simulate_totals(
     apartments: np.ndarray,
     intercept: float,
     coefficients: np.ndarray,
+    size_coefficient: float,
     dispersion: float,
     rng: np.random.Generator,
 ) -> np.ndarray:
-    """Each building's total, ``C_b ~ NB2(μ_b, δ)`` with ``log μ_b = log A_b + β0 + x_bᵀβ``.
+    """Each building's total, ``C_b ~ NB2(μ_b, δ)``.
 
+    ``log μ_b = log A_b + θ (log A_b - mean log A) + β0 + x_bᵀβ``, the mean
+    over these buildings, as the model centers on its training rows.
+    ``size_coefficient`` is θ (0: children proportional to apartments) and
     ``dispersion`` is δ: ``Var(C_b) = μ_b (1 + δ μ_b)``.
     """
-    mean = apartments * np.exp(intercept + features @ coefficients)
+    log_apartments = np.log(apartments)
+    size_term = size_coefficient * (log_apartments - log_apartments.mean())
+    mean = apartments * np.exp(size_term + intercept + features @ coefficients)
     # numpy's negative binomial with n = 1/δ and p = n / (n + μ) has mean μ
     # and variance μ (1 + δ μ): the model's NB2.
     inverse_dispersion = 1.0 / dispersion

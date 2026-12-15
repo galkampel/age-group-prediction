@@ -102,6 +102,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M49 | **Torch is set once, when `modeling/bayesian` is imported, to one thread and float64; only the seed is set per chain.** What can be set once is set once. One thread is also a crash guard: LightGBM, sklearn and torch each load their own OpenMP, and with LightGBM first any torch operation on several threads crashes or hangs (C1's record). `SeededTorch` seeds the CPU generator and puts the caller's random state back; nothing else. Refines M20: a fit no longer puts back the caller's thread count and default type, and nothing usable is lost (several threads crash). Probe C1b: torch work runs before and after LightGBM fits; LightGBM gained nothing from threads at 200,000 rows, so whether torch's setting reaches LightGBM stays open and does not matter at 913 rows. Not chosen: a block per computation; the setting in the notebooks. | user, 2026-12-13, C1 |
 | M50 | **The total's building terms are a `pyro.plate`, not one event**: `with pyro.plate("total_buildings", n)` around the NB2 likelihood, in place of A2's `.to_event(1)`. The log density is the same sum; the plate says that the buildings are independent given the parameters, gives one log-probability per building (C14) and checks the site's shape. Fable 5.2 checked the installed Pyro 1.9.1 and found the plate preferred, with no downside here. The plate is named by its half (`total_buildings`; the split's will be `split_buildings`), because two plates with one name in one trace raise, as in A2's joint script (the user, 2026-12-14; the joint fit left `src/`, M51). When to use a plate and when an event: §8.9. | user, 2026-12-14, C2 |
 | M51 | **Model 3 fits its two halves separately only; the joint fit is not in `src/`.** Each half's `fit` is self-contained, as the other models' are: it checks, builds the inputs, samples and sets its fitted state in one method. A joint fit would need each half to expose a step that builds its inputs and one that stores the draws (M45's `prepare` and `set_fitted`); Fable 5.2 found no way around them that is not the same two methods under another name, or a trick. The joint fit is not needed: the same posterior (M7, no shared parameter; A2: every score's paired interval held 0), 17–28% slower (A2), unused by the tuning (M35), and already written in A2's script. Model 3's `fit` is then two lines, as Model 2's. The prior check (M18) fits each half with its own `PriorSampler`, their `random_state` values apart. Replaces M45 and M35's "both ways are implemented". | user, 2026-12-14, C3 |
+| M52 | **The size coefficient θ is kept for now, and may be dropped at D3.** Given the features, the training data put θ at −0.005 (95% interval by neighborhood −0.06 to +0.05): no significant effect, about 0.07 of a child on a typical prediction, and its own uncertainty may cost the total's RMSE about +0.03 to +0.05. At D3 the total is fitted with θ at each neighborhood level (ignored, fixed effects, hierarchical); if θ's 95% interval holds 0 at every level, the session proposes removing θ (the variation and the code), by best practice and without overcomplicating, and the user decides at that stop. The term stays centered on the training mean of log(apartments). M8 is unchanged until then. | user, 2026-12-15, C5 |
 
 ## 2. Probes
 
@@ -374,7 +375,7 @@ existing pattern is planned by its implementer, and Part C's sub-tasks follow B0
 | C15 | Independent review of the package (correctness, simplicity, readability); the six slow recovery cases run once more; PR 1's text | Fable 5.2 | Fable 5.2 | the findings, each reproduced; the PR |
 | D1 | The notebook: data, Model 3's table, the prior check | Fable 5.2 | Opus 5.5 | the notebook opens; the prior figure |
 | D2 | The variations' fits, diagnostics, comparison table, MLflow logging | Fable 5.2 | Opus 5.5 | a run on 2 variations with tiny settings |
-| D3 | The run (the user clicks); the stops on results: features (M25), M10's list | Fable 5.2 | user clicks; Opus 5.5 | the comparison table; the dialogs |
+| D3 | The run (the user clicks); the stops on results: features (M25), M10's list, θ (M52) | Fable 5.2 | user clicks; Opus 5.5 | the comparison table; the dialogs |
 | D4 | The Bayesian measures, the posterior predictive figure, the sensitivity refit (M19) | Opus 5.5 | Opus 5.5 | coverage near 95% or explained |
 | E1 | The time and memory of SHAP and permutation importance for Model 3 (M30; 2^11 × 50 rows × 2,000 draws is 1.6 GB per call unless chunked) | Fable 5.2 | Opus 5.5 | the timings; the dialog |
 | E2 | Model 3 in 04: the refit check (M29), the shared views, `check_store.py` counts | Opus 5.5 | Opus 5.5 | 04 rebuilds Model 3 bit for bit |
@@ -961,12 +962,94 @@ Later prompts are printed by the session before them.
   - **Checks, each run once:** ruff (lint passed, the formatter changed nothing), mypy on the two
     files (no issue), the total's tests with `-rP` (15 passed in 25 s; the recovery case 21 s).
     pytest has no `addopts`, so the slow case runs in every full-suite run.
+- **C5 (2026-12-15, Opus 5.5).** The size coefficient θ in `BayesianTotalModel`: the setting
+  `size_coefficient` (default `False`; `fit` raises without `use_exposure`, since θ would
+  otherwise multiply zeros), `TotalInputs.log_exposure_center` (the training mean of
+  log(apartments); `None` without θ, and then no θ site), the site `total_size_coefficient`
+  with §3's prior N(0, 0.5²), and the fitted `log_exposure_center_`. `predict` adds θ (log A −
+  the training center) per draw and follows the fitted state, not the current setting. The
+  neighborhood fields of §8.4 stay for C7.
+  - **What the training data show** (observable only; `.mlflow-check/model3/c5_size_data.py`
+    → `c5_size_data.out`, checked by an independent reviewer (Fable 5.2: sound; clustered
+    standard errors, `duplicates="drop"` and a clearer name applied), run once during
+    planning, saved afterwards as it ran). Children per apartment by fifths of size: 0.86,
+    0.85, 0.92, 0.90, and 0.77 in the largest fifth (47–160 apartments). An NB2 GLM with the
+    offset and δ = 0.058: size alone θ = −0.096 (95% CI by neighborhood −0.197 to 0.006); with
+    the real total's 10 features θ = −0.005 (SE 0.023; by neighborhood −0.062 to 0.052). Given
+    the features, children are proportional to apartments; the large buildings' lower rate
+    comes with fewer 5- and 6-room apartments (correlation with size −0.19) and more new-area
+    projects (+0.13). Adding θ moves no feature coefficient by more than 0.002 and leaves the
+    intercept at −0.409, so C4's true β and β0 stay.
+  - **The user's decision (dialog): the true θ is −0.10**, the size-alone slope: plausible, and
+    about 4 posterior SDs from 0, so the case shows θ is found and told apart from
+    "proportional". Not chosen: the training fit's −0.005 (a model that never learned θ would
+    pass); −0.25 (farther from the data).
+  - **Tests** (`test_modeling_bayesian_total.py`, 19 cases): the log density against scipy
+    gains a θ = 0.3 case; the size term is centered on the training mean of log(apartments),
+    in the inputs, the fitted attribute and `predict` on rows three times as large (whose own
+    mean is larger by log 3), also after `set_params(size_coefficient=False)`; no center
+    without θ; θ without the exposure raises, an exposure passed. `simulate_totals` gains a
+    required `size_coefficient`, centered on the buildings' own mean of log(apartments), as
+    `fit` centers on its rows.
+  - **The recovery case** (fitted with θ; same buildings and seeds; 4 × (500 + 500), 25 s for
+    the file):
+
+    | Parameter | True | Posterior mean | Posterior SD | SDs off |
+    |---|---|---|---|---|
+    | intercept | −0.41 | −0.460 | 0.029 | −1.70 |
+    | ses | 0.03 | 0.063 | 0.016 | +2.06 |
+    | median_age | −0.06 | −0.037 | 0.019 | +1.26 |
+    | avg_household_size | 0.49 | 0.518 | 0.020 | +1.44 |
+    | 4_rooms_share | 0.03 | −0.002 | 0.015 | −2.22 |
+    | 5_rooms_share | 0.08 | 0.057 | 0.017 | −1.37 |
+    | 6_rooms_share | 0.08 | 0.023 | 0.028 | −2.07 |
+    | n_daycares_500m | −0.01 | −0.024 | 0.013 | −1.16 |
+    | school_status_existing | 0.10 | 0.166 | 0.027 | +2.47 |
+    | school_status_planned | −0.02 | 0.011 | 0.036 | +0.87 |
+    | project_type_new_area | 0.27 | 0.307 | 0.023 | +1.62 |
+    | log(1/δ) | 2.847 | 2.819 | 0.076 | −0.37 |
+    | θ | −0.10 | −0.122 | 0.022 | −1.02 |
+
+    Diagnostics: worst R-hat 1.0032, smallest effective sample size 1,342, 0 divergences.
+  - **Reading.** Every value is within 3 posterior SDs (M48), and the diagnostics meet M22's
+    limits. θ is learned from the data: its posterior SD is 0.022 against the prior's 0.5, and
+    its mean is 5.6 SDs from 0. As a group the gaps are larger than C4's: the sum of squared SDs
+    off is 33.9 against 14.5 at C4, with 13 expected. The parameters are correlated, so that
+    sum spreads much wider than for independent ones: the intercept moved down while the
+    uncentered indicators moved up, one shift of correlated parameters rather than many. The
+    simulated totals differ from C4's (other means, the same seed). One seed cannot tell this
+    from a small sampler effect; C15 runs every recovery case again. The 3-SD rule alone would also pass a θ left at its prior; the
+    log-density test guards that.
+  - **The user's follow-up questions** (answers verified by Fable 5.2):
+    - **Center on the median, since the apartments are skewed?** The center changes no
+      prediction and not θ: moving it only shifts β0, by θ × 0.074 for the median. The log
+      removes most of the skew: the middle 90% of buildings spans 14 apartments below and 68
+      above the median on the raw scale, 0.56 and 1.12 on the log scale, and the mean–median
+      gap shrinks from 23% (40.5 against 33) to 7% (the geometric mean 35.5 against 33). The
+      mean keeps β0 and θ nearly uncorrelated (about −0.15; about −0.3 at the median; exactly 0
+      only at the NB2-weighted mean, about 39 apartments); neither matters to NUTS here. **The
+      user: keep the mean.**
+    - **How big is the effect, and does it help?** Not significant given the features (−0.005,
+      interval −0.06 to +0.05). It moves a typical prediction by ±0.24% (about 0.07 of a child;
+      0.9 at most, on the 160-apartment building); the shift itself changes the total's RMSE
+      by about 0.01 (at most 0.1–0.2), while the fitted θ's own uncertainty (SD about 0.025)
+      costs about +0.03 to +0.05. Its value is as a test of "proportional to size". **The
+      user: keep it for now, and consider dropping it at D3 if it is still not significant
+      (M52).**
+  - **Reviews (Fable 5.2):** the plan (sound; applied: the raise test's `match=` with an
+    exposure passed, the 13-value count of the rule's 3.5%, the `fit` docstring, the log of the
+    exposure taken once; θ's posterior SD in the reading) and the code before the checks (no
+    correctness error; every new line of `total.py` caught by a named mutation; one line
+    restored to its three-line form for the formatter).
+  - **Checks, each run once:** ruff (lint passed; the formatter rewrapped two files), mypy on
+    the three files (no issue), the total's tests with `-rP` (19 passed in 25.7 s), the
+    contract test (27 passed in 5.0 s).
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. Next: C5. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. Next: C6. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
