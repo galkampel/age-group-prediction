@@ -15,10 +15,12 @@ import pyro.distributions as dist
 import torch
 from numpy.typing import ArrayLike
 from scipy.special import softmax
+from sklearn.base import clone
 from sklearn.utils.validation import check_consistent_length, check_is_fitted
 
 from ...feature_engineering import FeatureTransformer
 from ..base import BaseAgeGroupModel
+from .neighborhood_effect import NeighborhoodEffect
 from .sampling import NutsSampler
 
 __all__ = ["BayesianCohortProbabilityModel", "ProbabilityInputs"]
@@ -41,13 +43,18 @@ LOG_CONCENTRATION_PRIOR_WIDTH = 1.5
 
 @dataclass(frozen=True, kw_only=True)
 class ProbabilityInputs:
-    """Everything ``pyro_model`` reads: numpy arrays only.
+    """Everything ``pyro_model`` reads: numpy arrays and the fitted neighborhood effect.
 
     No tensor, so a joblib worker unpickles it without loading torch before
     LightGBM.
     """
 
     X: np.ndarray  # (n_rows, n_features): w_b, the features
+    # The fitted neighborhood effect; None when neighborhoods are ignored
+    neighborhood_effect: NeighborhoodEffect | None
+    # (n_rows,): each building's neighborhood index j[b], 0 … J - 1; None
+    # when neighborhoods are ignored
+    neighborhood_indices: np.ndarray | None
     # (n_cohorts - 1,): γ0's prior centers, log(n_k / n_reference) from the
     # training rows, one per free cohort
     intercept_prior_centers: np.ndarray
@@ -74,6 +81,16 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
     ``reference_cohort`` names y's column whose logit is 0 (required: it is
     part of the model, and must not depend on the columns' order). An exposure
     is ignored.
+
+    With ``neighborhood_effect``, each free cohort's logit gains
+    ``v_j[b],k = σ_v,k z_j[b],k``, the effect of building b's neighborhood
+    j[b] on cohort k's log-odds against the reference, so it shifts the
+    expected shares, not ξ. σ_v,k, one per free cohort, is the spread between
+    neighborhoods: learned at the hierarchical level, fixed at 1 at the
+    fixed-effects level (the effect's ``level``). ``neighborhood_column``
+    names X's column of neighborhood ids. That column is read as labels and
+    kept out of the features, also when neighborhoods are ignored, so one X
+    serves every variation.
     """
 
     def __init__(
@@ -82,11 +99,15 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
         sampler: NutsSampler,
         reference_cohort: str,
         feature_transformer: FeatureTransformer | None = None,
+        neighborhood_effect: NeighborhoodEffect | None = None,
+        neighborhood_column: str | None = None,
     ) -> None:
         # Stored verbatim: set_params assigns attributes without re-entering here.
         self.sampler = sampler
         self.reference_cohort = reference_cohort
         self.feature_transformer = feature_transformer
+        self.neighborhood_effect = neighborhood_effect
+        self.neighborhood_column = neighborhood_column
 
     @staticmethod
     def pyro_model(inputs: ProbabilityInputs) -> None:
@@ -121,6 +142,15 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
         # (n_rows, n_cohorts - 1); then the reference's logit 0 appended last,
         # as its column is in the counts, (n_rows, n_cohorts).
         free_logits = intercepts + X @ coefficients
+        if inputs.neighborhood_effect is not None:
+            # Sampled here, outside the buildings' plate: a neighborhood's
+            # effect is shared by its buildings. One value per free cohort,
+            # (n_rows, n_cohorts - 1): v_j[b],k per building, added to that
+            # cohort's log-odds.
+            free_logits = free_logits + inputs.neighborhood_effect.pyro_effects(
+                torch.as_tensor(inputs.neighborhood_indices),
+                effect_shape=(n_free_cohorts,),
+            )
         cohort_logits = torch.cat((free_logits, torch.zeros(n_rows, 1)), dim=-1)
         shares = torch.softmax(cohort_logits, dim=-1)  # (n_rows, n_cohorts): p_b
         # The buildings are independent given the parameters: a plate. One
@@ -142,7 +172,21 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
     def fit(
         self, X: pd.DataFrame, y: pd.DataFrame, exposure: ArrayLike | None = None
     ) -> Self:
-        """Sample γ0, γ and ξ given the rows of ``X`` and their cohort counts ``y``; ``exposure`` is ignored."""
+        """Sample γ0, γ, ξ and, with the effect, z and (if learned) σ_v given the rows of ``X`` and their cohort counts ``y``; ``exposure`` is ignored."""
+        if self.neighborhood_effect is not None:
+            # Without a column there are no ids to learn the effects from.
+            if self.neighborhood_column is None:
+                raise ValueError(
+                    "the neighborhood effect needs neighborhood_column, "
+                    "the column of X with the neighborhood ids"
+                )
+            # The effect names its parameters after its step: another step's
+            # effect would be fitted and stored under that step's names.
+            if self.neighborhood_effect.step != "probability":
+                raise ValueError(
+                    "the probability step's neighborhood effect needs "
+                    f"step='probability', got {self.neighborhood_effect.step!r}"
+                )
         # Rows are paired by position. A one-row X would broadcast its shares
         # to every building silently.
         check_consistent_length(X, y)
@@ -177,9 +221,26 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
             raise ValueError(
                 f"no child is observed in cohorts {without_a_child}; drop them from y"
             )
+        neighborhood_effect: NeighborhoodEffect | None = None
+        neighborhood_indices: np.ndarray | None = None  # (n_rows,)
+        if self.neighborhood_column is not None:
+            neighborhood_ids = X[self.neighborhood_column]  # (n_rows,)
+            # The ids are labels, not a feature: an integer id would otherwise
+            # enter the matrix product as a number.
+            X = X.drop(columns=self.neighborhood_column)
+            if self.neighborhood_effect is not None:
+                # A copy, so the setting stays unfitted, as the transformer's.
+                neighborhood_effect = clone(self.neighborhood_effect).fit(
+                    neighborhood_ids
+                )
+                neighborhood_indices = neighborhood_effect.get_neighborhood_indices(
+                    neighborhood_ids
+                )
         feature_transformer, X = self._fit_features(X, y)
         inputs = ProbabilityInputs(
             X=np.array(X, dtype=float),
+            neighborhood_effect=neighborhood_effect,
+            neighborhood_indices=neighborhood_indices,
             # γ0's centers: each free cohort's children against the reference's.
             intercept_prior_centers=np.log(
                 children_per_cohort[:-1] / children_per_cohort[-1]
@@ -198,14 +259,31 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
         self.cohorts_ = cohorts
         self.free_cohorts_ = free_cohorts
         self.reference_cohort_ = self.reference_cohort
+        # As fitted too: predict reads the ids from this column.
+        self.neighborhood_effect_ = neighborhood_effect
+        self.neighborhood_column_ = self.neighborhood_column
         return self
 
     def predict(
         self, X: pd.DataFrame, exposure: ArrayLike | None = None
     ) -> pd.DataFrame:
-        """E[p_b,k] for each row of ``X``: each cohort's expected share averaged over the draws; ``exposure`` is ignored."""
+        """E[p_b,k] for each row of ``X``: each cohort's expected share averaged over the draws; ``exposure`` is ignored.
+
+        A neighborhood not seen at fit follows the neighborhood effect's own
+        rule (its ``unseen_neighborhoods``).
+        """
         check_is_fitted(self)
-        # By name, in the fitted order: the coefficients are matched by position.
+        # Each row's neighborhood effect per draw and free cohort,
+        # (n_draws, n_rows, n_cohorts - 1); None when the model was fitted
+        # without one. The ids are read from the column the model was fitted
+        # with, not the current setting.
+        neighborhood_effects = None
+        if self.neighborhood_effect_ is not None:
+            neighborhood_effects = self.neighborhood_effect_.predict_draws(
+                self.parameter_draws_, X[self.neighborhood_column_]
+            )
+        # By name, in the fitted order: the coefficients are matched by
+        # position, and the id column, not among the names, is left out.
         features = self._transform_features(X)[self.feature_names_].to_numpy(
             dtype=float
         )
@@ -217,6 +295,10 @@ class BayesianCohortProbabilityModel(BaseAgeGroupModel):
         # matrix product per draw, and each draw's intercepts are added to
         # every row.
         free_logits = features @ coefficients + intercepts[:, None, :]
+        if neighborhood_effects is not None:
+            # v_j[b],k per draw, row and free cohort, before the softmax, as
+            # in pyro_model.
+            free_logits += neighborhood_effects
         # The reference's logit 0 appended last, as in pyro_model, (n_draws, n_rows, n_cohorts).
         reference_logits = np.zeros((*free_logits.shape[:2], 1))
         cohort_logits = np.concatenate((free_logits, reference_logits), axis=-1)

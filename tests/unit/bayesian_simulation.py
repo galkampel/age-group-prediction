@@ -83,6 +83,7 @@ def simulate_cohort_counts(
     totals: np.ndarray,
     intercepts: np.ndarray,
     coefficients: np.ndarray,
+    neighborhood_effects: np.ndarray,
     concentration: float,
     rng: np.random.Generator,
 ) -> np.ndarray:
@@ -90,11 +91,13 @@ def simulate_cohort_counts(
 
     ``features`` is (n, P); ``totals`` the buildings' numbers of children,
     integers, (n,); ``intercepts`` γ0, (K - 1,), and ``coefficients`` γ,
-    (P, K - 1), one per free cohort; ``concentration`` is ξ. The free
-    cohorts' columns come first and the reference cohort's, logit 0, last.
+    (P, K - 1), one per free cohort; ``neighborhood_effects`` is each
+    building's v_j[b],k, (n, K - 1) (zeros: no neighborhood effect);
+    ``concentration`` is ξ. The free cohorts' columns come first and the
+    reference cohort's, logit 0, last.
     """
     # Each free cohort's log-odds against the reference, (n, K - 1): G_b,k
-    free_logits = intercepts + features @ coefficients
+    free_logits = intercepts + features @ coefficients + neighborhood_effects
     # The reference's logit 0 appended last, (n, K)
     cohort_logits = np.column_stack((free_logits, np.zeros(len(features))))
     expected_shares = softmax(cohort_logits, axis=1)  # (n, K): p_b

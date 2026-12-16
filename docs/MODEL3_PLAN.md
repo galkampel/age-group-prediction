@@ -111,6 +111,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M58 | **At the fixed-effects level `unseen_neighborhoods="drawn"` raises at fit**; `"error"` (the default) and `"zero"` (M11's "no adjustment") are allowed. Unpooled effects carry their estimation noise: one draw's values spread about $\sqrt{0.12^2 + 0.12^2 + 0.12^2} \approx 0.21$ across neighborhoods, against the real 0.12, so a borrowed effect would give an unseen neighborhood too wide an interval. Not chosen: "drawn" at both levels, documented. | user, 2026-12-16, C8 |
 | M59 | **`NutsSampler` gains `full_mass: bool = False` (Pyro's name), and every fixed-effects fit passes `full_mass=True`**, with the usual 500 + 500 (M20 unchanged). At the fixed-effects level the intercept and the six neighborhood-level coefficients trade off against the free effects, along directions only the priors pin. Pyro's default diagonal mass matrix then barely moves along them: in C8's recovery case the worst R-hat was 1.108 and the smallest ESS 31. Probe C8 (`c8_dense_mass_probe.py`, one run): a dense mass matrix met every limit (worst R-hat 1.0067 on the dispersion, ESS 1,550, 0 divergences, 162 s against 101 s) with the same recovery results; with 1500 warmup steps, 1.0006 and 2,503 in 189 s. On the hierarchical fit it was 5 times slower (575 s against 111 s) and missed R-hat (σ_u 1.0116), since a fixed matrix cannot follow the funnel of a learned spread: so a setting, not the default. Not chosen: the model switching the sampler by itself; 1500 warmup steps for fixed effects. The user keeps the fixed-effects level in any case. | user, 2026-12-16, C8 |
 | M60 | **The probability step's reference cohort is elementary, named by a required setting `reference_cohort`** (no default: the reference is part of the model and must not depend on y's column order). Elementary is the largest cohort (38.3%) and the middle of the lifecycle, so kindergarten and high school read as younger and older contrasts against it: in A2's fit, converted, median age −0.15 / +0.14, new area +0.27 / −0.31, planned school +0.20 / −0.34. Predictions are practically unchanged: any reference gives the same set of shares, and only the weak prior's contrasts move. `fit` puts the reference's column last inside the fit only, so `pyro_model` appends its 0 score last; `predict` returns y's columns in y's order. High school had been the reference only because it was y's last column. Not chosen: the last column by default; high school. | user, 2026-12-16, C9 |
+| M61 | **The probability step's fixed-effects fits use 1,500 warmup steps with the dense mass matrix**: `NutsSampler(full_mass=True, n_warmup=1500)`; the total's keep 500 (refines M59). NUTS learns the dense matrix from the warmup's last window, 200 draws at 500 steps (Pyro 1.9.1's windows 75 \| 25, 50, 100, 200 \| 50) and 1,000 at 1,500; the split's fixed-effects fit has 327 parameters (149 neighborhoods × 2 free cohorts + 29), the total's 161. Probe C10 (`c10_dense_warmup_probe.py`, one run, on the recovery case's data): 500 steps met every limit but at worst R-hat 1.0066 (ESS 1,497, 1,255 s); 1,500 steps 1.0018 (ESS 1,534, 1,399 s, 11% more), the same recovery. Not chosen: 500 steps, a thin margin before 1.01 from a covariance of rank at most 199. | user, 2026-12-16, C10 |
 
 ## 2. Probes
 
@@ -1542,11 +1543,141 @@ Later prompts are printed by the session before them.
     - The new test file with `-rP`: 11 passed in 53 s (`.mlflow-check/model3/c9_probability_tests.out`).
     - The contract test: 32 passed in 4.4 s.
 
+- **C10 (2026-12-16, Opus 5.5).** The probability step's two neighborhood levels:
+  `BayesianCohortProbabilityModel` takes the settings `neighborhood_effect` (a
+  `NeighborhoodEffect` with `step="probability"`, or `None`) and `neighborhood_column`; each free
+  cohort's logit gains $v_{j[b],k} = \sigma_{v,k} z_{j[b],k}$. `ProbabilityInputs` gains
+  `neighborhood_effect` (fitted) and `neighborhood_indices` (n,), and the model the fitted
+  attributes `neighborhood_effect_` and `neighborhood_column_`. The neighborhood component and
+  the total are unchanged.
+  - **The model** (the user asked for the equations before the code):
+
+    $$G_{b,k} = \gamma_{0,k} + w_b^\top\gamma_k + v_{j[b],k}\ \ (k = \mathrm{kg}, \mathrm{hs}),\qquad G_{b,\mathrm{el}} = 0,\qquad v_{j,k} = \sigma_{v,k}\,z_{j,k},\quad z_{j,k} \sim \mathcal N(0, 1)$$
+
+    σ_v ~ HalfNormal(0.5) per free cohort (hierarchical) or 1 (fixed effects). The effect moves
+    the free logits only, $p_{b,k}/p_{b,\mathrm{el}} = e^{\gamma_{0,k} + w_b^\top\gamma_k}\,e^{v_{j[b],k}}$:
+    the expected shares, never ξ.
+  - **What each method does** ($n$ rows, $J$ neighborhoods, $K - 1 = 2$ free cohorts, $D$ draws):
+    - **`fit`:** raises first on an effect without a column, or on one whose `step` is not
+      `"probability"`; then C9's y checks. With a column it reads the ids and drops the column at
+      every level; with an effect it fits a clone on the ids and maps each building to its index.
+      Both new attributes are set with the others, after the sampling.
+    - **`pyro_model`:** adds `pyro_effects(indices, effect_shape=(K − 1,))`, (n, K − 1), to the
+      free logits, outside the buildings' plate, before the reference's 0 and the softmax.
+    - **`predict`:** adds `predict_draws(parameter_draws_, X[neighborhood_column_])`,
+      (D, n, K − 1), to the free logits per draw before the softmax; an unseen neighborhood
+      follows the component's rule. It drops no column: `feature_names_` leave the id out.
+  - **The user's decisions (dialog):**
+    - **What the real buildings show, explained before the recovery cases.** A2's hierarchical
+      split put σ_v at 0.031 and 0.022 (high school the reference then; about 0.02–0.04 under
+      elementary), intervals 0.001–0.08; P2 found no neighborhood share in the split's errors. A
+      neighborhood's ~208 children know its log-odds to about ±0.19 (kindergarten,
+      $\sqrt{(1/57 + 1/80) \times 1.2}$; ±0.18 high school), so a spread of 0.03 keeps about 2%
+      of what a neighborhood shows and cannot be told from 0.
+    - **The true σ_v: 0.20 for both free cohorts.** The user asked for best practice, data-driven
+      and not too strict; the priors are unchanged (the true value is the simulated city's). 0.20
+      is typical under the prior (its 31st percentile; 0.03 is at its 5th) and matches the real
+      data's resolution, so each neighborhood is pulled about halfway to 0, as in C7. About 7
+      times what the real buildings show, said in the test's comment.
+    - **The pass rules, per cohort (C7's and C8's):** each single value within 3 posterior SDs
+      (M48); per free cohort at both levels at least 90% of the 149 true effects inside their 95%
+      intervals and a correlation of the posterior means with the truth above 0.3; hierarchical:
+      each σ_v more than 3 posterior SDs above 0; fixed effects: no σ among the draws; M22's
+      limits. A correct model fails a case about 9–10% of the time (about 8% from the 3-SD rule,
+      about 1% per cohort from coverage).
+    - **The dense mass matrix's warmup: a probe first, then 1,500 steps (M61).** Fable's plan
+      review found that at 500 steps Pyro learns the dense matrix from 200 draws for 327
+      parameters. Probe `c10_dense_warmup_probe.py` → `c10_dense_warmup.out` (the recovery case's
+      data; checked by Fable 5.2; run once):
+
+      | Fixed effects, dense | Time | Worst R-hat | Smallest ESS | Divergences | Largest SDs off | Coverage kg / hs | Correlation kg / hs |
+      |---|---|---|---|---|---|---|---|
+      | 500 warmup | 1,255 s | 1.0066 | 1,497 | 0 | 1.59 | 0.980 / 0.980 | 0.604 / 0.647 |
+      | 1,500 warmup | 1,399 s | 1.0018 | 1,534 | 0 | 1.64 | 0.980 / 0.973 | 0.606 / 0.645 |
+
+      Both met the limits; 1,500 steps for the margin, at 11% more time.
+  - **Tests** (`tests/unit/test_modeling_bayesian_probability.py`, 24 cases, +13):
+    - the log density against scipy, parametrized ignored / with the effect (σ_v (2,) and z
+      (3, 2), σ_v different per cohort so a swapped axis shows);
+    - the id column never enters the design matrix, with and without an effect (integer ids
+      20, 10, 30, whose indices differ from them);
+    - fit hands the sampler each row's index and a fitted copy, the setting left unfitted;
+      without an effect the sampler gets `None`;
+    - the two settings' errors;
+    - predict adds each row's effect per draw before the softmax, rows summing to 1, unchanged
+      after `set_params` clears both settings;
+    - an unseen neighborhood under `"zero"` gets the features' shares at both levels, the seen
+      rows keep σ z or z, rows summing to 1;
+    - a failed refit leaves the effect as it was, on reordered ids;
+    - the three slow recovery cases on shared helpers (`_real_buildings`, `_simulated_y`,
+      `_intercepts_coefficients_and_concentration`, `_neighborhood_case`,
+      `_coverage_and_correlation_of_the_effects`, matched by id and by cohort name).
+      `simulate_cohort_counts` gains a required `neighborhood_effects` (n, K − 1).
+  - **The recovery cases** (C9's 913 buildings in 149 neighborhoods, their own numbers of
+    children, true values as C9, true $v_{j,k} = 0.20\,z_{j,k}$ by sorted id, seed 0; 4 chains
+    of 500 draws). The neighborhood-level coefficients and the intercepts (posterior SD):
+
+    | Parameter | True kg / hs | C9 (ignored) SD kg / hs | Hierarchical: mean, SD, SDs off kg / hs | Fixed effects: mean, SD, SDs off kg / hs |
+    |---|---|---|---|---|
+    | intercept | −0.66 / 0.23 | 0.049 / 0.043 | −0.613, 0.072, +0.65 / 0.367, 0.064, +2.13 | −0.581, 0.174, +0.46 / 0.247, 0.173, +0.10 |
+    | ses | 0.01 / 0.02 | 0.025 / 0.023 | 0.026, 0.039, +0.41 / 0.076, 0.033, +1.68 | 0.041, 0.104, +0.30 / 0.077, 0.108, +0.52 |
+    | median_age | −0.15 / 0.14 | 0.029 / 0.025 | −0.184, 0.046, −0.74 / 0.121, 0.039, −0.48 | −0.145, 0.121, +0.04 / 0.134, 0.125, −0.05 |
+    | school_status_planned | 0.20 / −0.34 | 0.052 / 0.050 | 0.167, 0.080, −0.41 / −0.343, 0.069, −0.05 | 0.098, 0.179, −0.57 / −0.179, 0.179, +0.90 |
+    | project_type_new_area | 0.27 / −0.31 | 0.034 / 0.031 | 0.235, 0.043, −0.82 / −0.346, 0.038, −0.96 | 0.254, 0.053, −0.31 / −0.284, 0.050, +0.52 |
+    | log ξ | 5.075 | 0.234 | 4.921, 0.178, −0.87 | 5.044, 0.194, −0.16 |
+    | σ_v | 0.20 / 0.20 | — | 0.211, 0.025, +0.45 / 0.176, 0.025, −0.98 | — (not a parameter) |
+
+    | Neighborhood effects | Coverage kg / hs | Mean 95% width kg / hs | Correlation kg / hs |
+    |---|---|---|---|
+    | hierarchical | 0.946 / 0.913 | 0.61 / 0.52 | 0.679 / 0.654 |
+    | fixed effects | 0.980 / 0.973 | 1.21 / 1.13 | 0.606 / 0.645 |
+
+    - **Diagnostics:** hierarchical worst R-hat 1.0067, smallest ESS 682, 0 divergences; fixed
+      effects (`NutsSampler(full_mass=True, n_warmup=1500)`) 1.0018, 1,534, 0 (the probe's
+      1,500-step arm to the last digit). C9's case reproduced C9's table to the last digit.
+  - **Reading.**
+    - **All rules pass in both cases, per cohort.** Largest gaps: high school's intercept +2.13
+      SDs (hierarchical) and kindergarten's 4-room share +1.64 (fixed effects).
+    - **σ_v is found:** 0.211 and 0.176 against 0.20, 8.6 and 7.1 posterior SDs above 0 (6–9
+      expected), against a prior SD of 0.30.
+    - **The effects are found:** correlations 0.65–0.68 hierarchical and 0.61–0.65 fixed
+      (0.55–0.7 expected). High school's hierarchical coverage, 0.913, is close to the rule (14
+      misses of 149 allowed, 13 occurred); the expected miss count is 7.5, so a value this low
+      happens a few percent of the time.
+    - **M11's cost, measured for the split:** at the fixed-effects level the intercepts and the
+      neighborhood-level coefficients have posterior SDs 3.4–5.0 times C9's; the building-level
+      room shares and interactions 1.1–1.2 times, project type 1.6 times, ξ 0.8 times. At the
+      hierarchical level the intercepts and neighborhood-level coefficients are 1.4–1.6 times
+      C9's, as at C7.
+    - **Time:** the fixed-effects fit took about 23 minutes with its chains in parallel, against
+      about 4 for the hierarchical one: D3's time estimates must count it.
+  - **Reviews (Fable 5.2).**
+    - **The plan:** sound on shapes, Pyro usage and the tests; must-fix: the dense matrix's
+      warmup at 327 parameters (the probe above). Applied: the corrected expectations (31st
+      percentile, ±0.18 for high school, correlation 0.55–0.7, σ_v 6–9 SDs), the failure rate
+      in the tests' comments, the predict test at one level (the unseen test covers both), the
+      cohorts matched by name, the docstrings and §8.5's `neighborhood_column_`.
+    - **The code, the tests and the probe, before any run:** no must-fix. 15 mutations, all
+      caught (the effect removed or on one cohort, either check removed, the column not dropped
+      or dropped only with an effect, no clone, indices by sorted id, the attribute set before
+      the sampling, the effect not added or added as its mean in predict, the current setting
+      read in predict). C9's simulated counts byte-identical after the refactor. Applied: the
+      fixed-effects case's failure rate, a comment's children count (~210), §8.5.
+  - **Checks, each run once:**
+    - ruff: lint passed; the formatter rewrapped the test file and the probe. (The first call
+      passed the four paths as one string in zsh and checked nothing; it was repeated with the
+      paths listed.)
+    - mypy on the subpackage, the helper, the test file and the probe: 8 files, no issue.
+    - The probe: 1,255 s and 1,399 s for its two fits.
+    - The probability tests with `-rP`: 24 passed in 1,721 s
+      (`.mlflow-check/model3/c10_probability_tests.out`).
+    - The contract test: 32 passed in 5.0 s.
+
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). C7 is done: the hierarchical total, its id column read and dropped by the total itself, and its recovery case (σ_u and the neighborhoods' effects found). C8 is done: the fixed-effects level (σ fixed at 1, M57; "drawn" refused, M58), fitted with a dense mass matrix, a new sampler setting (M59). C9 is done: the probability step with neighborhoods ignored, elementary its reference by a required setting (M60), its recovery case passed. Next: C10. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). C7 is done: the hierarchical total, its id column read and dropped by the total itself, and its recovery case (σ_u and the neighborhoods' effects found). C8 is done: the fixed-effects level (σ fixed at 1, M57; "drawn" refused, M58), fitted with a dense mass matrix, a new sampler setting (M59). C9 is done: the probability step with neighborhoods ignored, elementary its reference by a required setting (M60), its recovery case passed. C10 is done: the probability step's two neighborhood levels, both recovery cases passed per cohort, its fixed-effects fits with 1,500 warmup steps (M61). Next: C11. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -1611,7 +1742,7 @@ element is NaN (a chain that never moved has a NaN R-hat). The notebook marks a 
 | `n_chains` | 4 | M20; 1 in the unit tests (M32) |
 | `n_warmup` | 500 | M20 |
 | `n_draws` | 500 | M20 |
-| `full_mass` | `False` | M59: a dense mass matrix, for the fixed-effects level only |
+| `full_mass` | `False` | M59: a dense mass matrix, for the fixed-effects level only; the probability step's fixed-effects fits also take `n_warmup=1500` (M61) |
 | `random_state` | 0 | chain *c* is seeded `random_state + c` (M36); an integer, never `None`: a fit must be reproducible (M29) |
 
 - `sample(pyro_model, *model_args) -> tuple[dict[str, np.ndarray], NutsDiagnostics]`: runs
@@ -1745,7 +1876,7 @@ only the last). An exposure is ignored.
 Settings: `sampler`, `reference_cohort` (required, M60), `feature_transformer`,
 `neighborhood_effect`, `neighborhood_column`, as the total's. Fitted attributes:
 `parameter_draws_`, `diagnostics_`, `feature_transformer_`, `feature_names_`,
-`neighborhood_effect_`, as the total's, `cohorts_` (y's columns, for `predict`'s frame),
+`neighborhood_effect_`, `neighborhood_column_`, as the total's, `cohorts_` (y's columns, for `predict`'s frame),
 `free_cohorts_` (the draws' cohort axis in order: y's columns without the reference, as
 `feature_names_` labels the coefficients) and `reference_cohort_`.
 
