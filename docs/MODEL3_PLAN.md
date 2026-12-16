@@ -110,6 +110,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M57 | **The fixed-effects level is the setting `level` of `NeighborhoodEffect`**: `"hierarchical"` (the default, σ learned) or `"fixed_effects"` (σ the module constant `FIXED_EFFECTS_SCALE = 1.0`, M17; no σ site, $u_j = z_j \sim \mathcal N(0, 1^2)$). The two levels share every other line; the total needs no change. At 6 buildings a neighborhood keeps about 0.985 of what its buildings show, against about 0.49 under a learned σ ≈ 0.12. Not chosen: `level` without a default; a switch `learn_scale`. | user, 2026-12-16, C8 |
 | M58 | **At the fixed-effects level `unseen_neighborhoods="drawn"` raises at fit**; `"error"` (the default) and `"zero"` (M11's "no adjustment") are allowed. Unpooled effects carry their estimation noise: one draw's values spread about $\sqrt{0.12^2 + 0.12^2 + 0.12^2} \approx 0.21$ across neighborhoods, against the real 0.12, so a borrowed effect would give an unseen neighborhood too wide an interval. Not chosen: "drawn" at both levels, documented. | user, 2026-12-16, C8 |
 | M59 | **`NutsSampler` gains `full_mass: bool = False` (Pyro's name), and every fixed-effects fit passes `full_mass=True`**, with the usual 500 + 500 (M20 unchanged). At the fixed-effects level the intercept and the six neighborhood-level coefficients trade off against the free effects, along directions only the priors pin. Pyro's default diagonal mass matrix then barely moves along them: in C8's recovery case the worst R-hat was 1.108 and the smallest ESS 31. Probe C8 (`c8_dense_mass_probe.py`, one run): a dense mass matrix met every limit (worst R-hat 1.0067 on the dispersion, ESS 1,550, 0 divergences, 162 s against 101 s) with the same recovery results; with 1500 warmup steps, 1.0006 and 2,503 in 189 s. On the hierarchical fit it was 5 times slower (575 s against 111 s) and missed R-hat (σ_u 1.0116), since a fixed matrix cannot follow the funnel of a learned spread: so a setting, not the default. Not chosen: the model switching the sampler by itself; 1500 warmup steps for fixed effects. The user keeps the fixed-effects level in any case. | user, 2026-12-16, C8 |
+| M60 | **The probability step's reference cohort is elementary, named by a required setting `reference_cohort`** (no default: the reference is part of the model and must not depend on y's column order). Elementary is the largest cohort (38.3%) and the middle of the lifecycle, so kindergarten and high school read as younger and older contrasts against it: in A2's fit, converted, median age −0.15 / +0.14, new area +0.27 / −0.31, planned school +0.20 / −0.34. Predictions are practically unchanged: any reference gives the same set of shares, and only the weak prior's contrasts move. `fit` puts the reference's column last inside the fit only, so `pyro_model` appends its 0 score last; `predict` returns y's columns in y's order. High school had been the reference only because it was y's last column. Not chosen: the last column by default; high school. | user, 2026-12-16, C9 |
 
 ## 2. Probes
 
@@ -247,9 +248,9 @@ $$
 **The split: which cohorts.**
 
 $$
-G_{b,k} = \gamma_{0,k} + w_b^\top\gamma_k + v_{j[b],k}\ \ (k = \mathrm{kg}, \mathrm{el}),
+G_{b,k} = \gamma_{0,k} + w_b^\top\gamma_k + v_{j[b],k}\ \ (k = \mathrm{kg}, \mathrm{hs}),
 \qquad
-G_{b,\mathrm{hs}} = 0,
+G_{b,\mathrm{el}} = 0,
 \qquad
 p_{b,k} = \frac{e^{G_{b,k}}}{\sum_l e^{G_{b,l}}}
 $$
@@ -260,7 +261,7 @@ $$
 \mathrm{Var}(C_{b,k} \mid C_b) = C_b\,p_{b,k}(1 - p_{b,k})\,\frac{C_b + \xi}{1 + \xi}
 $$
 
-- $G_{b,k}$: one score per cohort; high school is the reference, since only differences matter.
+- $G_{b,k}$: one score per cohort; elementary is the reference, since only differences matter (M60: the largest cohort and the middle of the lifecycle; high school until C9).
 - $v_{j,k}$: the neighborhood's adjustment of the shares, the same three levels as $u_j$.
 - $\xi$: how closely a building follows its expected shares; a large $\xi$ is a plain multinomial.
 
@@ -277,7 +278,7 @@ prior predictive check (§6, A1); "5%–95%" is the prior's own range.
 | Parameter | Prior | Source |
 |---|---|---|
 | $\beta_0$ | $\mathcal N(\log(\sum_b C_b / \sum_b A_b),\ 0.5^2)$; −0.17 on training | training: 0.84 children per apartment. Width changed from 1: a citywide rate of 0.37–1.9 (5%–95%) is what real cities show, and still about 30 times wider than the data will pin down |
-| $\gamma_{0,k}$ | $\mathcal N(\log(n_k / n_{\mathrm{hs}}),\ 0.5^2)$; −0.23, +0.11 | training: the children's shares 27.3 / 38.3 / 34.4%. Width changed from 1: a kindergarten share of 0.13–0.48 |
+| $\gamma_{0,k}$ | $\mathcal N(\log(n_k / n_{\mathrm{el}}),\ 0.5^2)$; −0.34 (kg), −0.11 (hs) | training: the children's shares 27.3 / 38.3 / 34.4%. Width changed from 1: a kindergarten share of 0.13–0.48 (0.14–0.46 against elementary, M60) |
 | $\beta$, $\gamma_k$ | $\mathcal N(0, 0.25^2)$ | weak. Width changed from 0.5: with 10 and 13 features the joint spread between buildings is 0.56 and 0.77 on the log scale, against an observed spread of about 0.65 |
 | $\theta$ | $\mathcal N(0, 0.5^2)$ | weak, centered on "proportional to size" |
 | $\delta$ | $\log(1/\delta) \sim \mathcal N(3, 1.5^2)$ | center changed from 2 to the training value by moments (0.058; $e^{-3} = 0.05$), the width left weak: 0.004–0.5 |
@@ -1378,11 +1379,174 @@ Later prompts are printed by the session before them.
       195 s, the probe's dense numbers to the last digit), the sampler's and the contract tests
       (36 passed in 20 s).
 
+- **C9 (2026-12-16, Opus 5.5).** `modeling/bayesian/probability.py`: `ProbabilityInputs` (`X`,
+  `intercept_prior_centers`, `counts`) and `BayesianCohortProbabilityModel`, §3's
+  Dirichlet-multinomial split with neighborhoods ignored. Settings: `sampler`, `reference_cohort`
+  (required, M60) and `feature_transformer`. It is exported from `modeling/bayesian/__init__.py`
+  and `modeling/__init__.py`, and the contract test has its example. The neighborhood settings
+  come at C10, `split_totals` at C12.
+  - **What each method does** ($n$ rows, $P$ features, $K$ cohorts, $K-1$ free, $D$ draws):
+    - **`pyro_model`:** the three priors (`probability_intercepts` (K − 1,),
+      `probability_coefficients` (P, K − 1), `probability_log_concentration` ()); the free
+      scores, (n, K − 1), with the reference's 0 appended last; the softmax, (n, K); and Pyro's
+      `DirichletMultinomial(ξ p_b, total_count = each row's sum)` observed as `cohort_counts`
+      in the plate `probability_buildings`.
+    - **`fit`:** it raises on:
+      - X and y of different lengths;
+      - a y with fewer than two cohort columns (a Series included);
+      - a reference not among y's columns;
+      - a cohort without a child.
+
+      It orders the counts with the free cohorts in y's order and the reference last, inside
+      the fit only. It builds fresh float64 inputs with the centers $\log(n_k/n_{\text{ref}})$,
+      samples, then sets `parameter_draws_`, `diagnostics_`, `feature_transformer_`,
+      `feature_names_`, `cohorts_` and `reference_cohort_` together.
+    - **`predict`:**
+      - `features @ coefficients`: (n, P) @ (D, P, K − 1) gives (D, n, K − 1);
+      - plus the intercepts, then the reference's 0 appended;
+      - `scipy.special.softmax` over the cohorts, then the mean over the draws, (n, K);
+      - a frame named in the fit's order, then selected by label into y's order, with X's
+        index. It reads only the fitted cohorts and reference.
+  - **The user's decisions (dialog):**
+    - **The reference cohort is elementary, by a required setting** (M60). The user asked why
+      high school and which is preferred. The answer: predictions are practically the same for
+      any reference. Elementary is the largest cohort and the middle of the lifecycle, so the
+      coefficients read as younger and older contrasts. High school had been the reference
+      only as y's last column.
+    - **The recovery case redivides each building's children.** The user asked twice what the
+      totals were for. The answer: the targets are the three cohort counts, but a
+      Dirichlet-multinomial must be told how many children it divides. Each of C4's 913
+      buildings keeps its number of children from the simulated city; only the division is
+      drawn. Not chosen: totals drawn from the total's equation, which would have touched the
+      total's tests.
+    - **The observed site is `cohort_counts`**: it names what is observed, as `total` does.
+    - **The contract example reuses Model 2's count table** (`_cohort_counts()`, two cohorts,
+      `reference_cohort="a"`). The user's question: any table of whole-number counts is valid
+      Dirichlet-multinomial data.
+  - **What ξ means, explained before the code.** A building of 34 children (0.84 per apartment
+    × 40.5) expects 9.3 in kindergarten, with an SD of 2.60 under pure chance. At ξ ≈ 160, what
+    the training buildings show (A2: log ξ 5.07, 118–226), the SD is 2.85 and the building's
+    own share varies about ±3.5 points. At the prior's center ξ = 20 it would be 4.17 and ±9.7
+    points.
+  - **Library facts (Pyro 1.9.1, scipy 1.18, numpy 2.5):**
+    - `DirichletMultinomial.log_prob` reads the total from the counts, but validation checks
+      the counts against `total_count`, so the default 1 raises.
+    - In the plate it has batch (n,) and event (K,), and its per-building log-probability
+      equals scipy's `dirichlet_multinomial`. A building with 0 children adds 0.
+    - numpy's `dirichlet` takes one vector: the helper draws gammas and divides by their sum.
+    - `rng.multinomial` takes per-row integer totals and raises on float ones.
+  - **Tests** (`tests/unit/test_modeling_bayesian_probability.py`, 9 cases). The data are 100
+    rows, 4 features, cohorts kg, el, hs with el the reference in the middle, and 2
+    hand-written draws:
+    - the log density against scipy;
+    - fit hands the sampler the fitted features, the reordered counts and the centers, and
+      `predict` centers new rows on the training means;
+    - predict's average of the shares: y's columns, X's index, reordered columns, the
+      reference as fitted;
+    - a one-cohort y or an unknown reference raises (×3);
+    - a cohort without a child raises;
+    - X and y of different lengths raise;
+    - a failed refit with another reference and another column order leaves the model as it
+      was;
+    - fresh writable float arrays;
+    - the slow recovery case.
+
+    `bayesian_simulation.py` gains `simulate_cohort_counts`.
+  - **The recovery case.** C4's 913 buildings, the 13 features of
+    `probability__room_share_x_daycare`, each building's own number of children, and the
+    division drawn with seed 0. The true values are A2's separate fit, converted exactly to
+    the elementary reference ($\gamma_{\text{kg}} - \gamma_{\text{el}}$, $-\gamma_{\text{el}}$)
+    and rounded. 4 × (500 + 500); 53 s for the file.
+
+    | Parameter | Kindergarten: true / mean / SD / SDs off | High school: true / mean / SD / SDs off |
+    |---|---|---|
+    | intercept | −0.66 / −0.588 / 0.049 / +1.47 | 0.23 / 0.295 / 0.043 / +1.51 |
+    | ses | 0.01 / 0.056 / 0.025 / +1.84 | 0.02 / 0.033 / 0.023 / +0.57 |
+    | avg_household_size | −0.05 / −0.046 / 0.031 / +0.12 | 0.04 / 0.034 / 0.027 / −0.21 |
+    | median_age | −0.15 / −0.199 / 0.029 / −1.69 | 0.14 / 0.092 / 0.025 / −1.95 |
+    | 4_rooms_share | −0.07 / −0.036 / 0.043 / +0.79 | −0.01 / 0.000 / 0.040 / +0.25 |
+    | 5_rooms_share | −0.06 / −0.048 / 0.045 / +0.28 | 0.07 / 0.095 / 0.040 / +0.61 |
+    | 6_rooms_share | 0.01 / −0.153 / 0.079 / −2.05 | 0.06 / 0.033 / 0.069 / −0.40 |
+    | n_daycares_500m | 0.06 / 0.023 / 0.019 / −1.91 | −0.06 / −0.053 / 0.018 / +0.41 |
+    | school_status_existing | −0.02 / −0.077 / 0.045 / −1.29 | −0.03 / −0.106 / 0.038 / −1.99 |
+    | school_status_planned | 0.20 / 0.191 / 0.052 / −0.18 | −0.34 / −0.472 / 0.050 / −2.66 |
+    | project_type_new_area | 0.27 / 0.270 / 0.034 / −0.01 | −0.31 / −0.279 / 0.031 / +1.01 |
+    | 4_rooms_share × daycares | 0.01 / 0.013 / 0.024 / +0.14 | 0.00 / 0.010 / 0.023 / +0.44 |
+    | 5_rooms_share × daycares | 0.00 / 0.012 / 0.024 / +0.52 | −0.02 / −0.016 / 0.021 / +0.19 |
+    | 6_rooms_share × daycares | −0.05 / 0.011 / 0.039 / +1.54 | 0.01 / 0.020 / 0.036 / +0.27 |
+
+    log ξ: true 5.075, posterior 5.354 (SD 0.234), +1.19 SDs. Diagnostics: worst R-hat 1.0026,
+    smallest effective sample size 1,419, 0 divergences.
+  - **Reading.**
+    - **All 29 values lie within 3 posterior SDs** and the diagnostics meet M22's limits.
+    - **The largest gap**, planned school for high school at −2.66 SDs, lies away from 0, so
+      it is not the prior's pull toward 0.
+    - **Over 29 values** a largest gap of 2.66 or more happens about one time in five by chance.
+      The sum of squared SDs off is about 42 against 29 expected; the parameters are
+      correlated, as at C5 (33.9 against 13).
+    - **ξ is learned from the data:** posterior SD 0.23 against the prior's 1.5.
+    - **One seed.** C15 runs every recovery case again.
+  - **The user's review of `probability.py`** (six notes; Fable 5.2 verified the answers):
+    - **`reference_cohort` stays a `str`, not a `Literal`.** Cohort names are y's column labels,
+      i.e. data: `n_elementary` here, `"a"` in the contract example. They are checked against
+      y's columns at `fit`, as sklearn does with `pos_label`.
+    - **`to_event(n)`** turns the n rightmost batch dimensions into one event:
+      - `to_event(1)` for the intercepts, (K − 1,) = (2,): one vector parameter;
+      - `to_event(2)` for the coefficients, (P, K − 1) = (13, 2): one matrix parameter.
+
+      Under NUTS the log density is the same without it; what it says is what the parameter
+      is. Comments added.
+    - **ξ is the total of the Dirichlet's concentrations**, $\alpha_b = \xi\,p_b$. Calling it
+      "the concentration" is standard (brms: the precision φ). **The user: keep the name**, with
+      a comment.
+    - **"Free scores" renamed (the user's choice):** `free_logits` (n, K − 1), each cohort's
+      log-odds against the reference, $\log(p_{b,k}/p_{b,\text{ref}})$, Agresti's
+      baseline-category logits; and `cohort_logits` (n, K), the softmax's input with the
+      reference's 0. Not chosen: `log_odds` beside `logits`, which are synonyms and would hide
+      K − 1 against K.
+    - **The fit order is stored as `free_cohorts_`**, the draws' cohort axis in order, like
+      `feature_names_` or sklearn's `classes_`. `predict` and the recovery case read it instead
+      of recomputing it.
+    - **The output.** The DM's outcome is counts that sum to $C_b$, with mean $C_b\,p_{b,k}$.
+      `predict` returns the expected proportions $\mathbb E[p_{b,k}]$, as Model 2's step does.
+      The composite's $\mathbb E[\mu_b]\,\mathbb E[p_{b,k}]$ is the exact posterior predictive
+      mean, because the two halves share no parameter. Intervals need paired draws
+      (`split_totals`, C12).
+    - **Checks after the review, each run once:** ruff (lint passed, nothing reformatted), mypy
+      (8 files, no issue), the probability tests with `-rP` (11 passed in 54 s; the recovery
+      table equal to the first run's to the last digit; `.mlflow-check/model3/c9_review_tests.out`),
+      the contract test (32 passed in 4.4 s).
+  - **Reviews (Fable 5.2).**
+    - **The plan:** sound. Applied:
+      - integer totals for `rng.multinomial`;
+      - a test that fit hands the sampler the fitted features;
+      - the redundant real 20 + 20 test dropped (the contract's refit runs one);
+      - 4 features, so a swapped axis changes a shape;
+      - one y check;
+      - §8.5's claim about Model 2 corrected.
+    - **The reference change:** the conversion is exact, the numbers right. Applied: predict
+      reorders by label and reads only the fitted values, the check order in `fit`, and the
+      failed refit with another reference.
+    - **The code, before the run:** no correctness bug. 27 of 27 mutations caught. All 29
+      true values were recomputed from A2's draws; the transformer equals notebook 03's; the
+      simulation's variances match the DM formula on 200,000 draws. Applied:
+      - one conversion of y in `fit`;
+      - the cohorts' order changed in the failed-refit test;
+      - two clearer comments;
+      - these document edits.
+    - **For C15:** the diagnostics check is now copied in the total's and this test file, and
+      could move into the helper.
+  - **Checks, each run once:**
+    - ruff: lint passed; the formatter rewrapped the two new files.
+    - mypy on the subpackage, the helper and the two test files: 8 files, no issue.
+    - The new test file with `-rP`: 11 passed in 53 s (`.mlflow-check/model3/c9_probability_tests.out`).
+    - The contract test: 32 passed in 4.4 s.
+
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). C7 is done: the hierarchical total, its id column read and dropped by the total itself, and its recovery case (σ_u and the neighborhoods' effects found). C8 is done: the fixed-effects level (σ fixed at 1, M57; "drawn" refused, M58), fitted with a dense mass matrix, a new sampler setting (M59). Next: C9. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). C7 is done: the hierarchical total, its id column read and dropped by the total itself, and its recovery case (σ_u and the neighborhoods' effects found). C8 is done: the fixed-effects level (σ fixed at 1, M57; "drawn" refused, M58), fitted with a dense mass matrix, a new sampler setting (M59). C9 is done: the probability step with neighborhoods ignored, elementary its reference by a required setting (M60), its recovery case passed. Next: C10. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -1573,14 +1737,17 @@ the module, each with its line of the table as a comment. Site names are A2's (`
 ### 8.5 The probability step (`probability.py`)
 
 **`BayesianCohortProbabilityModel(BaseAgeGroupModel)`**: §3's Dirichlet-multinomial split. `y` is the cohort
-counts, one column per cohort; the last column is the reference cohort (score 0). `fit` raises
-on fewer than two cohorts or a cohort without a child (its prior center would be infinite), as
-`CohortProbabilityModel` does. An exposure is ignored.
+counts, one column per cohort; the setting `reference_cohort` names the reference cohort (score
+0; elementary, M60). `fit` raises on fewer than two cohorts, a reference not among y's columns,
+or a cohort without a child (its prior center would be infinite; `CohortProbabilityModel` checks
+only the last). An exposure is ignored.
 
-Settings: `sampler`, `feature_transformer`, `neighborhood_effect`, `neighborhood_column`, as the
-total's. Fitted attributes: `parameter_draws_`, `diagnostics_`, `feature_transformer_`,
-`feature_names_`, `neighborhood_effect_`, as the total's, and `cohorts_` (y's columns, for
-`predict`'s frame).
+Settings: `sampler`, `reference_cohort` (required, M60), `feature_transformer`,
+`neighborhood_effect`, `neighborhood_column`, as the total's. Fitted attributes:
+`parameter_draws_`, `diagnostics_`, `feature_transformer_`, `feature_names_`,
+`neighborhood_effect_`, as the total's, `cohorts_` (y's columns, for `predict`'s frame),
+`free_cohorts_` (the draws' cohort axis in order: y's columns without the reference, as
+`feature_names_` labels the coefficients) and `reference_cohort_`.
 
 | Method | What it does |
 |---|---|
@@ -1591,7 +1758,8 @@ total's. Fitted attributes: `parameter_draws_`, `diagnostics_`, `feature_transfo
 `ProbabilityInputs`: `X`, `neighborhood_effect`, `neighborhood_indices`,
 `intercept_prior_centers`, `counts`. Site names are A2's (`probability_intercepts`,
 `probability_coefficients`, `probability_log_concentration`, `probability_neighborhood_scale`,
-`probability_neighborhood_standardized_effects`).
+`probability_neighborhood_standardized_effects`); the observed site is `cohort_counts` (C9, the
+user's choice).
 
 The count draws of both halves are numpy's, from the `rng` the caller passes; torch is not
 involved after the fit. Notes for C12: numpy's `dirichlet` takes one concentration vector, so

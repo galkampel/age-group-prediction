@@ -10,6 +10,7 @@ rebuilt here.
 
 from .base import BaseAgeGroupModel
 from .bayesian import (
+    BayesianCohortProbabilityModel,
     BayesianTotalModel,
     NeighborhoodEffect,
     NutsDiagnostics,
@@ -28,6 +29,7 @@ from .total_times_probability import TotalTimesProbabilityModel
 
 __all__ = [
     "BaseAgeGroupModel",
+    "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
     "CalibrationMethod",
     "Classifier",

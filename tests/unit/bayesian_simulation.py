@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.special import softmax
 
 from age_group_prediction.preprocessing import ShareTransformer
 from student_simulator import StudentPopulationSimulator, load_simulation_config
@@ -74,6 +75,35 @@ def simulate_totals(
         inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
     )
     return totals.astype(float)
+
+
+def simulate_cohort_counts(
+    *,
+    features: np.ndarray,
+    totals: np.ndarray,
+    intercepts: np.ndarray,
+    coefficients: np.ndarray,
+    concentration: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Each building's cohort counts given its total, ``(C_b,1 … C_b,K) | C_b ~ DM(C_b, ξ p_b)``, (n, K).
+
+    ``features`` is (n, P); ``totals`` the buildings' numbers of children,
+    integers, (n,); ``intercepts`` γ0, (K - 1,), and ``coefficients`` γ,
+    (P, K - 1), one per free cohort; ``concentration`` is ξ. The free
+    cohorts' columns come first and the reference cohort's, logit 0, last.
+    """
+    # Each free cohort's log-odds against the reference, (n, K - 1): G_b,k
+    free_logits = intercepts + features @ coefficients
+    # The reference's logit 0 appended last, (n, K)
+    cohort_logits = np.column_stack((free_logits, np.zeros(len(features))))
+    expected_shares = softmax(cohort_logits, axis=1)  # (n, K): p_b
+    # A building's own shares ~ Dirichlet(ξ p_b): independent gamma draws
+    # over their sum (numpy's dirichlet takes one concentration vector).
+    gammas = rng.gamma(concentration * expected_shares)  # (n, K)
+    shares = gammas / gammas.sum(axis=1, keepdims=True)  # (n, K), rows sum to 1
+    # Its children divided by those shares; numpy wants integer totals.
+    return rng.multinomial(totals, shares).astype(float)  # (n, K)
 
 
 def posterior_beside_truth(true_values: pd.Series, draws: pd.DataFrame) -> pd.DataFrame:
