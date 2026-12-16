@@ -9,7 +9,12 @@ rebuilt here.
 """
 
 from .base import BaseAgeGroupModel
-from .bayesian import BayesianTotalModel, NutsDiagnostics, NutsSampler
+from .bayesian import (
+    BayesianTotalModel,
+    NeighborhoodEffect,
+    NutsDiagnostics,
+    NutsSampler,
+)
 from .cohort_probability import (
     CalibrationMethod,
     Classifier,
@@ -32,6 +37,7 @@ __all__ = [
     "ExposureRegressor",
     "IndependentCohortModels",
     "NegativeBinomialRegressor",
+    "NeighborhoodEffect",
     "NutsDiagnostics",
     "NutsSampler",
     "Regressor",

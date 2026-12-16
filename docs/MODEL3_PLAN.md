@@ -60,12 +60,12 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M7 | **Both ways of fitting are valid and both are tried**: one joint NUTS run, and two separate runs (total, split). The training totals are observed, and the likelihood is NB2(total) × DM(counts given the total) with no shared parameter, so both target the same posterior; prediction treats the unknown total jointly either way. How they are compared: M24. | user, 2026-12-12, round 1 |
 | M8 | **The exposure variation is two settings**: the exposure on, and the size coefficient: the exposure stays and the centered log(apartments) is added as a feature with a coefficient $\theta$, so the size's full coefficient is $1 + \theta$ and "proportional to size" is $\theta = 0$, which its posterior interval tests. Plain "off" is not fitted: Model 2's Poisson GLM and NB2 totals scored 7.43–7.51 without the exposure (the summary's section 7.1, validation composite RMSE). | user, 2026-12-12, round 1 |
 | M9 | **The neighborhood enters the split at three levels**: ignored, fixed effects, hierarchical. P2 found no neighborhood share in the split's errors; the user includes the levels to check that inside the model. | user, 2026-12-12, round 1 |
-| M10 | **Further variations are listed, not decided now**; each is decided at a later stop, on the simpler variations' results: slopes that vary by neighborhood (possible only for the building-level features: project type, room shares, size); one learned prior scale shared by the coefficients (how the planner read the user's "global-level" hierarchy; the user may mean something else); heavy-tailed neighborhood effects; one neighborhood effect shared by both halves (it needs the joint fit, so choosing it reopens M51); Poisson and multinomial as simpler likelihoods; group-level features built from the id column. | user, 2026-12-12, round 1 |
+| M10 | **Further variations are listed, not decided now**; each is decided at a later stop, on the simpler variations' results: slopes that vary by neighborhood (possible only for the building-level features: project type, room shares, size); one learned prior scale shared by the coefficients (how the planner read the user's "global-level" hierarchy; the user may mean something else); heavy-tailed neighborhood effects; one neighborhood effect shared by both halves (it needs the joint fit, so choosing it reopens M51); Poisson and multinomial as simpler likelihoods; group-level features built from the id column; one spread shared by the split's two free cohorts in place of one each (M55). | user, 2026-12-12, round 1 |
 | M11 | **The fixed-effects level is a free adjustment per neighborhood with the features kept**: the same intercepts as the hierarchical level, with a wide fixed spread in place of a learned one, so the two levels share their code. A neighborhood absent from training gets no adjustment, in the mean and in an interval alike (an adjustment drawn from the wide spread would be absurd). A known cost: with free adjustments, the five neighborhood-level features' coefficients are estimated far less precisely, since the adjustments can take over their job. Not chosen: 150 indicator columns in place of the five neighborhood-level features. | user, 2026-12-12, round 1 |
 | M12 | **The total has the same three neighborhood levels, and each half chooses its own**: 9 combinations (for example a hierarchical total with a split that ignores neighborhoods). For an intercept the three levels are the whole range: spread 0, learned, wide. | user, 2026-12-12, round 1 |
 | M13 | **The plan and the model's documentation write every variation as LaTeX equations, each component explained and motivated** (§3). | user, 2026-12-12 |
 | M14 | **The neighborhood id reaches Model 3 as a group column of X**: Model 3's X keeps `neighborhood_id`, a constructor setting names the column, and it never enters the design matrix as a number (`FeatureTransformer` drops unlisted columns, `remainder="drop"`). The mixed-model convention (lme4, brms, Bambi). No change to `BaseAgeGroupModel`, Models 1 and 2, `cross_validation.py`, `permutation.py` or `shap_values.py`. Consequences: a second table in the notebooks; the neighborhood gets its own importance; exact SHAP would evaluate 2^11 coalitions. Not chosen: a `groups` argument on `fit` and `predict`. | user, 2026-12-12, round 2 |
-| M15 | **A neighborhood absent from training gets the average over neighborhoods under the hierarchical level**: the total's mean is multiplied by $e^{\sigma_u^2/2}$ per posterior draw (exact); the split, which has no closed form, gets no adjustment; an interval draws one new adjustment per posterior draw. `predict` stays deterministic. | user, 2026-12-12, round 2 |
+| M15 | *Replaced by M54.* **A neighborhood absent from training gets the average over neighborhoods under the hierarchical level**: the total's mean is multiplied by $e^{\sigma_u^2/2}$ per posterior draw (exact); the split, which has no closed form, gets no adjustment; an interval draws one new adjustment per posterior draw. `predict` stays deterministic. | user, 2026-12-12, round 2 |
 | M16 | **Priors come from the training rows where they can, and are weak and explained where they cannot** (table in §3). The centers are computed inside `fit` from the rows it receives. The earlier code's priors are not used. Caveat: a data-based center uses the data twice; only centers are taken and every width stays weak. The user confirms the table at A1. | user, 2026-12-12, round 3 |
 | M17 | **The fixed-effects spread is $s = 1$**: about 8 times the 12% spread P2 measured on training, so a neighborhood is free in practice and a one-building neighborhood still gets a finite estimate. | user's rule, 2026-12-12, round 3 |
 | M18 | **The prior predictive check runs once and is shown in the notebook**: the model draws from its priors; the notebook shows the simulated children per apartment and cohort shares. Nothing runs inside `fit`. | user, 2026-12-12, round 3 |
@@ -89,20 +89,24 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M36 | **A fit runs its chains in parallel with joblib, one process per chain**, each seeded as in sequence (the first seed plus the chain's number). A3 (§6): the draws equal the sequential fit's bit for bit, and the fit is about 3.8 times faster with 4 chains, for about 5 added lines. Settles M21. Not chosen: Pyro's own `num_chains` (equal draws too, but 32–48% slower here, two workarounds, and it waits forever on a worker that died); chains in sequence. | user, 2026-12-13, A3 |
 | M37 | **LightGBM is imported before torch inside `src/`, at the Model 3 module that imports torch, and a test guards it.** A3 (§6): a fresh process that imports torch first crashes in a LightGBM fit. The import sits on the line above torch's with a comment; one test in a fresh process imports the package and fits a LightGBM model, so deleting the old stack (M34), which holds the rule today, cannot remove the protection. B0 names the file. Not chosen: the package's top `__init__.py`; the notebooks and documents only. | user, 2026-12-13, A3 |
 | M38 | **The Bayesian total works with and without an exposure**, by a `use_exposure` setting as `CountModel` has. Off: no offset, and the intercept's prior center is the log of the mean count per row (M16's rule with every exposure 1). The size coefficient needs the exposure: asking for it without one raises. M8 is unchanged: the tuned variations all have the exposure. The contract examples run without one, so the contract test's tests are unchanged; only three examples are added. | user, 2026-12-13, B0 |
-| M39 | **Model 3 is a new class, `BayesianTotalTimesSplitModel`, a `BaseAgeGroupModel` built like `TotalTimesProbabilityModel` and not inheriting from it.** The two share about 10 lines (fit each half on a copy, multiply the predictions); inheriting would force the name `probability_model`, a widened annotation in the parent and casts for the draw methods. `TotalTimesProbabilityModel` is not changed. Replaces Part B's starting point. | user, 2026-12-13, B0 |
+| M39 | **Model 3 is a new class, `BayesianTotalTimesProbabilityModel`, a `BaseAgeGroupModel` built like `TotalTimesProbabilityModel` and not inheriting from it.** The two share about 10 lines (fit each half on a copy, multiply the predictions); inheriting would force the name `probability_model`, a widened annotation in the parent and casts for the draw methods. `TotalTimesProbabilityModel` is not changed. Replaces Part B's starting point. | user, 2026-12-13, B0 |
 | M40 | **The chain settings live in one sampler object, `NutsSampler`**, passed to each half as `estimator=` is passed to `CountModel`. The number of processes is not a setting: one process per chain (M36); a one-chain fit runs in the calling process. Not chosen: an `n_jobs` field; four fields on each model. | user, 2026-12-13, B0 |
 | M41 | **Model 3's code is a subpackage, `modeling/bayesian/`, whose `__init__.py` begins with `import lightgbm`** (M37): Python runs it before any module of the subpackage, so one line covers every module and every joblib worker. Two tests: the first import statement of that file is `import lightgbm`; and a fresh process imports the package and fits one LightGBM model. The second cannot fail while the old stack, which holds the same rule, is imported by the package root; it becomes the guard after M34. Not chosen: flat modules, each repeating the line. | user, 2026-12-13, B0 |
 | M42 | **Draws from the priors come from a second sampler, `PriorSampler`**: a model fitted with it holds parameter draws from the priors, and the same count-draw methods give prior datasets (M18). As brms's `sample_prior = "only"`. Not chosen: a dedicated method per model. | user, 2026-12-13, B0 |
 | M43 | **The noise prior's center, 3, is a fixed, documented constant.** The training value by moments is 2.85, 0.1 prior widths away, and the prior covers a noise of 0.004–0.5. Not chosen: computing it in `fit` (no residuals exist before the fit); a constructor setting. | user, 2026-12-13, B0 |
 | M44 | **No setting for the prior widths in PR 1.** How M19's refit widens the priors is decided at D4. | user, 2026-12-13, B0 |
 | M45 | *Replaced by M51.* **Model 3 chooses its fit by a named mode**: `fit_method`, `"separate"` (the default, M35) or `"joint"`, and `joint_sampler` for the joint run; `fit` raises when the two disagree. The joint fit is thin: each half exposes `prepare` and `set_fitted`, and the joint run calls the two halves' Pyro functions in one trace. | user, 2026-12-13, B0 |
-| M46 | **The neighborhood logic of both halves lives in one small class, `Neighborhoods`**: the level, the ids seen at fit, and every per-level branch. Not chosen: a shared parent class of the halves; the logic repeated in each half. | user, 2026-12-13, B0 |
+| M46 | *Replaced by M53.* **The neighborhood logic of both halves lives in one small class, `Neighborhoods`**: the level, the ids seen at fit, and every per-level branch. Not chosen: a shared parent class of the halves; the logic repeated in each half. | user, 2026-12-13, B0 |
 | M47 | **A draw of counts is two steps, each in its own part**: the total draws totals, the split splits given totals, and Model 3's `sample_counts` chains them. | user, 2026-12-13, B0 |
 | M48 | **A recovery test passes by two rules** (refines M31, whose intervals stay 95%). Each coefficient and single parameter: the true value within 3 posterior standard deviations of the posterior mean. The neighborhood adjustments: at least 90% inside their 95% intervals. A correct model's 95% interval misses the truth 5% of the time, so "each inside" would fail a correct model: about 46% of the time with 12 coefficients, almost always with 150 adjustments. Under M48 a correct model fails about 3% of the time; a wrong sign or a missing term is tens of standard deviations away. Not chosen: M31 as written. | user, 2026-12-13, B0 |
 | M49 | **Torch is set once, when `modeling/bayesian` is imported, to one thread and float64; only the seed is set per chain.** What can be set once is set once. One thread is also a crash guard: LightGBM, sklearn and torch each load their own OpenMP, and with LightGBM first any torch operation on several threads crashes or hangs (C1's record). `SeededTorch` seeds the CPU generator and puts the caller's random state back; nothing else. Refines M20: a fit no longer puts back the caller's thread count and default type, and nothing usable is lost (several threads crash). Probe C1b: torch work runs before and after LightGBM fits; LightGBM gained nothing from threads at 200,000 rows, so whether torch's setting reaches LightGBM stays open and does not matter at 913 rows. Not chosen: a block per computation; the setting in the notebooks. | user, 2026-12-13, C1 |
-| M50 | **The total's building terms are a `pyro.plate`, not one event**: `with pyro.plate("total_buildings", n)` around the NB2 likelihood, in place of A2's `.to_event(1)`. The log density is the same sum; the plate says that the buildings are independent given the parameters, gives one log-probability per building (C14) and checks the site's shape. Fable 5.2 checked the installed Pyro 1.9.1 and found the plate preferred, with no downside here. The plate is named by its half (`total_buildings`; the split's will be `split_buildings`), because two plates with one name in one trace raise, as in A2's joint script (the user, 2026-12-14; the joint fit left `src/`, M51). When to use a plate and when an event: §8.9. | user, 2026-12-14, C2 |
+| M50 | **The total's building terms are a `pyro.plate`, not one event**: `with pyro.plate("total_buildings", n)` around the NB2 likelihood, in place of A2's `.to_event(1)`. The log density is the same sum; the plate says that the buildings are independent given the parameters, gives one log-probability per building (C14) and checks the site's shape. Fable 5.2 checked the installed Pyro 1.9.1 and found the plate preferred, with no downside here. The plate is named by its half (`total_buildings`; the split's will be `probability_buildings`), because two plates with one name in one trace raise, as in A2's joint script (the user, 2026-12-14; the joint fit left `src/`, M51). When to use a plate and when an event: §8.9. | user, 2026-12-14, C2 |
 | M51 | **Model 3 fits its two halves separately only; the joint fit is not in `src/`.** Each half's `fit` is self-contained, as the other models' are: it checks, builds the inputs, samples and sets its fitted state in one method. A joint fit would need each half to expose a step that builds its inputs and one that stores the draws (M45's `prepare` and `set_fitted`); Fable 5.2 found no way around them that is not the same two methods under another name, or a trick. The joint fit is not needed: the same posterior (M7, no shared parameter; A2: every score's paired interval held 0), 17–28% slower (A2), unused by the tuning (M35), and already written in A2's script. Model 3's `fit` is then two lines, as Model 2's. The prior check (M18) fits each half with its own `PriorSampler`, their `random_state` values apart. Replaces M45 and M35's "both ways are implemented". | user, 2026-12-14, C3 |
 | M52 | **The size coefficient θ is kept for now, and may be dropped at D3.** Given the features, the training data put θ at −0.005 (95% interval by neighborhood −0.06 to +0.05): no significant effect, about 0.07 of a child on a typical prediction, and its own uncertainty may cost the total's RMSE about +0.03 to +0.05. At D3 the total is fitted with θ at each neighborhood level (ignored, fixed effects, hierarchical); if θ's 95% interval holds 0 at every level, the session proposes removing θ (the variation and the code), by best practice and without overcomplicating, and the user decides at that stop. The term stays centered on the training mean of log(apartments). M8 is unchanged until then. | user, 2026-12-15, C5 |
+| M53 | **The neighborhood effect is a component, `NeighborhoodEffect`, passed to a half as `neighborhood_effect=`**, as the sampler and the feature transformer are; `None` means neighborhoods are ignored. It has its own `fit` (the neighborhoods seen) and `predict_draws` (each building's effect per draw, draws first), `get_neighborhood_indices` (each building's neighborhood index) and one Pyro method for both steps, `pyro_effects`, which returns each building's effect; the step's model adds it (C6's fourth pass, the user's choice). Its `step` setting (`"total"` or `"probability"`, in the constructor, the user's choice) names the parameters; the model checks that it matches its own step. The halves take the id column from X and drop it (M14); the component sees only the ids. Fable 5.2 verified the design and its Pyro form in Pyro 1.9.1. Not chosen: C6's first version, a frozen record with a level field and static per-level methods (§6, C6). | user, 2026-12-15, C6 |
+| M54 | **A neighborhood not seen at fit is handled by the component's setting `unseen_neighborhoods`**: `"error"` (the default) raises and names the ids, so a mistyped or recoded id cannot silently get an effect; `"zero"` gives no effect; `"drawn"` gives, per posterior draw, the effect of one seen neighborhood picked at random, each equally likely (brms's `"uncertainty"`), shared by the buildings of one unseen neighborhood. Each unseen neighborhood has its own random stream, keyed by its id from the component's `random_state` (`int | None = None`, sklearn's convention; an integer makes `predict_draws` reproducible), so a building's effect does not depend on the buildings predicted with it. No validation or test building is in an unseen neighborhood (§2.2). Not chosen: a new neighborhood drawn from $\mathcal N(0, \sigma^2)$ (brms's `"gaussian"`; nearly the same here); $e^{\sigma^2/2}$ in `predict_draws` (exact for the total only, about +0.7% at $\sigma \approx 0.12$). | user, 2026-12-16, C6 |
+| M55 | **The split's spread is one per free cohort for now**: $\sigma_v$ of shape (2,), as brms gives a categorical model and as A2 ran. One shared spread is in M10's list, to be compared at D3. | user, 2026-12-15, C6 |
+| M56 | **Model 3's second step is named "probability", as in Model 2** (`TotalTimesProbabilityModel`, `probability_model`, `CohortProbabilityModel`): `BayesianCohortProbabilityModel` in `probability.py` with `ProbabilityInputs`, `BayesianTotalTimesProbabilityModel` with the setting `probability_model`, parameters and plates `probability_*`. "Split" stays in prose and in the method `split_totals` (a verb); A2's scripts keep their old names. The neighborhood module is named after its class, `neighborhood_effect.py`. | user, 2026-12-16, C6 |
 
 ## 2. Probes
 
@@ -363,13 +367,13 @@ existing pattern is planned by its implementer, and Part C's sub-tasks follow B0
 | C3 | The total's wrapper: a self-contained `fit` and `predict` (M51); its contract example. `sampler` is annotated `NutsSampler` until C13. Tests: the prior center from the rows, both exposure settings; a missing exposure raises; a failed run leaves the model as it was; fresh writable arrays; the full list in §6 | B0 | Opus 5.5 | the code; the contract tests pass |
 | C4 | The simulation helper and the total's first recovery case (tests only). Tests: slow: $\beta_0$, $\beta$, $\delta$ by M48; the diagnostics within M22's limits | B0 | Opus 5.5 | the true values beside the posterior |
 | C5 | The size coefficient (M8): the setting, `log_exposure_center`. Tests: the centering uses the training mean at `predict`; raises without the exposure. C4's case gains $\theta \ne 0$ | B0 | Opus 5.5 | the diff |
-| C6 | `Neighborhoods`, levels ignored and hierarchical (§8.3). Tests: positions, −1 for an unseen id; the id column removed at every level; the Pyro sites and shapes per level; the three `unseen` rules | B0 | Opus 5.5 | the code |
-| C7 | The hierarchical total (M14, M15): the two neighborhood settings, the inputs' fields, `neighborhoods_`. Tests: the id column is not in the design matrix; an unseen neighborhood's mean has the $e^{\sigma_u^2/2}$ factor. Recovery: $\sigma_u$, and the adjustments by coverage | B0 | Opus 5.5 | the diff |
-| C8 | The fixed-effects level in `Neighborhoods`, and the fixed-effects total (M11, M17). Tests: an unseen neighborhood gets the features' prediction. Recovery case | B0 | Opus 5.5 | the diff |
-| C9 | The split, neighborhoods ignored: `SplitInputs`, `BayesianSplitModel` without `split_totals` and the neighborhood settings (§8.5); its contract example. Tests: the log density against scipy; rows sum to 1; a cohort without a child raises. Recovery: $\gamma_0$, $\gamma$, $\xi$ | B0 | Opus 5.5 | the code beside §3's equation |
-| C10 | The split's two neighborhood levels. Tests: rows sum to 1 at each level; an unseen neighborhood gets the no-neighborhood shares. Two recovery cases | B0 | Opus 5.5 | the diff |
-| C11 | `BayesianTotalTimesSplitModel`: `fit` (each half separately, M51) and `predict` (§8.6); its contract example. Tests: the total is fitted on y's row sums; the prediction is the product | B0 | Opus 5.5 | the code |
-| C12 | The count draws: `sample_totals`, `split_totals`, `sample_counts` (M47, M15). Tests: cohort draws sum to that draw's total; the draws' mean is near `predict`; an unseen neighborhood's draws are wider under hierarchical and not under fixed effects | B0 | Opus 5.5 | the code |
+| C6 | `NeighborhoodEffect`, hierarchical (§8.3, M53–M55). Tests: the numbers, −1 for an unseen id; the Pyro parameters, plates and shapes of each half; each building's effect; the three `unseen_neighborhoods` rules | B0 | Opus 5.5 | the code |
+| C7 | The hierarchical total (M14, M53, M54): the settings `neighborhood_effect` and `neighborhood_column`, the inputs' fields, `neighborhood_effect_`. Tests: the id column is not in the design matrix; an unseen neighborhood follows the component's rule. Recovery: $\sigma_u$, and the adjustments by coverage | B0 | Opus 5.5 | the diff |
+| C8 | The fixed-effects level as a setting of `NeighborhoodEffect`, and the fixed-effects total (M11, M17). Tests: an unseen neighborhood gets the features' prediction. Recovery case | B0 | Opus 5.5 | the diff |
+| C9 | The split, neighborhoods ignored: `ProbabilityInputs`, `BayesianCohortProbabilityModel` without `split_totals` and the neighborhood settings (§8.5); its contract example. Tests: the log density against scipy; rows sum to 1; a cohort without a child raises. Recovery: $\gamma_0$, $\gamma$, $\xi$ | B0 | Opus 5.5 | the code beside §3's equation |
+| C10 | The split's two neighborhood levels. Tests: rows sum to 1 at each level; an unseen neighborhood follows the component's rule. Two recovery cases | B0 | Opus 5.5 | the diff |
+| C11 | `BayesianTotalTimesProbabilityModel`: `fit` (each half separately, M51) and `predict` (§8.6); its contract example. Tests: the total is fitted on y's row sums; the prediction is the product | B0 | Opus 5.5 | the code |
+| C12 | The count draws: `sample_totals`, `split_totals`, `sample_counts` (M47, M54). Tests: cohort draws sum to that draw's total; the draws' mean is near `predict`; an unseen neighborhood's draws follow the component's rule | B0 | Opus 5.5 | the code |
 | C13 | `PriorSampler` (M42, M18); the `sampler` annotations widened. Tests: the draws are unchanged when the counts are permuted between rows (same sums, so same centers) and change when a center changes; the observed sites are not returned; same seed, same draws; the two halves' prior draws are not correlated in two prior fits with different seeds | B0 | Opus 5.5 | the code |
 | C14 | The Bayesian measures in `scoring.py` (M26); the stop on the log predictive density (§8.8). Tests: each measure on a hand-computed example | B0 | Opus 5.5 | the dialog; the code |
 | C15 | Independent review of the package (correctness, simplicity, readability); the six slow recovery cases run once more; PR 1's text | Fable 5.2 | Fable 5.2 | the findings, each reproduced; the PR |
@@ -1044,12 +1048,130 @@ Later prompts are printed by the session before them.
   - **Checks, each run once:** ruff (lint passed; the formatter rewrapped two files), mypy on
     the three files (no issue), the total's tests with `-rP` (19 passed in 25.7 s), the
     contract test (27 passed in 5.0 s).
+- **C6 (2026-12-15 to 16, Opus 5.5).** `modeling/bayesian/neighborhood_effect.py`:
+  `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step of the
+  model (M53–M56, §8.3), exported from `modeling/bayesian/__init__.py` and `modeling/__init__.py`.
+  The total is unchanged (C7).
+  - **Four versions, each reviewed by the user.**
+    - **First:** §8.3 as B0 wrote it, a frozen record `Neighborhoods` (level, id column, ids)
+      with `from_training_rows`, `without_id_column`, `positions`, a static `pyro_effects`
+      and `effects_at_rows` (rules zero, expected $\sigma^2/2$, drawn from
+      $\mathcal N(0, \sigma^2)$). The user chose in the dialog that it return one effect per
+      building. 16 tests passed. Rejected: the effect should be a component added to each
+      step; the id column dropped by the steps; its own `fit` and `predict`; unclear names
+      ("positions", "site"), `to_event` calls and unseen rules; every dimension written down.
+    - **Second:** `NeighborhoodEffect`, `fit`, `transform`, `sample_total`, `sample_split`,
+      `predict(draws, half, ids)`; the unseen rules decided (M54). 10 tests passed. Reviewed:
+      `random_state` should default to `None`; `transform` is only a mapping to an index;
+      "split" differs from Model 2's "probability"; the step belongs in the constructor under a
+      better name than "half"; one sample method; meaningful names (not `numbers`, `picked`);
+      why a generator per unseen neighborhood.
+    - **Third:** the methods below, under that version's names. Reviewed: `add_to` only should
+      create the effect, the step's model adding it; `indices_of`, `building_effects` and
+      `buildings` are poor names; audit every other name.
+    - **Fourth, this one:** the fourth pass below.
+  - **What each method does** ($J$ neighborhoods seen, $n$ buildings, $D$ draws, $K-1 = 2$ free
+    cohorts; $u_j = \sigma z_j$; every shape is in §8.3 and in a comment on its line):
+    - **`fit(neighborhood_ids)`:** `neighborhoods_`, (J,), in order of first appearance;
+      raises on an unknown `step` or `unseen`, which would otherwise show late or never.
+    - **`indices_of(neighborhood_ids)`:** each building's neighborhood index $j[b]$, (n,), −1
+      if not seen at fit.
+    - **`add_to(linear_predictor, neighborhood_indices)`:** σ ~ HalfNormal(0.5) and $z$ in the
+      plate `<step>_neighborhoods`, both of the shape the predictor has per building: () for
+      the total's $\log\mu$ (n,), (K − 1,) for the probability step's free scores (n, K − 1),
+      an event over the cohorts; returns the predictor plus σ z at the indices.
+    - **`predict(parameter_draws, neighborhood_ids)`:** σ z per draw at each building's
+      neighborhood, (D, n) or (D, n, K − 1). For an unseen neighborhood, by `unseen`: an error
+      naming the ids, zero, or "drawn": a random stream per unseen id from
+      `SeedSequence(random_state, spawn_key=(crc32(id),))` picks a donor neighborhood per draw,
+      `donor_indices` (D,), and the id's buildings take `donor_effects`, (D,) or (D, K − 1).
+  - **The user's decisions (dialog):**
+    - **The component** (M53); **one spread per free cohort** (M55).
+    - **The unseen rules** (M54), after three rounds of formulas: "no adjustment", the exact
+      mean $e^{\sigma^2/2}$ (the log-normal mean by completing the square; +0.7% at σ ≈ 0.12),
+      and the two kinds of draw step by step. Chosen: `"error"` (the default), `"zero"`,
+      `"drawn"` from an **existing** neighborhood. A claim of the session, that existing
+      neighborhoods spread too narrowly because of shrinkage, was wrong and corrected (Fable
+      5.2): shrinkage narrows the posterior means, not the per-draw values.
+    - **Equally likely donors, not weighted by buildings** (the user asked whether large
+      neighborhoods should weigh more). The model's unit is the neighborhood: a new one is one
+      more sample from the population of neighborhoods, each existing one counting once (brms's
+      practice). Large neighborhoods already weigh more through their precise draws; weighting
+      the pick would answer "the neighborhood of a random existing building" and pull new
+      neighborhoods toward the large ones' effects. Training neighborhoods have 1–13 buildings.
+    - **The third pass:** the step named "probability", as in Model 2 (M56); `step` in the
+      constructor, checked by the model (C7, C10); one stream per unseen neighborhood with
+      `random_state=None` by default; the module named after its class.
+  - **Reviews (Fable 5.2).** The redesign (sound; the plate form and both steps in one trace
+    checked in Pyro 1.9.1); each plan (a batch-dependent "drawn" fixed before code; the method
+    named `indices_of`, its first name clashing with the argument; `step` checked at `fit`); the
+    dimension tables, every shape run with J = 3, n = 5, D = 4, K − 1 = 2; each code version
+    (second: two test bugs and a message bug fixed before the run; third: 27 mutations, all
+    killed; applied: one missing shape comment, the stream-key comment, `unseen` checked at
+    `fit`, no hard-coded J and D in the test helper, comments above long lines).
+  - **The fourth pass (2026-12-16).** The Pyro method only creates the effect:
+    `pyro_effects(neighborhood_indices, *, effect_shape)` samples σ and $z$ of `effect_shape`
+    (`()` for the total, `(K − 1,)` for the probability step, which the component cannot know)
+    and returns σ z at each building's index, (n,) or (n, K − 1); C7's `pyro_model` adds it to
+    $\log\mu$. An instance method returning one value per building, unlike the first version's
+    rejected static `pyro_effects`.
+    - **The user's choices (dialog):** each building's effect, not each neighborhood's (it
+      matches `predict_draws`, and the −1 hazard stays in the component), named
+      `pyro_effects` (`sample` would be a third meaning beside `pyro.sample` and
+      `NutsSampler.sample`); `get_neighborhood_indices` (it wraps pandas' `get_indexer` and
+      returns what callers call `neighborhood_indices`); `building_indices` for one unseen
+      neighborhood's buildings (they index buildings, not neighborhoods).
+    - **`predict` → `predict_draws`**, decided from practice at the user's ask: sklearn's
+      `predict` gives one value per row and other outputs are `predict_<kind>`
+      (`predict_proba`); brms's `posterior_linpred` returns draws × rows; the models' `predict`
+      returns a mean. Still the fit/predict pair, named for its draws.
+    - **Renames from a Fable 5.2 audit**, one vocabulary (`neighborhood_indices` 0 … J − 1,
+      `building_indices` 0 … n − 1, codes from `factorize`): `unseen` → `unseen_neighborhoods`,
+      `neighborhoods_` → `neighborhood_ids_`, `building_effects` →
+      `neighborhood_effects_per_building`, `is_unseen` → `is_in_unseen_neighborhood`,
+      `unseen_ids`/`unseen_id_codes` → `unseen_neighborhood_ids`/`unseen_neighborhood_codes`,
+      `donor_indices` → `donor_neighborhood_indices`, `n_cohort_dimensions` →
+      `n_event_dimensions`; the tests' constants `TOTAL_…` beside `PROBABILITY_…`.
+    - **Reviews (Fable 5.2):** the plan (the places in this document to update, `predict_draws`'
+      library facts, `TOTAL_PARAMETER_DRAWS` rather than `TOTAL_DRAWS`) and the code (no
+      correctness error; no old name left; applied: σ's event shape pinned by a test, the
+      Pyro test named for its return, two wordings).
+    - **Checks, each run once:** ruff (lint passed; the formatter rewrapped both files), mypy
+      (one error in the new test: a trace site's `fn` is typed as a callable; narrowed with
+      `isinstance`, first wrongly against Pyro's `TorchDistribution`, which Pyro's `HalfNormal`
+      is not, so the test file failed 2 of 12; then against torch's `Distribution`: mypy clean,
+      12 passed in 2.6 s), the contract test (27 passed in 3.8 s).
+    - **After the user's questions on the added axes:** `scales[:, None]` is needed in
+      `predict_draws` only (σ (D,) must meet z (D, J) on the draws, not on J; inside
+      `pyro_effects` there is no draw axis); the donor's `[:, None]` repeats one donor per
+      draw over the neighborhood's m buildings, now a named step,
+      `donor_effects_for_buildings` (the user's choice). ruff, mypy and the test file once
+      more: clean, 12 passed in 3.2 s.
+  - **Library facts:** `pd.factorize(..., use_na_sentinel=False)` turns `None` and NaN into one
+    missing id, `nan`; `get_indexer` gives −1 for an unseen id; a plate is a `"sample"` site in
+    the trace; `to_event(0)` returns the distribution unchanged; `SeedSequence(None or int,
+    spawn_key=(k,))` equals `spawn()`'s k-th child; fancy indexing returns a copy.
+  - **Tests** (`tests/unit/test_modeling_bayesian_neighborhood_effect.py`, 12 cases, no NUTS;
+    named as in the fourth pass):
+    - the indices in order of first appearance, and −1; a misspelled `step` raises;
+    - `pyro_effects` for both steps: the shapes and event shapes from the priors, the plate on
+      $z$, σ z at repeated, out-of-order indices, the log density against scipy;
+    - a seen neighborhood's effect, both steps;
+    - `"error"` names the id; `"zero"`;
+    - `"drawn"`: the id's own donors, shared within a neighborhood, the same alone and in a
+      batch, following `random_state`; without a seed, values among that draw's seen effects
+      and still shared; a missing id as its own neighborhood; one donor for both cohorts;
+    - an unknown unseen rule raises at `fit`.
+  - **Checks of the third version, each run once:** ruff (lint passed; the formatter rewrapped
+    the test file), mypy (4 files, no issue), the new test file (12 passed in 3.1 s), the
+    contract test (27 passed in 3.4 s). The second version's checks had passed too (10 and
+    27); the first's (16 and 27).
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. Next: C6. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). Next: C7. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -1065,16 +1187,16 @@ All new, under `src/age_group_prediction/modeling/bayesian/` (M41):
 |---|---|
 | `__init__.py` | `import lightgbm  # noqa: F401` as its first import statement, with the reason (M37); torch set once to one thread and float64 (M49); then the exports |
 | `sampling.py` | `SeededTorch`, `NutsDiagnostics`, `NutsSampler`, `PriorSampler` |
-| `neighborhoods.py` | `NeighborhoodLevel`, `Neighborhoods` |
+| `neighborhood_effect.py` | `NeighborhoodEffect` |
 | `total.py` | `TotalInputs`, `BayesianTotalModel` |
-| `split.py` | `SplitInputs`, `BayesianSplitModel` |
-| `model.py` | `BayesianTotalTimesSplitModel` |
+| `probability.py` | `ProbabilityInputs`, `BayesianCohortProbabilityModel` |
+| `model.py` | `BayesianTotalTimesProbabilityModel` |
 
 Changed:
 
 - `modeling/__init__.py` exports what a caller builds or reads: the three models, `NutsSampler`,
-  `PriorSampler`, `NutsDiagnostics` and `NeighborhoodLevel`. The contract test finds a model only
-  through this import. `SeededTorch`, `Neighborhoods` and the two records are not exported.
+  `PriorSampler`, `NutsDiagnostics` and `NeighborhoodEffect`. The contract test finds a model only
+  through this import. `SeededTorch` and the two records are not exported.
 - `scoring.py` gains the Bayesian measures (C14).
 - `tests/unit/test_modeling_contract.py` gains three examples, each with a one-chain 20 + 20
   sampler; its tests are unchanged (M38).
@@ -1155,26 +1277,41 @@ diagnostics. `Predictive` returns observed sites too unless told otherwise, so `
 the model's unobserved sample sites, read from one trace of the model. The same call shape as
 `NutsSampler.sample`, so a model takes either.
 
-### 8.3 Neighborhoods (`neighborhoods.py`)
+### 8.3 The neighborhood effect (`neighborhood_effect.py`)
 
-`NeighborhoodLevel = Literal["ignored", "fixed_effects", "hierarchical"]` (M9, M12).
+Rewritten at C6 (M53–M56). A neighborhood's effect is $u_j = \sigma z_j$: the spread σ times
+the neighborhood's standardized effect $z_j \sim \mathcal N(0, 1)$, the same model as
+$u_j \sim \mathcal N(0, \sigma^2)$, sampled better by NUTS when neighborhoods have few
+buildings. $J$ neighborhoods seen at fit, $n$ buildings, $D$ draws, $K - 1 = 2$ free cohorts.
 
-**`Neighborhoods`**, a frozen dataclass (M46). It exists so that the three levels are written
-once for both halves and the halves hold no per-level branch.
+| Quantity | Total step | Probability step |
+|---|---|---|
+| the predictor the model adds the effect to | $\log\mu$, (n,) | free scores, (n, K − 1) |
+| `effect_shape`, one neighborhood's effect | `()` | `(K − 1,)` |
+| σ, `<step>_neighborhood_scale` | () | (K − 1,), an event |
+| $z$, `<step>_neighborhood_standardized_effects`, in the plate `<step>_neighborhoods` | (J,) | (J, K − 1), an event over the cohorts |
+| a building's effect, `pyro_effects` | (n,) | (n, K − 1) |
+| stored draws of σ / $z$ | (D,) / (D, J) | (D, K − 1) / (D, J, K − 1) |
+| `predict_draws` | (D, n) | (D, n, K − 1) |
 
-| Field | Why |
-|---|---|
-| `level` | which of the three |
-| `column` | the id column's name in X (M14), stored as given; `None` if X has no id column |
-| `ids` | the ids seen at fit (a `pd.Index`); empty when ignored |
+**`NeighborhoodEffect(BaseEstimator)`**, settings `step` (`"total"` or `"probability"`,
+required; names the parameters), `unseen_neighborhoods` (`"error"`, `"zero"` or `"drawn"`; M54) and
+`random_state` (`int | None = None`, the seed of `"drawn"`).
 
 | Method | What it does |
 |---|---|
-| `from_training_rows(level, column, X)` | builds the object; raises if a level other than ignored has no column |
-| `without_id_column(X)` | X without the id column, at every level: the notebook varies only the level, so the column is there under `"ignored"` too, and it must not enter the design matrix when `feature_transformer` is `None` (M14) |
-| `positions(X)` | each row's position in `ids` (int64); −1 for an id not seen at fit |
-| `pyro_effects(site_prefix, level, shape)`, static | inside a Pyro function: the adjustments as scale × raw (non-centered, as A2). Hierarchical: the scale is sampled, HalfNormal(0.5). Fixed effects: the scale is the constant 1 (M17). Ignored: 0, and no site |
-| `effects_at_rows(parameter_draws, site_prefix, X, unseen, rng)` | per draw and row of new data, the adjustment from the stored draws. For an unseen id, `unseen` says what to use: `"zero"`; `"expected"` ($\sigma^2/2$ per draw, M15's mean rule, valid on the total's log scale only); `"drawn"` (one new adjustment per draw and unseen neighborhood, M15's interval rule). Under fixed effects an unseen id always gets 0 (M11) |
+| `fit(neighborhood_ids)` | `neighborhood_ids_`, the ids seen, (J,), in order of first appearance; raises on an unknown `step` or `unseen_neighborhoods` |
+| `get_neighborhood_indices(neighborhood_ids)` | each building's neighborhood index $j[b]$, (n,), 0 … J − 1, or −1 if not seen at fit |
+| `pyro_effects(neighborhood_indices, *, effect_shape)` | inside the step's Pyro function, outside its buildings plate: σ ~ HalfNormal(0.5) and $z$, both of `effect_shape`; returns σ z at each building's index, (n,) or (n, K − 1), never given −1 (torch would read it as the last neighborhood); the step's model adds it |
+| `predict_draws(parameter_draws, neighborhood_ids)` | each building's effect per draw from the step's draws, draws first; an unseen neighborhood by `unseen_neighborhoods` (M54). Under `"drawn"`, per unseen id: its own stream `default_rng(SeedSequence(random_state, spawn_key=(crc32(id),)))` picks `donor_neighborhood_indices` (D,), and the id's `building_indices` take `donor_effects`, the donor's effect in each draw, (D,) or (D, K − 1) |
+
+In the steps' models (C7, C10): a setting `neighborhood_column`; `fit` and `predict` take
+`X[neighborhood_column]` as the ids and drop the column at every level (M14); they raise if an
+effect is given without a column or with another step's `step`; they fit a clone into
+`neighborhood_effect_`. The inputs record holds the fitted component and
+`neighborhood_indices`; `pyro_model` adds `pyro_effects(neighborhood_indices, effect_shape=())` to $\log\mu$ under
+`if inputs.neighborhood_effect is not None:`, as for θ, and `predict` adds `predict_draws`. C8 adds the fixed-effects level (σ = 1,
+M17) as one setting of the component.
 
 ### 8.4 The total (`total.py`)
 
@@ -1186,7 +1323,7 @@ once for both halves and the halves hold no per-level branch.
 | `feature_transformer` | `None` | the wrapper's convention; the caller scales the features, the priors assume columns of about unit spread |
 | `use_exposure` | `False` | M38; `CountModel`'s name and default |
 | `size_coefficient` | `False` | M8's $\theta$; raises without `use_exposure` |
-| `neighborhood_level` | `"ignored"` | M12 |
+| `neighborhood_effect` | `None` | M53; `None`: neighborhoods ignored |
 | `neighborhood_column` | `None` | M14 |
 
 | Fitted attribute | Why |
@@ -1197,19 +1334,19 @@ once for both halves and the halves hold no per-level branch.
 | `feature_names_` | the coefficients' names, in their order (`FeatureTransformer`'s name for them): `predict` selects X's columns by them, since the coefficients are matched by position, and the notebook's parameter tables are labelled with them; with `feature_transformer=None` nothing else holds them |
 | `use_exposure_` | `predict` follows how the model was fitted, as `CountModel` |
 | `log_exposure_center_` | M8's centering, the training mean, needed at `predict`; `None` without the size coefficient |
-| `neighborhoods_` | the `Neighborhoods` built at fit |
+| `neighborhood_effect_` | the fitted clone of `neighborhood_effect`, or `None` |
 
 | Method | What it does |
 |---|---|
-| `pyro_model(inputs)`, static | §3's equations: the priors, `Neighborhoods.pyro_effects`, the NB2 likelihood (torch's own, P1) in a plate over the buildings (M50, §8.9) |
+| `pyro_model(inputs)`, static | §3's equations: the priors, `log_mean` plus `NeighborhoodEffect.pyro_effects`, the NB2 likelihood (torch's own, P1) in a plate over the buildings (M50, §8.9) |
 | `fit(X, y, exposure=None)` | self-contained, as the other models (M51): checks only what would otherwise pass silently (X and y lengths, the exposure, a one-dimensional y), fits the features, builds the inputs and the prior center, runs `sampler.sample(self.pyro_model, inputs)`, and sets every fitted attribute together once the sampling succeeded |
-| `predict(X, exposure=None)` | $\mathbb E[\mu_b]$ over the draws; an unseen neighborhood by `"expected"` (M15) |
-| `sample_totals(X, exposure, rng)` | step 1 of a count draw (M47): one NB2 total per draw and row, `(n_draws, n_rows)`; an unseen neighborhood by `"drawn"` |
+| `predict(X, exposure=None)` | $\mathbb E[\mu_b]$ over the draws; an unseen neighborhood by the component's rule (M54) |
+| `sample_totals(X, exposure, rng)` | step 1 of a count draw (M47): one NB2 total per draw and row, `(n_draws, n_rows)`; an unseen neighborhood by the component's rule |
 
 **`TotalInputs`**, a frozen dataclass of numpy arrays and plain values: everything `pyro_model`
 reads, and nothing a worker would need torch to unpickle. Fields: `X` (the features), `log_exposure`
 (zeros without an exposure), `log_exposure_center` (`None` without the size coefficient;
-`pyro_model` subtracts it), `neighborhood_level`, `neighborhood_positions`, `n_neighborhoods`,
+`pyro_model` subtracts it), `neighborhood_effect` (fitted, or `None`), `neighborhood_numbers`,
 `intercept_prior_center`, `totals`. `fit` builds each array as a fresh float64 copy
 (`np.array(..., dtype=float)`; positions int64): writable for `torch.as_tensor`, and an integer
 or boolean feature column cannot break the matrix product.
@@ -1217,30 +1354,30 @@ or boolean feature column cannot break the matrix product.
 Priors: §3's table. The widths and the noise center 3 (M43) are named constants at the top of
 the module, each with its line of the table as a comment. Site names are A2's (`total_intercept`,
 `total_coefficients`, `total_log_inverse_dispersion`, `total_neighborhood_scale`,
-`total_neighborhood_raw`), plus `total_size_coefficient`.
+`total_neighborhood_standardized_effects`), plus `total_size_coefficient`.
 
-### 8.5 The split (`split.py`)
+### 8.5 The probability step (`probability.py`)
 
-**`BayesianSplitModel(BaseAgeGroupModel)`**: §3's Dirichlet-multinomial split. `y` is the cohort
+**`BayesianCohortProbabilityModel(BaseAgeGroupModel)`**: §3's Dirichlet-multinomial split. `y` is the cohort
 counts, one column per cohort; the last column is the reference cohort (score 0). `fit` raises
 on fewer than two cohorts or a cohort without a child (its prior center would be infinite), as
 `CohortProbabilityModel` does. An exposure is ignored.
 
-Settings: `sampler`, `feature_transformer`, `neighborhood_level`, `neighborhood_column`, as the
+Settings: `sampler`, `feature_transformer`, `neighborhood_effect`, `neighborhood_column`, as the
 total's. Fitted attributes: `parameter_draws_`, `diagnostics_`, `feature_transformer_`,
-`feature_names_`, `neighborhoods_`, as the total's, and `cohorts_` (y's columns, for
+`feature_names_`, `neighborhood_effect_`, as the total's, and `cohorts_` (y's columns, for
 `predict`'s frame).
 
 | Method | What it does |
 |---|---|
 | `pyro_model(inputs)`, `fit(X, y, exposure=None)` | as the total's; the likelihood is Pyro's `DirichletMultinomial` |
-| `predict(X, exposure=None)` | $\mathbb E[p_{b,k}]$ over the draws, a DataFrame with y's columns, indexed like X; an unseen neighborhood by `"zero"` (M15) |
-| `split_totals(X, totals, rng)` | step 2 of a count draw (M47): `totals` is `(n_draws, n_rows)`; per draw and row the shares are drawn from the Dirichlet and the total is split by a multinomial, which together are the Dirichlet-multinomial; `(n_draws, n_rows, n_cohorts)`; an unseen neighborhood by `"drawn"` |
+| `predict(X, exposure=None)` | $\mathbb E[p_{b,k}]$ over the draws, a DataFrame with y's columns, indexed like X; an unseen neighborhood by the component's rule (M54) |
+| `split_totals(X, totals, rng)` | step 2 of a count draw (M47): `totals` is `(n_draws, n_rows)`; per draw and row the shares are drawn from the Dirichlet and the total is split by a multinomial, which together are the Dirichlet-multinomial; `(n_draws, n_rows, n_cohorts)`; an unseen neighborhood by the component's rule |
 
-`SplitInputs`: `X`, `neighborhood_level`, `neighborhood_positions`, `n_neighborhoods`,
-`intercept_prior_centers`, `counts`. Site names are A2's (`split_intercepts`,
-`split_coefficients`, `split_log_concentration`, `split_neighborhood_scale`,
-`split_neighborhood_raw`).
+`ProbabilityInputs`: `X`, `neighborhood_effect`, `neighborhood_numbers`,
+`intercept_prior_centers`, `counts`. Site names are A2's (`probability_intercepts`,
+`probability_coefficients`, `probability_log_concentration`, `probability_neighborhood_scale`,
+`probability_neighborhood_standardized_effects`).
 
 The count draws of both halves are numpy's, from the `rng` the caller passes; torch is not
 involved after the fit. Notes for C12: numpy's `dirichlet` takes one concentration vector, so
@@ -1250,20 +1387,20 @@ in its prior's low tail).
 
 ### 8.6 Model 3 (`model.py`)
 
-**`BayesianTotalTimesSplitModel(BaseAgeGroupModel)`** (M39).
+**`BayesianTotalTimesProbabilityModel(BaseAgeGroupModel)`** (M39).
 
 | Setting | Default | Why |
 |---|---|---|
 | `total_model` | required | a `BayesianTotalModel` |
-| `split_model` | required | a `BayesianSplitModel` |
+| `probability_model` | required | a `BayesianCohortProbabilityModel` |
 
-Fitted attributes: `total_model_`, `split_model_`, the fitted copies.
+Fitted attributes: `total_model_`, `probability_model_`, the fitted copies.
 
 | Method | What it does |
 |---|---|
 | `fit(X, y, exposure=None)` | fits a copy of each half, the total on y's row sums, each with its own sampler: two lines, as `TotalTimesProbabilityModel` (M51) |
 | `predict(X, exposure=None)` | the total's prediction times the split's, as `TotalTimesProbabilityModel` |
-| `sample_counts(X, exposure, rng)` | `split_model_.split_totals(X, total_model_.sample_totals(X, exposure, rng), rng)`; raises if the halves hold different numbers of draws |
+| `sample_counts(X, exposure, rng)` | `probability_model_.split_totals(X, total_model_.sample_totals(X, exposure, rng), rng)`; raises if the halves hold different numbers of draws |
 
 Draw *i* of the total is paired with draw *i* of the split. The two fits are independent, so any
 pairing is valid (M7), provided the
@@ -1395,5 +1532,5 @@ dependent. Once the chance is known, they are separate. The same already holds w
 all buildings share β, and they are independent only given β.
 
 **Plate names.** Two plates with one name in one trace raise an error, even one after the other.
-Each half names its plate with its prefix, `total_buildings`, and `split_buildings` in C9, so
+Each half names its plate with its prefix, `total_buildings`, and `probability_buildings` in C9, so
 that both can run in one trace, as in A2's joint script (the joint fit left `src/`, M51).

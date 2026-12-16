@@ -16,10 +16,16 @@ Only the seed is set per chain (``SeededTorch``), since each chain has its own.
 import lightgbm  # noqa: F401  # must come before torch: see the docstring
 import torch
 
+from .neighborhood_effect import NeighborhoodEffect
 from .sampling import NutsDiagnostics, NutsSampler
 from .total import BayesianTotalModel
 
 torch.set_num_threads(1)
 torch.set_default_dtype(torch.float64)
 
-__all__ = ["BayesianTotalModel", "NutsDiagnostics", "NutsSampler"]
+__all__ = [
+    "BayesianTotalModel",
+    "NeighborhoodEffect",
+    "NutsDiagnostics",
+    "NutsSampler",
+]
