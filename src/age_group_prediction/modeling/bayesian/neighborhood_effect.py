@@ -1,8 +1,9 @@
 """The neighborhood effect, a component that either step of Model 3 can take.
 
 A neighborhood's effect is ``u_j = σ z_j``: σ, the spread between
-neighborhoods, times ``z_j``, the neighborhood's standardized effect. The
-component creates the effects; the step's model adds them: to ``log μ_b`` in
+neighborhoods, times ``z_j``, the neighborhood's standardized effect. σ is
+learned at the hierarchical level and fixed at 1 at the fixed-effects level.
+The component creates the effects; the step's model adds them: to ``log μ_b`` in
 the total step, and to the cohort scores, one value per free cohort, in the
 probability step. The equations are written out in docs/MODEL3_PLAN.md §3.
 
@@ -28,14 +29,23 @@ __all__ = ["NeighborhoodEffect"]
 
 # σ ~ HalfNormal(0.5): weak; a Half-Cauchy's heavy tail slows NUTS.
 NEIGHBORHOOD_SCALE_PRIOR_WIDTH = 0.5
+# The fixed-effects level's σ: about 8 times the 12% spread between
+# neighborhoods measured on training, so each neighborhood is free in
+# practice, while a neighborhood of one building still gets a finite effect.
+FIXED_EFFECTS_SCALE = 1.0
 
 
 class NeighborhoodEffect(BaseEstimator):
-    """A hierarchical effect per neighborhood: ``u_j = σ z_j``, σ learned.
+    """An effect per neighborhood: ``u_j = σ z_j``.
 
     Writing ``u_j`` as σ times a standard normal ``z_j`` is the same model as
     ``u_j ~ N(0, σ²)``, but NUTS samples it far better when neighborhoods have
     few buildings and σ is small.
+
+    ``level`` says how σ is set. ``"hierarchical"``: σ is learned, and a
+    neighborhood with few buildings is pulled toward 0. ``"fixed_effects"``:
+    σ is fixed at 1, so nothing pulls a neighborhood toward 0, and there is
+    no σ parameter.
 
     ``step`` is the model step that holds it, ``"total"`` or ``"probability"``;
     it names the parameters. ``unseen_neighborhoods`` says what a building in a
@@ -43,18 +53,22 @@ class NeighborhoodEffect(BaseEstimator):
     cannot silently get an effect; ``"zero"`` gives no effect; ``"drawn"``
     gives, per posterior draw, the effect of one seen neighborhood picked at
     random, each equally likely. ``random_state`` seeds those picks; ``None``
-    gives fresh picks on each call.
+    gives fresh picks on each call. At the fixed-effects level ``"drawn"`` is
+    refused: the seen neighborhoods' free effects carry their estimation
+    noise, so effects borrowed from them would spread too wide.
     """
 
     def __init__(
         self,
         *,
         step: Literal["total", "probability"],
+        level: Literal["hierarchical", "fixed_effects"] = "hierarchical",
         unseen_neighborhoods: Literal["error", "zero", "drawn"] = "error",
         random_state: int | None = None,
     ) -> None:
         # Stored verbatim: set_params assigns attributes without re-entering here.
         self.step = step
+        self.level = level
         self.unseen_neighborhoods = unseen_neighborhoods
         self.random_state = random_state
 
@@ -63,11 +77,22 @@ class NeighborhoodEffect(BaseEstimator):
         # A misspelled step would otherwise become part of the parameters' names.
         if self.step not in ("total", "probability"):
             raise ValueError(f"unknown step: {self.step!r}")
+        # A misspelled level would otherwise show only inside the sampling.
+        if self.level not in ("hierarchical", "fixed_effects"):
+            raise ValueError(f"unknown level: {self.level!r}")
         # Checked here too: otherwise a misspelled rule shows only at the first
         # unseen neighborhood, possibly long after the fit.
         if self.unseen_neighborhoods not in ("error", "zero", "drawn"):
             raise ValueError(
                 f"unknown unseen_neighborhoods rule: {self.unseen_neighborhoods!r}"
+            )
+        # The seen neighborhoods' free effects carry their estimation noise,
+        # so effects borrowed from them would spread too wide: at this level
+        # an unseen neighborhood gets no effect.
+        if self.level == "fixed_effects" and self.unseen_neighborhoods == "drawn":
+            raise ValueError(
+                "the fixed-effects level gives an unseen neighborhood no effect: "
+                "use unseen_neighborhoods='error' or 'zero', not 'drawn'"
             )
         # The ids seen, (J,)
         self.neighborhood_ids_ = pd.Index(pd.unique(np.asarray(neighborhood_ids)))
@@ -83,7 +108,8 @@ class NeighborhoodEffect(BaseEstimator):
     ) -> torch.Tensor:
         """Inside the step's Pyro function: each building's neighborhood effect.
 
-        Samples σ and z and returns ``u`` at each building's neighborhood,
+        Samples z, and σ at the hierarchical level (1 at the fixed-effects
+        level), and returns ``u`` at each building's neighborhood,
         (n,) or (n, K - 1); the step's model adds it. ``effect_shape`` is one
         neighborhood's effect: ``()`` for the total, ``(K - 1,)`` for the
         probability step. ``neighborhood_indices``, (n,), are the training
@@ -94,12 +120,20 @@ class NeighborhoodEffect(BaseEstimator):
         # 0 for the total: a single number. 1 for the probability step: one
         # vector over the cohorts, like the coefficients.
         n_event_dimensions = len(effect_shape)
-        scale = pyro.sample(  # σ: () or (K - 1,)
-            f"{self.step}_neighborhood_scale",
-            dist.HalfNormal(
-                torch.full(effect_shape, NEIGHBORHOOD_SCALE_PRIOR_WIDTH)
-            ).to_event(n_event_dimensions),
-        )
+        scale: torch.Tensor | float  # σ: () or (K - 1,), or the number 1
+        if self.level == "hierarchical":
+            scale = pyro.sample(
+                f"{self.step}_neighborhood_scale",
+                dist.HalfNormal(
+                    torch.full(effect_shape, NEIGHBORHOOD_SCALE_PRIOR_WIDTH)
+                ).to_event(n_event_dimensions),
+            )
+        elif self.level == "fixed_effects":
+            # Fixed, not learned: no σ parameter, and nothing pulls a
+            # neighborhood toward 0.
+            scale = FIXED_EFFECTS_SCALE
+        else:
+            raise ValueError(f"unknown level: {self.level!r}")
         # The neighborhoods' effects are separate, independent given σ: a plate.
         with pyro.plate(f"{self.step}_neighborhoods", len(self.neighborhood_ids_)):
             standardized_effects = pyro.sample(  # z: (J,) or (J, K - 1)
@@ -118,14 +152,22 @@ class NeighborhoodEffect(BaseEstimator):
         """Each building's effect per draw, draws first: (D, n) or (D, n, K - 1)."""
         check_is_fitted(self)
         neighborhood_ids = np.asarray(neighborhood_ids)  # (n,)
-        # σ: (D,) or (D, K - 1)
-        scales = parameter_draws[f"{self.step}_neighborhood_scale"]
         # z: (D, J) or (D, J, K - 1)
         standardized_effects = parameter_draws[
             f"{self.step}_neighborhood_standardized_effects"
         ]
+        scales: np.ndarray | float
+        if self.level == "hierarchical":
+            # σ per draw, (D,) or (D, K - 1), with a new axis for the J
+            # neighborhoods, (D, 1) or (D, 1, K - 1), so each draw's σ meets
+            # that draw's z.
+            scales = parameter_draws[f"{self.step}_neighborhood_scale"][:, None]
+        elif self.level == "fixed_effects":
+            scales = FIXED_EFFECTS_SCALE  # the number 1: no σ was sampled
+        else:
+            raise ValueError(f"unknown level: {self.level!r}")
         # u per draw and neighborhood: (D, J) or (D, J, K - 1)
-        neighborhood_effects = scales[:, None] * standardized_effects
+        neighborhood_effects = scales * standardized_effects
         neighborhood_indices = self.get_neighborhood_indices(neighborhood_ids)  # (n,)
         # A copy, (D, n) or (D, n, K - 1). A building in an unseen neighborhood
         # has index -1 and takes the last neighborhood's effect here; every

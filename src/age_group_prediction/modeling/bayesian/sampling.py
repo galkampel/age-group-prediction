@@ -77,6 +77,13 @@ class NutsSampler(BaseEstimator):
     Chain ``c`` is seeded ``random_state + c``, so the draws do not depend on
     whether the chains ran in parallel or in sequence. One chain runs in the
     calling process (joblib starts no process for one job).
+
+    ``full_mass=True`` makes NUTS learn during warmup how the parameters move
+    together (a dense mass matrix), so it can step along directions where
+    several parameters trade off, as the intercept and the neighborhood-level
+    coefficients do against free neighborhood effects. It does not help a
+    learned spread, whose curved posterior a fixed matrix cannot follow, and
+    it costs time there: keep the default unless a fit needs it.
     """
 
     def __init__(
@@ -85,11 +92,13 @@ class NutsSampler(BaseEstimator):
         n_chains: int = 4,
         n_warmup: int = 500,
         n_draws: int = 500,
+        full_mass: bool = False,
         random_state: int = 0,
     ) -> None:
         self.n_chains = n_chains
         self.n_warmup = n_warmup
         self.n_draws = n_draws
+        self.full_mass = full_mass
         self.random_state = random_state
 
     def sample(
@@ -141,7 +150,7 @@ class NutsSampler(BaseEstimator):
         """One NUTS chain, seeded ``random_state + chain``: its draws and divergences."""
         with SeededTorch(self.random_state + chain):
             mcmc = MCMC(
-                NUTS(pyro_model),
+                NUTS(pyro_model, full_mass=self.full_mass),
                 num_samples=self.n_draws,
                 warmup_steps=self.n_warmup,
                 disable_progbar=True,

@@ -126,13 +126,14 @@ def _centered() -> FeatureTransformer:
 
 def _with_neighborhoods(
     unseen_neighborhoods: Literal["error", "zero", "drawn"] = "error",
+    level: Literal["hierarchical", "fixed_effects"] = "hierarchical",
 ) -> BayesianTotalModel:
     """A model with the total's neighborhood effect on the hand-written draws, ids in ``neighborhood_id``."""
     return BayesianTotalModel(
         sampler=_HandWrittenDrawsSampler(),
         use_exposure=True,
         neighborhood_effect=NeighborhoodEffect(
-            step="total", unseen_neighborhoods=unseen_neighborhoods
+            step="total", level=level, unseen_neighborhoods=unseen_neighborhoods
         ),
         neighborhood_column="neighborhood_id",
     )
@@ -544,10 +545,26 @@ def test_predict_adds_each_rows_neighborhood_effect_per_draw() -> None:
     )
 
 
-def test_an_unseen_neighborhood_follows_the_effects_rule() -> None:
-    # Under "zero" an unseen neighborhood gets no effect; the seen ones keep
-    # theirs. The other rules are the effect's own tests.
-    model = _with_neighborhoods(unseen_neighborhoods="zero").fit(
+@pytest.mark.parametrize(
+    ("level", "seen_effects_per_row"),
+    [
+        # σ_u z per draw at each row's neighborhood, (D, n_rows)
+        ("hierarchical", NEIGHBORHOOD_EFFECTS_PER_ROW),
+        # z itself: σ is 1, and the hand-written σ draws are not read
+        (
+            "fixed_effects",
+            DRAWS["total_neighborhood_standardized_effects"][:, NEIGHBORHOOD_INDICES],
+        ),
+    ],
+    ids=["hierarchical", "fixed effects"],
+)
+def test_an_unseen_neighborhood_gets_the_features_prediction_under_zero(
+    level: Literal["hierarchical", "fixed_effects"], seen_effects_per_row: np.ndarray
+) -> None:
+    # Under "zero" an unseen neighborhood gets no effect, so its rows get the
+    # features' prediction; the seen ones keep theirs. The other rules are
+    # the effect's own tests.
+    model = _with_neighborhoods(unseen_neighborhoods="zero", level=level).fit(
         X_WITH_NEIGHBORHOODS, Y, APARTMENTS
     )
     new_rows = X_WITH_NEIGHBORHOODS.assign(
@@ -555,7 +572,7 @@ def test_an_unseen_neighborhood_follows_the_effects_rule() -> None:
     )
 
     # The first 10 rows' effect replaced by 0, (D, n_rows).
-    neighborhood_effects_per_row = NEIGHBORHOOD_EFFECTS_PER_ROW.copy()
+    neighborhood_effects_per_row = seen_effects_per_row.copy()
     neighborhood_effects_per_row[:, :10] = 0.0
     np.testing.assert_allclose(
         model.predict(new_rows, APARTMENTS),
@@ -727,15 +744,17 @@ def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
 TRUE_NEIGHBORHOOD_SCALE = 0.12
 
 
-@pytest.mark.slow
-def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect() -> (
-    None
-):
+def _neighborhood_case() -> tuple[pd.DataFrame, pd.Series, np.ndarray, pd.Series]:
+    """The real buildings with their ids, totals simulated with a neighborhood effect, and the true effects.
+
+    Returns X with the ``neighborhood_id`` column, the totals, the apartments
+    (n,), and the true u_j = σ_u z_j by id, (J,).
+    """
     buildings, apartments, features = _real_buildings()
     neighborhood_ids = buildings["neighborhood_id"].to_numpy()  # (n,)
     rng = np.random.default_rng(0)
-    # The true u_j = σ_u z_j, (J,), indexed by the sorted ids, not in the fit's
-    # order of first appearance: a match by position would fail.
+    # The true u_j, indexed by the sorted ids, not in the fit's order of
+    # first appearance: a match by position would fail.
     sorted_ids = np.unique(neighborhood_ids)
     true_effects = pd.Series(
         TRUE_NEIGHBORHOOD_SCALE * rng.standard_normal(len(sorted_ids)),
@@ -753,6 +772,49 @@ def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect(
         dispersion=TRUE_DISPERSION,
         rng=rng,
     )
+    return (
+        features.assign(neighborhood_id=neighborhood_ids),
+        pd.Series(totals, index=features.index),
+        apartments,
+        true_effects,
+    )
+
+
+def _coverage_and_correlation_of_the_effects(
+    model: BayesianTotalModel, true_effects: pd.Series
+) -> tuple[float, float]:
+    """How well the fitted u_j find the true ones, matched by id.
+
+    The share of the true u_j inside their 95% posterior intervals, and the
+    correlation of the posterior means with the true u_j.
+    """
+    neighborhood_effect = model.neighborhood_effect_
+    assert neighborhood_effect is not None
+    # u per draw and fitted neighborhood, (n_draws, J), in the fit's order.
+    effect_draws = neighborhood_effect.predict_draws(
+        model.parameter_draws_, neighborhood_effect.neighborhood_ids_
+    )
+    lower, upper = np.quantile(effect_draws, [0.025, 0.975], axis=0)  # (J,) each
+    # The true u in the same order, matched by id, (J,).
+    fitted_true_effects = true_effects[neighborhood_effect.neighborhood_ids_].to_numpy()
+    coverage = np.mean((lower <= fitted_true_effects) & (fitted_true_effects <= upper))
+    # Wide intervals cover the truth even when matched to the wrong ids; the
+    # posterior means' correlation with the truth would then be about 0.
+    posterior_means = effect_draws.mean(axis=0)  # (J,)
+    correlation = np.corrcoef(posterior_means, fitted_true_effects)[0, 1]
+    print(
+        f"{len(fitted_true_effects)} neighborhoods, coverage {coverage:.3f}, "
+        f"mean interval width {np.mean(upper - lower):.3f}, "
+        f"correlation {correlation:.3f}"
+    )
+    return float(coverage), float(correlation)
+
+
+@pytest.mark.slow
+def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect() -> (
+    None
+):
+    X_with_ids, totals, apartments, true_effects = _neighborhood_case()
 
     # The defaults: 4 chains of 500 warmup + 500 draws.
     model = BayesianTotalModel(
@@ -760,31 +822,14 @@ def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect(
         use_exposure=True,
         neighborhood_effect=NeighborhoodEffect(step="total"),
         neighborhood_column="neighborhood_id",
-    ).fit(
-        features.assign(neighborhood_id=neighborhood_ids),
-        pd.Series(totals, index=features.index),
-        apartments,
-    )
+    ).fit(X_with_ids, totals, apartments)
 
     truth, draws = _intercept_coefficients_and_dispersion(model)
     truth["neighborhood scale"] = TRUE_NEIGHBORHOOD_SCALE
     draws["neighborhood scale"] = model.parameter_draws_["total_neighborhood_scale"]
     posterior = posterior_beside_truth(truth, draws)
     print(posterior.round(4).to_string())
-
-    # u per draw and fitted neighborhood, (n_draws, J), in the fit's order.
-    effect_draws = (
-        model.parameter_draws_["total_neighborhood_scale"][:, None]
-        * model.parameter_draws_["total_neighborhood_standardized_effects"]
-    )
-    lower, upper = np.quantile(effect_draws, [0.025, 0.975], axis=0)  # (J,) each
-    assert model.neighborhood_effect_ is not None
-    # The true u in the same order, matched by id, (J,).
-    fitted_true_effects = true_effects[
-        model.neighborhood_effect_.neighborhood_ids_
-    ].to_numpy()
-    coverage = np.mean((lower <= fitted_true_effects) & (fitted_true_effects <= upper))
-    print(f"{len(fitted_true_effects)} neighborhoods, coverage {coverage:.3f}")
+    coverage, _ = _coverage_and_correlation_of_the_effects(model, true_effects)
 
     # Each single value within 3 posterior standard deviations (13 values).
     assert (posterior["sds_off"].abs() < 3).all()
@@ -795,4 +840,47 @@ def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect(
     # The neighborhoods' effects: a correct model's 95% interval misses 5% of the time,
     # so each inside would fail a correct model; at least 90% inside does not.
     assert coverage >= 0.90
+    _assert_the_diagnostics_meet_the_limits(model)
+
+
+@pytest.mark.slow
+def test_the_fixed_effects_fit_recovers_the_values_and_each_neighborhoods_effect() -> (
+    None
+):
+    # The hierarchical case's buildings, totals and true effects (σ_u = 0.12),
+    # fitted with σ fixed at 1: each neighborhood free.
+    X_with_ids, totals, apartments, true_effects = _neighborhood_case()
+
+    # 4 chains of 500 warmup + 500 draws, with a dense mass matrix: the
+    # intercept and the neighborhood-level coefficients trade off against
+    # the free effects, and with the default diagonal one the chains barely
+    # move along those directions (R-hat 1.11, 31 effective draws).
+    model = BayesianTotalModel(
+        sampler=NutsSampler(full_mass=True),
+        use_exposure=True,
+        neighborhood_effect=NeighborhoodEffect(step="total", level="fixed_effects"),
+        neighborhood_column="neighborhood_id",
+    ).fit(X_with_ids, totals, apartments)
+
+    truth, draws = _intercept_coefficients_and_dispersion(model)
+    posterior = posterior_beside_truth(truth, draws)
+    print(posterior.round(4).to_string())
+    coverage, correlation = _coverage_and_correlation_of_the_effects(
+        model, true_effects
+    )
+
+    # σ is the constant 1, not a parameter: without this, a level that was
+    # silently ignored would pass every rule below.
+    assert "total_neighborhood_scale" not in model.parameter_draws_
+    # Each single value within 3 posterior standard deviations (12 values).
+    # The free effects can take over the intercept's and the neighborhood-level
+    # features' job, so only z's prior pins those, to about 1/√149 ≈ 0.08:
+    # their posteriors are wide, and on them this rule is weak.
+    assert (posterior["sds_off"].abs() < 3).all()
+    assert coverage >= 0.90
+    # The intervals are wide here, so coverage alone would pass effects
+    # matched to the wrong neighborhoods. A neighborhood of about 6 buildings
+    # knows its effect to about 0.12, as wide as the effects' own spread:
+    # a correlation near 0.7 if found, near 0 if not.
+    assert correlation > 0.3
     _assert_the_diagnostics_meet_the_limits(model)

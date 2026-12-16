@@ -79,9 +79,11 @@ class BayesianTotalModel(BaseAgeGroupModel):
 
     With ``neighborhood_effect``, ``log μ_b`` gains ``u_j[b] = σ_u z_j[b]``,
     the effect of building b's neighborhood j[b], with σ_u the spread between
-    neighborhoods. ``neighborhood_column`` names X's column of neighborhood
-    ids. That column is read as labels and kept out of the features, also
-    when neighborhoods are ignored, so one X serves every variation.
+    neighborhoods: learned at the hierarchical level, fixed at 1 at the
+    fixed-effects level (the effect's ``level``). ``neighborhood_column``
+    names X's column of neighborhood ids. That column is read as labels and
+    kept out of the features, also when neighborhoods are ignored, so one X
+    serves every variation.
     """
 
     def __init__(
@@ -155,7 +157,7 @@ class BayesianTotalModel(BaseAgeGroupModel):
     def fit(
         self, X: pd.DataFrame, y: pd.Series, exposure: ArrayLike | None = None
     ) -> Self:
-        """Sample β0, β, δ and, with their settings, θ, σ_u and u given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
+        """Sample β0, β, δ and, with their settings, θ, u and (if learned) σ_u given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
         # θ scales the log of the apartments, which only the exposure gives;
         # without it θ would multiply zeros silently.
         if self.size_coefficient and not self.use_exposure:

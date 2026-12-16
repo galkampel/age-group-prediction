@@ -103,6 +103,18 @@ def test_get_neighborhood_indices_maps_each_id_to_its_index_and_minus_one_if_uns
     )
 
 
+def test_an_unknown_level_raises_at_fit() -> None:
+    # Not only inside the sampling, where it would show late.
+    with pytest.raises(ValueError, match="unknown level"):
+        _fitted_effect(level="fixed")
+
+
+def test_drawn_at_the_fixed_effects_level_raises_at_fit() -> None:
+    # At this level an unseen neighborhood gets no effect.
+    with pytest.raises(ValueError, match="no effect"):
+        _fitted_effect(level="fixed_effects", unseen_neighborhoods="drawn")
+
+
 def test_a_misspelled_step_raises() -> None:
     # It would otherwise become part of the parameters' names.
     with pytest.raises(ValueError, match="unknown step"):
@@ -178,6 +190,76 @@ def test_pyro_effects_returns_each_buildings_neighborhood_effect(
         + stats.norm.logpdf(standardized_effects).sum()
     )
     assert float(trace.log_prob_sum()) == pytest.approx(expected_log_prob, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("step", "effect_shape", "standardized_effects"),
+    [
+        ("total", (), TOTAL_STANDARDIZED_EFFECTS[1]),  # z (J,)
+        ("probability", (2,), PROBABILITY_STANDARDIZED_EFFECTS[1]),  # z (J, K - 1)
+    ],
+    ids=["total", "probability"],
+)
+def test_pyro_effects_at_the_fixed_effects_level_samples_z_only_and_scales_it_by_1(
+    step: str, effect_shape: tuple[int, ...], standardized_effects: np.ndarray
+) -> None:
+    neighborhood_effect = _fitted_effect(step, level="fixed_effects")
+
+    def pyro_function() -> torch.Tensor:
+        return neighborhood_effect.pyro_effects(
+            NEIGHBORHOOD_INDICES, effect_shape=effect_shape
+        )
+
+    # No σ site: σ is the constant 1. z keeps its shape, event and plate.
+    prior_trace = poutine.trace(pyro_function).get_trace()
+    assert _sample_site_shapes(prior_trace) == {
+        f"{step}_neighborhood_standardized_effects": (3, *effect_shape)
+    }
+    site = prior_trace.nodes[f"{step}_neighborhood_standardized_effects"]
+    assert isinstance(site["fn"], torch.distributions.Distribution)
+    assert site["fn"].event_shape == effect_shape
+    assert [(plate.name, plate.size) for plate in site["cond_indep_stack"]] == [
+        (f"{step}_neighborhoods", 3)
+    ]
+
+    conditioned_values = {
+        f"{step}_neighborhood_standardized_effects": torch.as_tensor(
+            standardized_effects
+        )
+    }
+    trace = poutine.trace(
+        poutine.condition(pyro_function, data=conditioned_values)
+    ).get_trace()
+    # Each building's effect, 1 × z at its neighborhood: (n,) or (n, K - 1).
+    np.testing.assert_array_equal(
+        np.asarray(trace.nodes["_RETURN"]["value"]),
+        standardized_effects[NEIGHBORHOOD_INDICES.numpy()],
+    )
+    # The prior written out: z ~ N(0, 1²), and nothing else.
+    expected_log_prob = stats.norm.logpdf(standardized_effects, 0.0, 1.0).sum()
+    assert float(trace.log_prob_sum()) == pytest.approx(expected_log_prob, rel=1e-12)
+
+
+def test_predict_draws_at_the_fixed_effects_level_gives_z_itself() -> None:
+    # Draws of z only, as a fixed-effects fit holds them: reading σ would raise.
+    total = _fitted_effect("total", level="fixed_effects").predict_draws(
+        {"total_neighborhood_standardized_effects": TOTAL_STANDARDIZED_EFFECTS},
+        ["c", "b"],
+    )
+    probability = _fitted_effect("probability", level="fixed_effects").predict_draws(
+        {
+            "probability_neighborhood_standardized_effects": (
+                PROBABILITY_STANDARDIZED_EFFECTS
+            )
+        },
+        ["c", "b"],
+    )
+
+    # Per draw: z of c (index 2), then of b (index 0); (D, n) and (D, n, K - 1).
+    np.testing.assert_array_equal(total, TOTAL_STANDARDIZED_EFFECTS[:, [2, 0]])
+    np.testing.assert_array_equal(
+        probability, PROBABILITY_STANDARDIZED_EFFECTS[:, [2, 0]]
+    )
 
 
 def test_predict_draws_gives_a_seen_neighborhood_its_own_effect() -> None:
