@@ -1166,12 +1166,114 @@ Later prompts are printed by the session before them.
     the test file), mypy (4 files, no issue), the new test file (12 passed in 3.1 s), the
     contract test (27 passed in 3.4 s). The second version's checks had passed too (10 and
     27); the first's (16 and 27).
+- **C7 (2026-12-16, Opus 5.5).** The hierarchical total: `BayesianTotalModel` takes the settings
+  `neighborhood_effect` (a `NeighborhoodEffect` or `None`) and `neighborhood_column`;
+  $\log\mu_b$ gains $u_{j[b]} = \sigma_u z_{j[b]}$. `TotalInputs` gains `neighborhood_effect`
+  (fitted) and `neighborhood_indices` (n,), and the model the fitted attributes
+  `neighborhood_effect_` and `neighborhood_column_`.
+  - **What each method does.**
+    - **`fit`:**
+      - It raises on an effect without a column, or on one whose `step` is not `"total"` (it
+        would name its parameters `probability_*`).
+      - With a column, it reads the ids and drops the column before the features, at every
+        level, so one X serves every variation. An integer id would otherwise enter the matrix
+        product as a number.
+      - With an effect, it fits a clone on the ids and maps each building to its index.
+      - It sets both new attributes with the others, after the sampling.
+    - **`pyro_model`:** adds `pyro_effects(indices, effect_shape=())`, (n,), to $\log\mu$,
+      outside the buildings' plate.
+    - **`predict`:** adds `predict_draws(parameter_draws_, X[neighborhood_column_])`, (D, n), to
+      $\log\mu$ before `exp` and the mean over the draws. An unseen neighborhood follows the
+      component's rule.
+      - It drops no column: the features are picked by `feature_names_`, which leave the id
+        out. A transformer also ignores unlisted columns, so a drop there was dead code (Fable's
+        mutation check).
+  - **The user's decisions (dialog):**
+    - **Each half reads and drops its own id column, and keeps the name it was fitted with.**
+      The user asked twice whether Model 3 or `NeighborhoodEffect` should own the column.
+      - Each half is also fitted alone: the tuning run's 6 totals and 3 probability steps, with
+        only `fit(X, y, exposure)`.
+      - Model 3 handing the ids down would need the `groups` argument M14 turned down.
+      - With neighborhoods ignored there is no effect object, yet the column must still be
+        dropped.
+      - So Model 3 (C11) passes the same X to both halves. `neighborhood_column_` follows the
+        class's rule that a setting changed after fit cannot change a prediction.
+    - **The recovery case does not fit θ**: one new thing per case.
+    - **The true σ_u, "rely on the data and best practices": 0.12**, P2's observable spread for
+      the linear total.
+      - A building's log noise is about 0.30, so 6 buildings know their neighborhood to about
+        0.12: a credibility of about 0.5, as P2's 0.47.
+      - σ_u's posterior SD was expected at about 0.014; it came out at 0.017.
+  - **Tests** (`test_modeling_bayesian_total.py`, 30 cases):
+    - **The log density against scipy** gains a neighborhood case (half-normal σ_u, normal z, σ
+      z[j] in log μ), the only check that `pyro_model` adds the effect.
+    - **The id column never enters the design matrix**, with and without an effect. The ids
+      20, 10, 30 are integers whose indices 0, 1, 2 differ from them.
+    - **Fit hands the sampler each row's index and a fitted copy**, and the setting stays
+      unfitted; without an effect the sampler gets `None`.
+    - **The two settings' errors.**
+    - **Predict adds each row's effect per draw**, on hand-written draws, and is unchanged after
+      `set_params` clears both settings.
+    - **An unseen neighborhood under `"zero"`** gets no effect, while the seen rows keep theirs.
+    - **A failed refit leaves the effect as it was**, on reordered ids.
+    - **Simulation helper** (`bayesian_simulation.py`):
+      - `simulate_totals` gains a required `neighborhood_effects` (n,).
+      - C4's table moved into it as `posterior_beside_truth`, matched by name, so a missing
+        name gives NaN and fails.
+      - C4's case on it reproduced C5's table to the last digit.
+  - **The recovery case** (913 real buildings in 149 neighborhoods, 1–13 each; the true $z_j$ by
+    sorted id, seed 0; 4 × (500 + 500); about 2 min):
+
+    | Parameter | True | Posterior mean | Posterior SD | SDs off |
+    |---|---|---|---|---|
+    | intercept | −0.41 | −0.422 | 0.040 | −0.31 |
+    | ses | 0.03 | 0.054 | 0.022 | +1.07 |
+    | median_age | −0.06 | −0.075 | 0.026 | −0.58 |
+    | avg_household_size | 0.49 | 0.502 | 0.026 | +0.44 |
+    | 4_rooms_share | 0.03 | 0.000 | 0.016 | −1.90 |
+    | 5_rooms_share | 0.08 | 0.066 | 0.017 | −0.84 |
+    | 6_rooms_share | 0.08 | 0.075 | 0.029 | −0.17 |
+    | n_daycares_500m | −0.01 | −0.008 | 0.017 | +0.14 |
+    | school_status_existing | 0.10 | 0.117 | 0.038 | +0.44 |
+    | school_status_planned | −0.02 | −0.032 | 0.048 | −0.26 |
+    | project_type_new_area | 0.27 | 0.309 | 0.027 | +1.44 |
+    | log(1/δ) | 2.847 | 2.736 | 0.079 | −1.41 |
+    | σ_u | 0.12 | 0.115 | 0.017 | −0.33 |
+
+    - **The neighborhoods' effects:** 95.3% of the 149 true $u_j$ lie inside their 95%
+      intervals, matched by id (the rule asks at least 90%).
+    - **Diagnostics:** worst R-hat 1.0017, smallest effective sample size 785, 0 divergences.
+  - **Reading.**
+    - **All three rules pass:** every value lies within 3 posterior SDs, the effects' coverage
+      holds, and the diagnostics meet M22's limits.
+    - **σ_u is learned from the data:** 6.7 posterior SDs above 0, against a prior SD of 0.30.
+      A guard asserts more than 3, since a σ_u left at its prior would pass the 3-SD rule.
+    - **Wider posteriors, as expected:** the neighborhood-level SES and median age, the
+      intercept and the school indicators have posterior SDs 1.3–1.4 times C5's, because they
+      now share information with u.
+    - **Coverage:** 95.3% sits at the nominal level.
+  - **Reviews (Fable 5.2).**
+    - **The plan:** sound. Applied: ids that differ from their indices, the truth matched by id
+      and not by position, the column name kept at fit (put to the user), no zeros term, a stop
+      if a limit is missed, and two docstrings.
+    - **The code, before the run:** no correctness bug.
+      - What it checked: the plates' shapes on the 913 buildings, the int64 indices, pickling to
+        two loky workers, and C4's refactor (identical data and 13 values).
+      - Mutations: 13 run, 11 caught. The two that survived led to two changes: `predict`'s
+        dead drop came out, and the failed-refit test came in.
+      - Also applied: typed locals in `fit`, a typed test helper (no `type: ignore`), the
+        index test split from the matrix test, and "effects" in place of "adjustments".
+  - **Checks, each run once:**
+    - ruff: lint passed; the formatter rewrapped the test file.
+    - mypy on the subpackage and the two test files: 6 files, no issue.
+    - The total's tests with `-rP`: 30 passed in 153 s.
+    - The contract test: 27 passed in 5.0 s.
 
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
 under `src/`. A1 is done: the prior table in §3 is confirmed. A2 is done: the separate fits for all the tuning,
-the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). Next: C7. Open by design, each with
+the joint fit later left `src/` (M51). A3 is done: chains in parallel with joblib (M36), LightGBM imported before torch in `src/` with a test (M37). B0 is done: the code design is §8, with the decisions M38–M48 and the code sub-tasks C1–C15. C1 is done: the subpackage, its import order, torch set once to one thread and float64 (M49), and the NUTS sampler. C2 is done: the total's equations with neighborhoods ignored, its buildings in a plate (M50). C3 is done: the total's wrapper, a self-contained `fit` and `predict`, and its contract example; the joint fit left `src/` (M51). C4 is done: the simulation helper (real buildings from the simulator, simulated totals) and the total's first recovery case. C5 is done: the size coefficient θ, recovered at a true −0.10. C6 is done: `NeighborhoodEffect`, the hierarchical neighborhood effect as a component of each step (`pyro_effects` returns each building's effect, the step's model adds it), with the unseen rules error, zero and drawn, and the second step named "probability" (M53–M56). C7 is done: the hierarchical total, its id column read and dropped by the total itself, and its recovery case (σ_u and the neighborhoods' effects found). Next: C8. Open by design, each with
 its stop: the log predictive density per cohort (C14), the feature shortlist and M10's list (D3),
 the prior widths of the sensitivity refit (D4), the importance views (E1).
 
@@ -1306,7 +1408,7 @@ required; names the parameters), `unseen_neighborhoods` (`"error"`, `"zero"` or 
 | `predict_draws(parameter_draws, neighborhood_ids)` | each building's effect per draw from the step's draws, draws first; an unseen neighborhood by `unseen_neighborhoods` (M54). Under `"drawn"`, per unseen id: its own stream `default_rng(SeedSequence(random_state, spawn_key=(crc32(id),)))` picks `donor_neighborhood_indices` (D,), and the id's `building_indices` take `donor_effects`, the donor's effect in each draw, (D,) or (D, K − 1) |
 
 In the steps' models (C7, C10): a setting `neighborhood_column`; `fit` and `predict` take
-`X[neighborhood_column]` as the ids and drop the column at every level (M14); they raise if an
+`X[neighborhood_column]` as the ids; `fit` drops the column at every level and `predict` picks the features by name, which leaves it out (M14, C7); they raise if an
 effect is given without a column or with another step's `step`; they fit a clone into
 `neighborhood_effect_`. The inputs record holds the fitted component and
 `neighborhood_indices`; `pyro_model` adds `pyro_effects(neighborhood_indices, effect_shape=())` to $\log\mu$ under
@@ -1335,6 +1437,7 @@ M17) as one setting of the component.
 | `use_exposure_` | `predict` follows how the model was fitted, as `CountModel` |
 | `log_exposure_center_` | M8's centering, the training mean, needed at `predict`; `None` without the size coefficient |
 | `neighborhood_effect_` | the fitted clone of `neighborhood_effect`, or `None` |
+| `neighborhood_column_` | the id column as fitted: `predict` reads the ids from it, as it follows `use_exposure_` (C7, the user's choice) |
 
 | Method | What it does |
 |---|---|
@@ -1346,7 +1449,7 @@ M17) as one setting of the component.
 **`TotalInputs`**, a frozen dataclass of numpy arrays and plain values: everything `pyro_model`
 reads, and nothing a worker would need torch to unpickle. Fields: `X` (the features), `log_exposure`
 (zeros without an exposure), `log_exposure_center` (`None` without the size coefficient;
-`pyro_model` subtracts it), `neighborhood_effect` (fitted, or `None`), `neighborhood_numbers`,
+`pyro_model` subtracts it), `neighborhood_effect` (fitted, or `None`), `neighborhood_indices`,
 `intercept_prior_center`, `totals`. `fit` builds each array as a fresh float64 copy
 (`np.array(..., dtype=float)`; positions int64): writable for `torch.as_tensor`, and an integer
 or boolean feature column cannot break the matrix product.
@@ -1374,7 +1477,7 @@ total's. Fitted attributes: `parameter_draws_`, `diagnostics_`, `feature_transfo
 | `predict(X, exposure=None)` | $\mathbb E[p_{b,k}]$ over the draws, a DataFrame with y's columns, indexed like X; an unseen neighborhood by the component's rule (M54) |
 | `split_totals(X, totals, rng)` | step 2 of a count draw (M47): `totals` is `(n_draws, n_rows)`; per draw and row the shares are drawn from the Dirichlet and the total is split by a multinomial, which together are the Dirichlet-multinomial; `(n_draws, n_rows, n_cohorts)`; an unseen neighborhood by the component's rule |
 
-`ProbabilityInputs`: `X`, `neighborhood_effect`, `neighborhood_numbers`,
+`ProbabilityInputs`: `X`, `neighborhood_effect`, `neighborhood_indices`,
 `intercept_prior_centers`, `counts`. Site names are A2's (`probability_intercepts`,
 `probability_coefficients`, `probability_log_concentration`, `probability_neighborhood_scale`,
 `probability_neighborhood_standardized_effects`).

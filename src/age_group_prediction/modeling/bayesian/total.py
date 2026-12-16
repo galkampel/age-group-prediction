@@ -1,7 +1,6 @@
 """Model 3's total: how many children a building has, an NB2 count fitted by NUTS.
 
 The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
-Neighborhoods are not in the model yet.
 """
 
 from __future__ import annotations
@@ -15,10 +14,12 @@ import pyro
 import pyro.distributions as dist
 import torch
 from numpy.typing import ArrayLike
+from sklearn.base import clone
 from sklearn.utils.validation import check_consistent_length, check_is_fitted
 
 from ...feature_engineering import FeatureTransformer
 from ..base import BaseAgeGroupModel
+from .neighborhood_effect import NeighborhoodEffect
 from .sampling import NutsSampler
 
 __all__ = ["BayesianTotalModel", "TotalInputs"]
@@ -41,7 +42,7 @@ SIZE_COEFFICIENT_PRIOR_WIDTH = 0.5
 
 @dataclass(frozen=True, kw_only=True)
 class TotalInputs:
-    """Everything ``pyro_model`` reads, as numpy arrays and plain values.
+    """Everything ``pyro_model`` reads: numpy arrays, plain values and the fitted neighborhood effect.
 
     No tensor, so a joblib worker unpickles it without loading torch before
     LightGBM.
@@ -54,6 +55,11 @@ class TotalInputs:
     # The training mean of log A_b, which the size term subtracts; None
     # without the size coefficient, and then the model has no θ
     log_exposure_center: float | None
+    # The fitted neighborhood effect; None when neighborhoods are ignored
+    neighborhood_effect: NeighborhoodEffect | None
+    # (n_rows,): each building's neighborhood index j[b], 0 … J - 1; None
+    # when neighborhoods are ignored
+    neighborhood_indices: np.ndarray | None
     # β0's prior center, from the training rows
     intercept_prior_center: float
     totals: np.ndarray  # (n_rows,): C_b, the observed totals
@@ -70,6 +76,12 @@ class BayesianTotalModel(BaseAgeGroupModel):
     With ``size_coefficient``, ``log μ_b`` gains ``θ (log A_b - mean log A)``,
     the mean over the training rows: the size's full coefficient is ``1 + θ``,
     and θ = 0 is children proportional to apartments.
+
+    With ``neighborhood_effect``, ``log μ_b`` gains ``u_j[b] = σ_u z_j[b]``,
+    the effect of building b's neighborhood j[b], with σ_u the spread between
+    neighborhoods. ``neighborhood_column`` names X's column of neighborhood
+    ids. That column is read as labels and kept out of the features, also
+    when neighborhoods are ignored, so one X serves every variation.
     """
 
     def __init__(
@@ -79,12 +91,16 @@ class BayesianTotalModel(BaseAgeGroupModel):
         feature_transformer: FeatureTransformer | None = None,
         use_exposure: bool = False,
         size_coefficient: bool = False,
+        neighborhood_effect: NeighborhoodEffect | None = None,
+        neighborhood_column: str | None = None,
     ) -> None:
         # Stored verbatim: set_params assigns attributes without re-entering here.
         self.sampler = sampler
         self.feature_transformer = feature_transformer
         self.use_exposure = use_exposure
         self.size_coefficient = size_coefficient
+        self.neighborhood_effect = neighborhood_effect
+        self.neighborhood_column = neighborhood_column
 
     @staticmethod
     def pyro_model(inputs: TotalInputs) -> None:
@@ -117,6 +133,12 @@ class BayesianTotalModel(BaseAgeGroupModel):
             log_mean = log_mean + size_coefficient * (
                 log_exposure - inputs.log_exposure_center
             )
+        if inputs.neighborhood_effect is not None:
+            # Sampled here, outside the buildings' plate: a neighborhood's
+            # effect is shared by its buildings. (n_rows,), u_j[b] per building.
+            log_mean = log_mean + inputs.neighborhood_effect.pyro_effects(
+                torch.as_tensor(inputs.neighborhood_indices), effect_shape=()
+            )
         # torch's NB with r = 1/δ "failures" and success log-odds log μ - log r
         # has mean μ and variance μ (1 + μ / r) = μ (1 + δ μ).
         # The buildings are independent given the parameters: a plate.
@@ -133,13 +155,27 @@ class BayesianTotalModel(BaseAgeGroupModel):
     def fit(
         self, X: pd.DataFrame, y: pd.Series, exposure: ArrayLike | None = None
     ) -> Self:
-        """Sample β0, β, δ and, with the size coefficient, θ given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
+        """Sample β0, β, δ and, with their settings, θ, σ_u and u given the rows of ``X`` and their totals ``y``; ``exposure`` is raw, not its log."""
         # θ scales the log of the apartments, which only the exposure gives;
         # without it θ would multiply zeros silently.
         if self.size_coefficient and not self.use_exposure:
             raise ValueError(
                 "the size coefficient needs the exposure (use_exposure=True)"
             )
+        if self.neighborhood_effect is not None:
+            # Without a column there are no ids to learn the effects from.
+            if self.neighborhood_column is None:
+                raise ValueError(
+                    "the neighborhood effect needs neighborhood_column, "
+                    "the column of X with the neighborhood ids"
+                )
+            # The effect names its parameters after its step: another step's
+            # effect would be fitted and stored under that step's names.
+            if self.neighborhood_effect.step != "total":
+                raise ValueError(
+                    "the total's neighborhood effect needs step='total', "
+                    f"got {self.neighborhood_effect.step!r}"
+                )
         # Rows are paired by position. A one-row X would broadcast its mean to
         # every total silently; Pyro's plate catches the other mismatches.
         check_consistent_length(X, y)
@@ -155,6 +191,21 @@ class BayesianTotalModel(BaseAgeGroupModel):
         # the (n,) means into n × n terms and fit silently.
         if totals.ndim != 1:
             raise ValueError(f"y must be one-dimensional, got shape {totals.shape}")
+        neighborhood_effect: NeighborhoodEffect | None = None
+        neighborhood_indices: np.ndarray | None = None  # (n_rows,)
+        if self.neighborhood_column is not None:
+            neighborhood_ids = X[self.neighborhood_column]  # (n_rows,)
+            # The ids are labels, not a feature: an integer id would otherwise
+            # enter the matrix product as a number.
+            X = X.drop(columns=self.neighborhood_column)
+            if self.neighborhood_effect is not None:
+                # A copy, so the setting stays unfitted, as the transformer's.
+                neighborhood_effect = clone(self.neighborhood_effect).fit(
+                    neighborhood_ids
+                )
+                neighborhood_indices = neighborhood_effect.get_neighborhood_indices(
+                    neighborhood_ids
+                )
         feature_transformer, X = self._fit_features(X, y)
         log_exposure = np.log(exposure_values)
         log_exposure_center = (
@@ -164,6 +215,8 @@ class BayesianTotalModel(BaseAgeGroupModel):
             X=np.array(X, dtype=float),
             log_exposure=log_exposure,
             log_exposure_center=log_exposure_center,
+            neighborhood_effect=neighborhood_effect,
+            neighborhood_indices=neighborhood_indices,
             # β0's center: the log of the rows' children per apartment.
             intercept_prior_center=float(np.log(totals.sum() / exposure_values.sum())),
             totals=totals,
@@ -180,6 +233,9 @@ class BayesianTotalModel(BaseAgeGroupModel):
         self.use_exposure_ = self.use_exposure
         # predict centers new rows on it, as for the training rows.
         self.log_exposure_center_ = log_exposure_center
+        # As fitted too: predict reads the ids from this column.
+        self.neighborhood_effect_ = neighborhood_effect
+        self.neighborhood_column_ = self.neighborhood_column
         return self
 
     def predict(self, X: pd.DataFrame, exposure: ArrayLike | None = None) -> np.ndarray:
@@ -188,7 +244,17 @@ class BayesianTotalModel(BaseAgeGroupModel):
         exposure_values = self._check_exposure(X, exposure, expected=self.use_exposure_)
         if exposure_values is None:
             exposure_values = np.ones(len(X))
-        # By name, in the fitted order: the coefficients are matched by position.
+        # Each row's neighborhood effect per draw, (n_draws, n_rows); None
+        # when the model was fitted without one. The ids are read from the
+        # column the model was fitted with, not the current setting. A
+        # neighborhood not seen at fit follows the effect's own rule.
+        neighborhood_effects = None
+        if self.neighborhood_effect_ is not None:
+            neighborhood_effects = self.neighborhood_effect_.predict_draws(
+                self.parameter_draws_, X[self.neighborhood_column_]
+            )
+        # By name, in the fitted order: the coefficients are matched by
+        # position, and the id column, not among the names, is left out.
         X = self._transform_features(X)[self.feature_names_]
         # (n_draws,) and (n_draws, n_features)
         intercepts = self.parameter_draws_["total_intercept"]
@@ -208,5 +274,7 @@ class BayesianTotalModel(BaseAgeGroupModel):
             log_mean += size_coefficients[:, None] * (
                 log_exposure - self.log_exposure_center_
             )
+        if neighborhood_effects is not None:
+            log_mean += neighborhood_effects  # u_j[b] per draw and row
         # The mean of μ over the draws, not μ at the mean draw.
         return np.exp(log_mean).mean(axis=0)  # (n_rows,)

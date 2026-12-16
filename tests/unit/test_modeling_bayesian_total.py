@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import NoReturn
+from typing import Literal, NoReturn
 
 import numpy as np
 import pandas as pd
@@ -22,12 +22,20 @@ from age_group_prediction.feature_engineering import (
     Plan,
     Standardize,
 )
-from age_group_prediction.modeling.bayesian import NutsDiagnostics, NutsSampler
+from age_group_prediction.modeling.bayesian import (
+    NeighborhoodEffect,
+    NutsDiagnostics,
+    NutsSampler,
+)
 from age_group_prediction.modeling.bayesian.total import (
     BayesianTotalModel,
     TotalInputs,
 )
-from tests.unit.bayesian_simulation import simulate_totals, simulated_buildings
+from tests.unit.bayesian_simulation import (
+    posterior_beside_truth,
+    simulate_totals,
+    simulated_buildings,
+)
 
 import torch
 from pyro import poutine
@@ -48,6 +56,14 @@ X = pd.DataFrame(FEATURES, columns=["a", "b", "c"])
 # Float, so a forgotten copy of the totals would come out read-only (pandas 3).
 Y = pd.Series(TOTALS)
 
+# J = 3 neighborhoods, ids 20, 10, 30 in order of first appearance, so their
+# indices 0, 1, 2 differ from the ids. Integers: the ids that would silently
+# become a feature if their column reached the design matrix.
+NEIGHBORHOOD_IDS = np.array([20, 10, 30])[np.arange(N_ROWS) % 3]  # (n_rows,)
+NEIGHBORHOOD_INDICES = np.arange(N_ROWS) % 3  # (n_rows,)
+# The id column first, so a column picked by position would be the ids.
+X_WITH_NEIGHBORHOODS = pd.DataFrame({"neighborhood_id": NEIGHBORHOOD_IDS, **X})
+
 
 # Two hand-written draws far apart, so the mean of μ over the draws differs
 # from μ at one draw or at the mean draw.
@@ -57,7 +73,19 @@ DRAWS = {
     "total_log_inverse_dispersion": np.array([3.0, 3.0]),
     # Read only by a model fitted with the size coefficient.
     "total_size_coefficient": np.array([0.4, -0.2]),
+    # Read only by a model fitted with the neighborhood effect: σ_u (D,) and
+    # z (D, J); the spreads differ per draw.
+    "total_neighborhood_scale": np.array([0.5, 2.0]),
+    "total_neighborhood_standardized_effects": np.array(
+        [[1.0, -1.0, 0.4], [0.3, 0.2, -0.6]]
+    ),
 }
+# u per draw and neighborhood, (D, J), and per draw and row, (D, n_rows).
+NEIGHBORHOOD_EFFECTS = (
+    DRAWS["total_neighborhood_scale"][:, None]
+    * DRAWS["total_neighborhood_standardized_effects"]
+)
+NEIGHBORHOOD_EFFECTS_PER_ROW = NEIGHBORHOOD_EFFECTS[:, NEIGHBORHOOD_INDICES]
 DIAGNOSTICS = NutsDiagnostics(
     worst_r_hat=1.0, smallest_effective_sample_size=2.0, n_divergences=0
 )
@@ -96,6 +124,33 @@ def _centered() -> FeatureTransformer:
     )
 
 
+def _with_neighborhoods(
+    unseen_neighborhoods: Literal["error", "zero", "drawn"] = "error",
+) -> BayesianTotalModel:
+    """A model with the total's neighborhood effect on the hand-written draws, ids in ``neighborhood_id``."""
+    return BayesianTotalModel(
+        sampler=_HandWrittenDrawsSampler(),
+        use_exposure=True,
+        neighborhood_effect=NeighborhoodEffect(
+            step="total", unseen_neighborhoods=unseen_neighborhoods
+        ),
+        neighborhood_column="neighborhood_id",
+    )
+
+
+def _expected_predictions(
+    features: np.ndarray, neighborhood_effects_per_row: np.ndarray | float
+) -> np.ndarray:
+    """The mean over the two draws of μ = A exp(β0 + xβ + u), (n_rows,), written out."""
+    log_means = (
+        np.log(APARTMENTS)
+        + DRAWS["total_intercept"][:, None]
+        + DRAWS["total_coefficients"] @ features.T
+        + neighborhood_effects_per_row
+    )  # (D, n_rows)
+    return (np.exp(log_means[0]) + np.exp(log_means[1])) / 2
+
+
 def _recorded_inputs(sampler: _HandWrittenDrawsSampler) -> TotalInputs:
     (inputs,) = sampler.model_args_
     assert isinstance(inputs, TotalInputs)
@@ -103,12 +158,17 @@ def _recorded_inputs(sampler: _HandWrittenDrawsSampler) -> TotalInputs:
 
 
 @pytest.mark.parametrize(
-    ("with_exposure", "size_coefficient"),
-    [(True, None), (False, None), (True, 0.3)],
-    ids=["exposure", "no exposure", "size coefficient"],
+    ("with_exposure", "size_coefficient", "with_neighborhoods"),
+    [
+        (True, None, False),
+        (False, None, False),
+        (True, 0.3, False),
+        (True, None, True),
+    ],
+    ids=["exposure", "no exposure", "size coefficient", "neighborhood effect"],
 )
 def test_the_log_density_equals_section_3_written_with_scipy(
-    with_exposure: bool, size_coefficient: float | None
+    with_exposure: bool, size_coefficient: float | None, with_neighborhoods: bool
 ) -> None:
     # Without an exposure every exposure is 1: the offset is 0 and the
     # intercept's center is the log of the mean total per row.
@@ -116,10 +176,15 @@ def test_the_log_density_equals_section_3_written_with_scipy(
     log_exposure = np.log(exposure)
     center = float(np.log(TOTALS.sum() / exposure.sum()))
     log_exposure_center = None if size_coefficient is None else log_exposure.mean()
+    neighborhood_effect = None
+    if with_neighborhoods:
+        neighborhood_effect = NeighborhoodEffect(step="total").fit(NEIGHBORHOOD_IDS)
     inputs = TotalInputs(
         X=FEATURES,
         log_exposure=log_exposure,
         log_exposure_center=log_exposure_center,
+        neighborhood_effect=neighborhood_effect,
+        neighborhood_indices=NEIGHBORHOOD_INDICES if with_neighborhoods else None,
         intercept_prior_center=center,
         totals=TOTALS,
     )
@@ -131,6 +196,14 @@ def test_the_log_density_equals_section_3_written_with_scipy(
     }
     if size_coefficient is not None:
         parameters["total_size_coefficient"] = torch.tensor(size_coefficient)
+    if with_neighborhoods:
+        # One draw of σ_u, (), and z, (J,).
+        scale = DRAWS["total_neighborhood_scale"][1]
+        standardized_effects = DRAWS["total_neighborhood_standardized_effects"][1]
+        parameters["total_neighborhood_scale"] = torch.tensor(scale)
+        parameters["total_neighborhood_standardized_effects"] = torch.as_tensor(
+            standardized_effects
+        )
     conditioned = poutine.condition(BayesianTotalModel.pyro_model, data=parameters)
     pyro_log_density = poutine.trace(conditioned).get_trace(inputs).log_prob_sum()
 
@@ -140,10 +213,20 @@ def test_the_log_density_equals_section_3_written_with_scipy(
     if size_coefficient is not None:
         log_mean += size_coefficient * (log_exposure - log_exposure.mean())
         size_prior = stats.norm.logpdf(size_coefficient, 0.0, 0.5)
+    neighborhood_prior = 0.0
+    if with_neighborhoods:
+        # u_j[b] = σ_u z_j[b] at each row's neighborhood, (n_rows,).
+        log_mean += scale * standardized_effects[NEIGHBORHOOD_INDICES]
+        # σ_u ~ HalfNormal(0.5) and each z_j ~ N(0, 1).
+        neighborhood_prior = (
+            stats.halfnorm.logpdf(scale, scale=0.5)
+            + stats.norm.logpdf(standardized_effects).sum()
+        )
     mean = np.exp(log_mean)
     inverse_dispersion = np.exp(LOG_INVERSE_DISPERSION)  # r = 1/δ
     expected = (
         size_prior
+        + neighborhood_prior
         + stats.norm.logpdf(INTERCEPT, center, 0.5)
         + stats.norm.logpdf(COEFFICIENTS, 0.0, 0.25).sum()
         + stats.norm.logpdf(LOG_INVERSE_DISPERSION, 3.0, 1.5)
@@ -216,6 +299,22 @@ def test_a_failed_run_leaves_a_fitted_model_as_it_was() -> None:
         model.set_params(sampler=_FailingSampler()).fit(X + 5.0, Y)
 
     np.testing.assert_array_equal(model.predict(X), before)
+
+
+def test_a_failed_run_leaves_the_neighborhood_effect_as_it_was() -> None:
+    # Set before the sampling, the failed run's ids would map the old draws'
+    # effects to other neighborhoods.
+    model = _with_neighborhoods().fit(X_WITH_NEIGHBORHOODS, Y, APARTMENTS)
+    before = model.predict(X_WITH_NEIGHBORHOODS, APARTMENTS)
+    # The ids in another order of first appearance: 20, 30, 10.
+    reordered = X_WITH_NEIGHBORHOODS.iloc[::-1]
+
+    with pytest.raises(RuntimeError, match="sampling failed"):
+        model.set_params(sampler=_FailingSampler()).fit(reordered, Y, APARTMENTS)
+
+    np.testing.assert_array_equal(
+        model.predict(X_WITH_NEIGHBORHOODS, APARTMENTS), before
+    )
 
 
 def test_fit_builds_fresh_writable_float_arrays() -> None:
@@ -354,6 +453,117 @@ def test_predict_follows_how_the_model_was_fitted() -> None:
         model.predict(X)
 
 
+@pytest.mark.parametrize("with_effect", [False, True], ids=["ignored", "effect"])
+def test_the_id_column_never_enters_the_design_matrix(with_effect: bool) -> None:
+    # Without a transformer X is the design matrix itself, so only the
+    # model's own drop keeps the integer ids out of it.
+    sampler = _HandWrittenDrawsSampler()
+    neighborhood_effect = NeighborhoodEffect(step="total") if with_effect else None
+
+    model = BayesianTotalModel(
+        sampler=sampler,
+        neighborhood_effect=neighborhood_effect,
+        neighborhood_column="neighborhood_id",
+    ).fit(X_WITH_NEIGHBORHOODS, Y)
+
+    np.testing.assert_array_equal(_recorded_inputs(sampler).X, FEATURES)  # (n_rows, 3)
+    assert model.feature_names_ == ["a", "b", "c"]
+
+
+def test_fit_hands_the_sampler_each_rows_neighborhood_index_and_a_fitted_copy_of_the_effect() -> (
+    None
+):
+    sampler = _HandWrittenDrawsSampler()
+    neighborhood_effect = NeighborhoodEffect(step="total")
+
+    model = BayesianTotalModel(
+        sampler=sampler,
+        neighborhood_effect=neighborhood_effect,
+        neighborhood_column="neighborhood_id",
+    ).fit(X_WITH_NEIGHBORHOODS, Y)
+
+    inputs = _recorded_inputs(sampler)
+    # Indices, not ids, in order of first appearance: 20 → 0, 10 → 1, 30 → 2.
+    np.testing.assert_array_equal(inputs.neighborhood_indices, NEIGHBORHOOD_INDICES)
+    assert inputs.neighborhood_effect is model.neighborhood_effect_
+    assert model.neighborhood_effect_ is not None
+    assert model.neighborhood_effect_.neighborhood_ids_.tolist() == [20, 10, 30]
+    # A fitted copy: the setting stays unfitted, for the next fit.
+    assert not hasattr(neighborhood_effect, "neighborhood_ids_")
+
+
+def test_without_a_neighborhood_effect_the_sampler_gets_none() -> None:
+    sampler = _HandWrittenDrawsSampler()
+
+    BayesianTotalModel(sampler=sampler, neighborhood_column="neighborhood_id").fit(
+        X_WITH_NEIGHBORHOODS, Y
+    )
+
+    inputs = _recorded_inputs(sampler)
+    assert inputs.neighborhood_effect is None
+    assert inputs.neighborhood_indices is None
+
+
+@pytest.mark.parametrize(
+    ("neighborhood_effect", "neighborhood_column", "message"),
+    [
+        (NeighborhoodEffect(step="total"), None, "needs neighborhood_column"),
+        (
+            NeighborhoodEffect(step="probability"),
+            "neighborhood_id",
+            "needs step='total'",
+        ),
+    ],
+    ids=["no column", "another step"],
+)
+def test_a_neighborhood_effect_without_a_column_or_of_another_step_raises(
+    neighborhood_effect: NeighborhoodEffect,
+    neighborhood_column: str | None,
+    message: str,
+) -> None:
+    model = BayesianTotalModel(
+        sampler=_HandWrittenDrawsSampler(),
+        neighborhood_effect=neighborhood_effect,
+        neighborhood_column=neighborhood_column,
+    )
+    with pytest.raises(ValueError, match=message):
+        model.fit(X_WITH_NEIGHBORHOODS, Y)
+
+
+def test_predict_adds_each_rows_neighborhood_effect_per_draw() -> None:
+    model = _with_neighborhoods().fit(X_WITH_NEIGHBORHOODS, Y, APARTMENTS)
+
+    expected = _expected_predictions(FEATURES, NEIGHBORHOOD_EFFECTS_PER_ROW)
+    np.testing.assert_allclose(
+        model.predict(X_WITH_NEIGHBORHOODS, APARTMENTS), expected, rtol=1e-12
+    )
+    # As fitted, not as currently set.
+    model.set_params(neighborhood_effect=None, neighborhood_column=None)
+    np.testing.assert_allclose(
+        model.predict(X_WITH_NEIGHBORHOODS, APARTMENTS), expected, rtol=1e-12
+    )
+
+
+def test_an_unseen_neighborhood_follows_the_effects_rule() -> None:
+    # Under "zero" an unseen neighborhood gets no effect; the seen ones keep
+    # theirs. The other rules are the effect's own tests.
+    model = _with_neighborhoods(unseen_neighborhoods="zero").fit(
+        X_WITH_NEIGHBORHOODS, Y, APARTMENTS
+    )
+    new_rows = X_WITH_NEIGHBORHOODS.assign(
+        neighborhood_id=np.where(np.arange(N_ROWS) < 10, 40, NEIGHBORHOOD_IDS)
+    )
+
+    # The first 10 rows' effect replaced by 0, (D, n_rows).
+    neighborhood_effects_per_row = NEIGHBORHOOD_EFFECTS_PER_ROW.copy()
+    neighborhood_effects_per_row[:, :10] = 0.0
+    np.testing.assert_allclose(
+        model.predict(new_rows, APARTMENTS),
+        _expected_predictions(FEATURES, neighborhood_effects_per_row),
+        rtol=1e-12,
+    )
+
+
 # The recovery case: the true values are what the real training buildings show.
 # β0 and β: the fit of this total on the 913 training buildings with these
 # same columns, rounded. β0 is the log rate at zero features, not the log of
@@ -427,21 +637,68 @@ def _real_total_feature_transformer() -> FeatureTransformer:
     )
 
 
-@pytest.mark.slow
-def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
-    # Real-looking buildings, as many as the training rows; only their
-    # children are drawn, from the model's own equation with known values.
+def _real_buildings() -> tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+    """913 real-looking buildings, as many as the training rows.
+
+    The buildings themselves, their apartments (n,) and the real total's 10
+    features (n, 10); only their children are simulated by each test.
+    """
     buildings = simulated_buildings(n_buildings=913, random_state=0)
     apartments = buildings["n_apartments"].to_numpy(dtype=float)
     features = _real_total_feature_transformer().fit_transform(buildings)
-    # By name, so a misspelled or missing column raises instead of shifting.
-    coefficients = pd.Series(TRUE_COEFFICIENTS)[features.columns].to_numpy()
+    return buildings, apartments, features
+
+
+def _true_coefficients(features: pd.DataFrame) -> np.ndarray:
+    """β in the features' column order, (10,); by name, so a misspelled column raises."""
+    return pd.Series(TRUE_COEFFICIENTS)[features.columns].to_numpy()
+
+
+def _intercept_coefficients_and_dispersion(
+    model: BayesianTotalModel,
+) -> tuple[pd.Series, pd.DataFrame]:
+    """The true β0, β and log(1/δ) by name, and their draws, one column each, (n_draws, 12)."""
+    truth = pd.Series(
+        {
+            "intercept": TRUE_INTERCEPT,
+            **TRUE_COEFFICIENTS,
+            "log(1/dispersion)": -np.log(TRUE_DISPERSION),
+        }
+    )
+    draws = model.parameter_draws_
+    draws_table = pd.DataFrame(
+        {
+            "intercept": draws["total_intercept"],
+            # One column per feature, (n_draws,) each, in the fitted order.
+            **dict(
+                zip(model.feature_names_, draws["total_coefficients"].T, strict=True)
+            ),
+            "log(1/dispersion)": draws["total_log_inverse_dispersion"],
+        }
+    )
+    return truth, draws_table
+
+
+def _assert_the_diagnostics_meet_the_limits(model: BayesianTotalModel) -> None:
+    """The limits a fit must meet to count."""
+    print(model.diagnostics_)
+    assert model.diagnostics_.worst_r_hat <= 1.01
+    assert model.diagnostics_.smallest_effective_sample_size >= 400
+    assert model.diagnostics_.n_divergences == 0
+
+
+@pytest.mark.slow
+def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
+    # Real-looking buildings; only their children are drawn, from the model's
+    # own equation with known values.
+    _, apartments, features = _real_buildings()
     totals = simulate_totals(
         features=features.to_numpy(dtype=float),
         apartments=apartments,
         intercept=TRUE_INTERCEPT,
-        coefficients=coefficients,
+        coefficients=_true_coefficients(features),
         size_coefficient=TRUE_SIZE_COEFFICIENT,
+        neighborhood_effects=np.zeros(len(features)),
         dispersion=TRUE_DISPERSION,
         rng=np.random.default_rng(0),
     )
@@ -451,46 +708,91 @@ def test_the_fit_recovers_the_values_the_totals_were_simulated_with() -> None:
         sampler=NutsSampler(), use_exposure=True, size_coefficient=True
     ).fit(features, pd.Series(totals, index=features.index), apartments)
 
-    draws = model.parameter_draws_
-    posterior = pd.DataFrame(
-        {
-            "true": [
-                TRUE_INTERCEPT,
-                *coefficients,
-                -np.log(TRUE_DISPERSION),
-                TRUE_SIZE_COEFFICIENT,
-            ],
-            "posterior_mean": [
-                draws["total_intercept"].mean(),
-                *draws["total_coefficients"].mean(axis=0),
-                draws["total_log_inverse_dispersion"].mean(),
-                draws["total_size_coefficient"].mean(),
-            ],
-            "posterior_sd": [
-                draws["total_intercept"].std(),
-                *draws["total_coefficients"].std(axis=0),
-                draws["total_log_inverse_dispersion"].std(),
-                draws["total_size_coefficient"].std(),
-            ],
-        },
-        index=[
-            "intercept",
-            *features.columns,
-            "log(1/dispersion)",
-            "size coefficient",
-        ],
-    )
-    posterior["sds_off"] = (
-        posterior["posterior_mean"] - posterior["true"]
-    ) / posterior["posterior_sd"]
+    truth, draws = _intercept_coefficients_and_dispersion(model)
+    truth["size coefficient"] = TRUE_SIZE_COEFFICIENT
+    draws["size coefficient"] = model.parameter_draws_["total_size_coefficient"]
+    posterior = posterior_beside_truth(truth, draws)
     print(posterior.round(4).to_string())
-    print(model.diagnostics_)
 
     # Each true value within 3 posterior standard deviations of the posterior
     # mean: a correct model fails this about 3.5% of the time over 13 values,
     # while a wrong sign or a missing term is tens of deviations off.
     assert (posterior["sds_off"].abs() < 3).all()
-    # The limits a fit must meet to count.
-    assert model.diagnostics_.worst_r_hat <= 1.01
-    assert model.diagnostics_.smallest_effective_sample_size >= 400
-    assert model.diagnostics_.n_divergences == 0
+    _assert_the_diagnostics_meet_the_limits(model)
+
+
+# σ_u: the spread between neighborhoods the real training buildings show, about
+# 12% in children per apartment. With about 6 buildings per neighborhood, each
+# neighborhood's estimate is pulled about halfway to 0, as in the real fit.
+TRUE_NEIGHBORHOOD_SCALE = 0.12
+
+
+@pytest.mark.slow
+def test_the_hierarchical_fit_recovers_the_spread_and_each_neighborhoods_effect() -> (
+    None
+):
+    buildings, apartments, features = _real_buildings()
+    neighborhood_ids = buildings["neighborhood_id"].to_numpy()  # (n,)
+    rng = np.random.default_rng(0)
+    # The true u_j = σ_u z_j, (J,), indexed by the sorted ids, not in the fit's
+    # order of first appearance: a match by position would fail.
+    sorted_ids = np.unique(neighborhood_ids)
+    true_effects = pd.Series(
+        TRUE_NEIGHBORHOOD_SCALE * rng.standard_normal(len(sorted_ids)),
+        index=sorted_ids,
+    )
+    totals = simulate_totals(
+        features=features.to_numpy(dtype=float),
+        apartments=apartments,
+        intercept=TRUE_INTERCEPT,
+        coefficients=_true_coefficients(features),
+        # Only the neighborhood effect is new here; θ has its own case.
+        size_coefficient=0.0,
+        # Each building's u_j[b], (n,), looked up by its id.
+        neighborhood_effects=true_effects[neighborhood_ids].to_numpy(),
+        dispersion=TRUE_DISPERSION,
+        rng=rng,
+    )
+
+    # The defaults: 4 chains of 500 warmup + 500 draws.
+    model = BayesianTotalModel(
+        sampler=NutsSampler(),
+        use_exposure=True,
+        neighborhood_effect=NeighborhoodEffect(step="total"),
+        neighborhood_column="neighborhood_id",
+    ).fit(
+        features.assign(neighborhood_id=neighborhood_ids),
+        pd.Series(totals, index=features.index),
+        apartments,
+    )
+
+    truth, draws = _intercept_coefficients_and_dispersion(model)
+    truth["neighborhood scale"] = TRUE_NEIGHBORHOOD_SCALE
+    draws["neighborhood scale"] = model.parameter_draws_["total_neighborhood_scale"]
+    posterior = posterior_beside_truth(truth, draws)
+    print(posterior.round(4).to_string())
+
+    # u per draw and fitted neighborhood, (n_draws, J), in the fit's order.
+    effect_draws = (
+        model.parameter_draws_["total_neighborhood_scale"][:, None]
+        * model.parameter_draws_["total_neighborhood_standardized_effects"]
+    )
+    lower, upper = np.quantile(effect_draws, [0.025, 0.975], axis=0)  # (J,) each
+    assert model.neighborhood_effect_ is not None
+    # The true u in the same order, matched by id, (J,).
+    fitted_true_effects = true_effects[
+        model.neighborhood_effect_.neighborhood_ids_
+    ].to_numpy()
+    coverage = np.mean((lower <= fitted_true_effects) & (fitted_true_effects <= upper))
+    print(f"{len(fitted_true_effects)} neighborhoods, coverage {coverage:.3f}")
+
+    # Each single value within 3 posterior standard deviations (13 values).
+    assert (posterior["sds_off"].abs() < 3).all()
+    # σ_u learned from the data: a σ_u left at its wide prior (mean 0.40,
+    # SD 0.30) would pass the rule above but not this one.
+    scale = posterior.loc["neighborhood scale"]
+    assert scale["posterior_mean"] > 3 * scale["posterior_sd"]
+    # The neighborhoods' effects: a correct model's 95% interval misses 5% of the time,
+    # so each inside would fail a correct model; at least 90% inside does not.
+    assert coverage >= 0.90
+    _assert_the_diagnostics_meet_the_limits(model)

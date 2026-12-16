@@ -1,9 +1,9 @@
-"""Data for the Bayesian models' recovery tests: real-looking buildings, simulated children.
+"""The Bayesian models' recovery tests: real-looking buildings, simulated children, and the posterior beside the truth.
 
-The buildings (their features and apartments) come from the project's simulator;
-only the children are drawn here, from the model's own equations with known
-parameter values, so a test can check that a fit finds those values again.
-The equations are in docs/MODEL3_PLAN.md §3.
+The buildings (their features, apartments and neighborhoods) come from the
+project's simulator; only the children are drawn here, from the model's own
+equations with known parameter values, so a test can check that a fit finds
+those values again. The equations are in docs/MODEL3_PLAN.md §3.
 """
 
 from __future__ import annotations
@@ -48,19 +48,25 @@ def simulate_totals(
     intercept: float,
     coefficients: np.ndarray,
     size_coefficient: float,
+    neighborhood_effects: np.ndarray,
     dispersion: float,
     rng: np.random.Generator,
 ) -> np.ndarray:
     """Each building's total, ``C_b ~ NB2(μ_b, δ)``.
 
-    ``log μ_b = log A_b + θ (log A_b - mean log A) + β0 + x_bᵀβ``, the mean
-    over these buildings, as the model centers on its training rows.
-    ``size_coefficient`` is θ (0: children proportional to apartments) and
-    ``dispersion`` is δ: ``Var(C_b) = μ_b (1 + δ μ_b)``.
+    ``log μ_b = log A_b + θ (log A_b - mean log A) + β0 + x_bᵀβ + u_j[b]``,
+    the mean over these buildings, as the model centers on its training rows.
+    ``size_coefficient`` is θ (0: children proportional to apartments),
+    ``neighborhood_effects`` is each building's u_j[b], (n,) (zeros: no
+    neighborhood effect), and ``dispersion`` is δ:
+    ``Var(C_b) = μ_b (1 + δ μ_b)``.
     """
-    log_apartments = np.log(apartments)
-    size_term = size_coefficient * (log_apartments - log_apartments.mean())
-    mean = apartments * np.exp(size_term + intercept + features @ coefficients)
+    log_apartments = np.log(apartments)  # (n,)
+    size_term = size_coefficient * (log_apartments - log_apartments.mean())  # (n,)
+    # μ_b = A_b × exp(the rest of log μ_b), (n,)
+    mean = apartments * np.exp(
+        size_term + intercept + features @ coefficients + neighborhood_effects
+    )
     # numpy's negative binomial with n = 1/δ and p = n / (n + μ) has mean μ
     # and variance μ (1 + δ μ): the model's NB2.
     inverse_dispersion = 1.0 / dispersion
@@ -68,3 +74,22 @@ def simulate_totals(
         inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
     )
     return totals.astype(float)
+
+
+def posterior_beside_truth(true_values: pd.Series, draws: pd.DataFrame) -> pd.DataFrame:
+    """Each parameter's true value, posterior mean and SD, and how many SDs the mean is off.
+
+    ``true_values`` is indexed by parameter name; ``draws`` has one column per
+    parameter and one row per draw. They are matched by name: a name missing
+    from either side gives NaN, which fails any "within 3 SDs" check.
+    """
+    table = pd.DataFrame(
+        {
+            "true": true_values,
+            "posterior_mean": draws.mean(),
+            # ddof=0, numpy's default: the SD of the draws themselves.
+            "posterior_sd": draws.std(ddof=0),
+        }
+    )
+    table["sds_off"] = (table["posterior_mean"] - table["true"]) / table["posterior_sd"]
+    return table
