@@ -2259,7 +2259,8 @@ documents.
 
 ### 9.5 Session prompts
 
-Opening (every session; joined with the sub-task text into one block):
+Opening (every session; joined with the sub-task text into one block; since 2026-12-19 the commit
+message and the next prompt come only after the user's final approval):
 
 ```
 Read docs/MODEL3_PLAN.md (§1 decisions, M62–M76 for the move to SVI; §3 the model; §6 record; §9
@@ -2269,13 +2270,14 @@ First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f
 Rules: run only inside the project, scripts and outputs in .mlflow-check/model3/, with
 ~/.venvs/age-group-prediction/bin/python; static checks before long runs; each check and each
 probe runs once, a probe only after an independent subagent checked its script; do not commit or
-push: give me the commit message in a code block with no Co-Authored-By line. Every choice the
+push. Every choice the
 plan did not settle is mine (M2): explain it in plain words with a number from this data, give the
 best practice and the justification of each option, then ask in the question dialog, your
 recommendation first, options in plain words with one concrete example and without ids. Design
 from what a real-data analyst sees, never from the simulator's hidden truth; results per cohort
-first. Do exactly one sub-task, add its entry to the record, then stop and print the next
-sub-task's prompt in one code block with its model. Follow best practices and do not
+first. Do exactly one sub-task, add its entry to the record, then stop and show me the work; only
+after my final approval of the implementation, give me the commit message in a code block with no
+Co-Authored-By line and the next sub-task's prompt in one code block with its model. Follow best practices and do not
 overcomplicate: the simplest code that does the job, easy to read and follow (clear names, short
 functions, no clever tricks, no unneeded layers or options); justify every class, field and option
 or drop it; check library facts against the installed Pyro 1.9.1 and Lightning before relying on
