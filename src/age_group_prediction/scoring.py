@@ -10,8 +10,13 @@ NaN or an infinity. The count metrics score the cohort matrix,
 every cell; the log loss scores the matrix of at least two cohorts. With
 ``cohort``, a column name of ``y_true``, they score that cohort alone: its
 column, or for the log loss the cohort against the rest of its sample.
+The draw metrics, ``crps_loss``, ``interval_coverage`` and
+``mean_interval_width``, score a Bayesian model's predictive draws: they take
+``y_draws``, the draws first, ``(n_draws, *y_true.shape)``, in place of
+``y_pred``, and pool every cell or score one cohort as the count metrics do.
 ``compute_metrics`` scores a list of metrics for each cohort asked for, and
-the composite. Shared by :mod:`~age_group_prediction.modeling`,
+the composite; it passes the second argument on by position, so draws too.
+Shared by :mod:`~age_group_prediction.modeling`,
 :mod:`~age_group_prediction.inspection` and the experiment notebook, which
 build their metrics from these. Not the ``Metric`` protocol the package root
 exports from the old ``metrics.py``.
@@ -25,6 +30,7 @@ from typing import Literal, get_args
 
 import numpy as np
 import pandas as pd
+import scoringrules
 from numpy.typing import ArrayLike
 from sklearn.metrics import (
     log_loss,
@@ -33,14 +39,17 @@ from sklearn.metrics import (
     root_mean_squared_error,
 )
 
-from .utils import check_paired_arrays, column_position
+from .utils import check_paired_arrays, check_paired_draws, column_position
 
 __all__ = [
     "Direction",
     "Metric",
     "compute_metrics",
+    "crps_loss",
+    "interval_coverage",
     "mean_absolute_error_loss",
     "mean_bias_error",
+    "mean_interval_width",
     "mean_poisson_deviance_loss",
     "multinomial_log_loss",
     "root_mean_squared_error_loss",
@@ -200,6 +209,82 @@ def mean_bias_error(
         position = column_position(y_true, cohort)
         counts, predictions = counts[:, position], predictions[:, position]
     return float(np.mean(predictions - counts))
+
+
+def crps_loss(
+    y_true: ArrayLike, y_draws: ArrayLike, *, cohort: str | None = None
+) -> float:
+    """The mean CRPS over the cells, ``E|Y − y| − ½ E|Y − Y′|``, in children.
+
+    ``Y`` and ``Y′`` are draws of a cell's predictive distribution, ``y`` its
+    count. The fair estimator: the spread term averages the ``m(m − 1)``
+    ordered pairs of distinct draws, so it is unbiased for any number of draws
+    ``m`` (at least two). Draws that all equal one number score as its
+    absolute error.
+    """
+    counts, draws = check_paired_draws(y_true, y_draws)
+    if cohort is not None:
+        position = column_position(y_true, cohort)
+        counts, draws = counts[:, position], draws[:, :, position]
+    # "pwm" is the fair estimator computed from the sorted draws; "fair" gives
+    # the same number but holds every pair of draws in memory.
+    crps_by_cell = scoringrules.crps_ensemble(counts, draws, m_axis=0, estimator="pwm")
+    return float(np.mean(crps_by_cell))
+
+
+def interval_coverage(
+    y_true: ArrayLike,
+    y_draws: ArrayLike,
+    *,
+    cohort: str | None = None,
+    lower_quantile: float = 0.025,
+    upper_quantile: float = 0.975,
+) -> float:
+    """The share of cells whose count lies in its interval, bounds included.
+
+    A cell's interval runs from the draws' ``lower_quantile`` to their
+    ``upper_quantile``, numpy's default quantiles (linear between neighbouring
+    draws, as Pyro's ``pi``); the defaults give the 95% central interval.
+    Calibrated intervals cover about ``upper_quantile − lower_quantile`` of the
+    cells; less means they are too narrow. A model is not tuned on it.
+    """
+    if not 0 <= lower_quantile < upper_quantile <= 1:
+        raise ValueError(
+            "the quantiles must satisfy 0 <= lower_quantile < upper_quantile <= 1, "
+            f"got {lower_quantile} and {upper_quantile}"
+        )
+    counts, draws = check_paired_draws(y_true, y_draws)
+    if cohort is not None:
+        position = column_position(y_true, cohort)
+        counts, draws = counts[:, position], draws[:, :, position]
+    lower, upper = np.quantile(draws, [lower_quantile, upper_quantile], axis=0)
+    return float(np.mean((lower <= counts) & (counts <= upper)))
+
+
+def mean_interval_width(
+    y_true: ArrayLike,
+    y_draws: ArrayLike,
+    *,
+    cohort: str | None = None,
+    lower_quantile: float = 0.025,
+    upper_quantile: float = 0.975,
+) -> float:
+    """The mean width of the cells' intervals, in children.
+
+    The intervals as in ``interval_coverage``, by default the 95% central
+    ones; ``y_true`` is read only for its shape and the cohort's column.
+    """
+    if not 0 <= lower_quantile < upper_quantile <= 1:
+        raise ValueError(
+            "the quantiles must satisfy 0 <= lower_quantile < upper_quantile <= 1, "
+            f"got {lower_quantile} and {upper_quantile}"
+        )
+    _, draws = check_paired_draws(y_true, y_draws)
+    if cohort is not None:
+        position = column_position(y_true, cohort)
+        draws = draws[:, :, position]
+    lower, upper = np.quantile(draws, [lower_quantile, upper_quantile], axis=0)
+    return float(np.mean(upper - lower))
 
 
 def compute_metrics(

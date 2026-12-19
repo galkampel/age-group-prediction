@@ -1,4 +1,4 @@
-"""The scoring functions, the validation of a custom metric, and the score table of several metrics."""
+"""The scoring functions (of predictions and of draws), the validation of a custom metric, and the score table of several metrics."""
 
 from __future__ import annotations
 
@@ -12,8 +12,11 @@ from sklearn.metrics import log_loss, mean_absolute_error, mean_poisson_deviance
 from age_group_prediction.scoring import (
     Metric,
     compute_metrics,
+    crps_loss,
+    interval_coverage,
     mean_absolute_error_loss,
     mean_bias_error,
+    mean_interval_width,
     mean_poisson_deviance_loss,
     multinomial_log_loss,
     root_mean_squared_error_loss,
@@ -364,6 +367,162 @@ def test_invalid_metric_is_rejected(build: Callable[[], Metric]) -> None:
         build()
 
 
+# --- the draw metrics ----------------------------------------------------
+
+# Two cells, three draws each (draws first): (0, 2, 4) against 1 and (3, 3, 5)
+# against 5. By hand, E|Y - y| - (1/2) sum_{i != j} |Y_i - Y_j| / (m(m - 1)):
+# 5/3 - 16/12 = 1/3 and 4/3 - 8/12 = 2/3.
+DRAW_COUNTS = np.array([1.0, 5.0])
+DRAWS = np.array([[0.0, 3.0], [2.0, 3.0], [4.0, 5.0]])
+
+# Three samples by two cohorts, three draws per cell, for the cohort tests.
+DRAW_COHORT_COUNTS = np.array([[1.0, 5.0], [0.0, 2.0], [3.0, 1.0]])
+DRAWS_3D = np.array(
+    [
+        [[0.0, 3.0], [1.0, 2.0], [2.0, 0.0]],
+        [[2.0, 3.0], [0.0, 4.0], [5.0, 1.0]],
+        [[4.0, 5.0], [0.0, 1.0], [3.0, 2.0]],
+    ]
+)
+DRAW_METRICS = [crps_loss, interval_coverage, mean_interval_width]
+DRAW_METRIC_IDS = [function.__name__ for function in DRAW_METRICS]
+
+
+def test_crps_is_the_fair_estimator_by_hand() -> None:
+    # The pooled mean of 1/3 and 2/3. The plain estimator, spread over m^2
+    # pairs, gives 7/9 and 8/9, pooled 5/6.
+    assert crps_loss(DRAW_COUNTS, DRAWS) == pytest.approx(0.5)
+
+
+def test_the_crps_of_equal_draws_is_the_absolute_error() -> None:
+    # No spread: a point forecast's CRPS is its absolute error.
+    draws = np.tile([3.0, 2.0], (4, 1))
+
+    assert crps_loss(DRAW_COUNTS, draws) == pytest.approx(
+        mean_absolute_error_loss(DRAW_COUNTS, [3.0, 2.0])
+    )
+
+
+@pytest.mark.parametrize("function", DRAW_METRICS, ids=DRAW_METRIC_IDS)
+def test_a_draw_metric_with_a_cohort_scores_that_cohorts_column(
+    function: Callable[..., float],
+) -> None:
+    # A cohort's score is the pooled score of its column alone; catches the
+    # cohort ignored or its draws read at another column.
+    counts = pd.DataFrame(DRAW_COHORT_COUNTS, columns=["a", "b"])
+    expected = function(DRAW_COHORT_COUNTS[:, 1], DRAWS_3D[:, :, 1])
+
+    assert function(counts, DRAWS_3D, cohort="b") == pytest.approx(expected)
+    assert function(counts, DRAWS_3D, cohort="a") != pytest.approx(expected)
+
+
+def test_the_pooled_crps_is_the_mean_of_the_cohort_crps() -> None:
+    # Every cell weighs the same; the cohorts have as many cells each.
+    per_cohort = [
+        crps_loss(DRAW_COHORT_COUNTS[:, k], DRAWS_3D[:, :, k]) for k in range(2)
+    ]
+
+    assert crps_loss(DRAW_COHORT_COUNTS, DRAWS_3D) == pytest.approx(np.mean(per_cohort))
+
+
+# Three cells, five draws each, in no order. The draws 0..4 have the bounds 0.1
+# and 3.9 (numpy's linear quantiles at positions 0.1 and 3.9): 2 is inside, 4
+# outside (inside if the bounds were the smallest and largest draw). Five 2s
+# against 2: the bounds are 2 and 2, inside only with the bounds included.
+INTERVAL_COUNTS = np.array([2.0, 2.0, 4.0])
+INTERVAL_DRAWS = np.array(
+    [
+        [3.0, 2.0, 1.0],
+        [0.0, 2.0, 4.0],
+        [4.0, 2.0, 0.0],
+        [1.0, 2.0, 3.0],
+        [2.0, 2.0, 2.0],
+    ]
+)
+
+
+def test_interval_coverage_by_hand() -> None:
+    assert interval_coverage(INTERVAL_COUNTS, INTERVAL_DRAWS) == pytest.approx(2 / 3)
+
+
+def test_mean_interval_width_by_hand() -> None:
+    # (3.9 - 0.1) + 0 + (3.9 - 0.1), over three cells.
+    assert mean_interval_width(INTERVAL_COUNTS, INTERVAL_DRAWS) == pytest.approx(
+        7.6 / 3
+    )
+
+
+def test_the_interval_follows_the_quantiles_asked_for() -> None:
+    # The quantiles 0 and 1 are the smallest and largest draw: (0, 4), (2, 2)
+    # and (0, 4), so every count is inside and the widths are 4, 0 and 4.
+    # Catches the quantiles ignored (the default gives 2/3 and 7.6/3).
+    coverage = interval_coverage(
+        INTERVAL_COUNTS, INTERVAL_DRAWS, lower_quantile=0.0, upper_quantile=1.0
+    )
+    width = mean_interval_width(
+        INTERVAL_COUNTS, INTERVAL_DRAWS, lower_quantile=0.0, upper_quantile=1.0
+    )
+
+    assert coverage == pytest.approx(1.0)
+    assert width == pytest.approx(8 / 3)
+
+
+@pytest.mark.parametrize(
+    "function",
+    [interval_coverage, mean_interval_width],
+    ids=["interval_coverage", "mean_interval_width"],
+)
+@pytest.mark.parametrize(
+    ("lower_quantile", "upper_quantile"),
+    [(0.975, 0.025), (0.5, 0.5), (-0.1, 0.9), (0.1, 1.1)],
+    ids=["reversed", "equal", "below-0", "above-1"],
+)
+def test_quantiles_out_of_order_or_range_are_rejected(
+    function: Callable[..., float], lower_quantile: float, upper_quantile: float
+) -> None:
+    # Reversed quantiles would give a negative width and no cell covered,
+    # silently.
+    with pytest.raises(ValueError, match="lower_quantile < upper_quantile"):
+        function(
+            INTERVAL_COUNTS,
+            INTERVAL_DRAWS,
+            lower_quantile=lower_quantile,
+            upper_quantile=upper_quantile,
+        )
+
+
+@pytest.mark.parametrize("function", DRAW_METRICS, ids=DRAW_METRIC_IDS)
+def test_draws_last_are_rejected(function: Callable[..., float]) -> None:
+    # (n_samples, n_draws) for one target, (n_samples, n_cohorts, n_draws) for
+    # the matrix: each draw would be paired with the wrong cell.
+    with pytest.raises(ValueError, match="draws first"):
+        function(DRAW_COUNTS, DRAWS.T)
+    with pytest.raises(ValueError, match="draws first"):
+        function(DRAW_COHORT_COUNTS, np.moveaxis(DRAWS_3D, 0, -1))
+
+
+@pytest.mark.parametrize("function", DRAW_METRICS, ids=DRAW_METRIC_IDS)
+@pytest.mark.parametrize("value", [np.nan, np.inf], ids=["nan", "inf"])
+@pytest.mark.parametrize("side", ["y_true", "y_draws"])
+def test_a_non_finite_value_is_rejected_by_every_draw_metric(
+    function: Callable[..., float], value: float, side: str
+) -> None:
+    y_true, y_draws = DRAW_COHORT_COUNTS.copy(), DRAWS_3D.copy()
+    (y_true if side == "y_true" else y_draws)[0, 0] = value
+
+    with pytest.raises(ValueError, match="must be finite"):
+        function(y_true, y_draws)
+
+
+@pytest.mark.parametrize("function", DRAW_METRICS, ids=DRAW_METRIC_IDS)
+def test_fewer_than_two_draws_are_rejected(function: Callable[..., float]) -> None:
+    # The fair CRPS divides by m(m - 1) (one draw gives nan); one draw's
+    # interval has width 0, and no draw raises numpy's IndexError.
+    for n_draws in [0, 1]:
+        with pytest.raises(ValueError, match="at least two draws"):
+            function(DRAW_COUNTS, DRAWS[:n_draws])
+
+
 # --- compute_metrics -------------------------------------------------------
 
 EVALUATED = (
@@ -413,4 +572,20 @@ def test_compute_metrics_of_one_name_or_the_default_is_one_row(
     assert list(scores.index) == [cohorts or "composite"]
     assert scores.loc[cohorts or "composite", "mae"] == mean_absolute_error_loss(
         Y_TRUE, Y_PRED, cohort=cohorts
+    )
+
+
+def test_compute_metrics_scores_draw_metrics_per_cohort() -> None:
+    # Draws pass through compute_metrics by position, as predictions do: one
+    # row per cohort and the composite.
+    counts = pd.DataFrame(DRAW_COHORT_COUNTS, columns=["a", "b"])
+    metrics = [Metric("crps", crps_loss), Metric("coverage", interval_coverage)]
+
+    scores = compute_metrics(counts, DRAWS_3D, metrics, cohorts=["a", "b", "composite"])
+
+    assert scores.loc["b", "crps"] == crps_loss(
+        DRAW_COHORT_COUNTS[:, 1], DRAWS_3D[:, :, 1]
+    )
+    assert scores.loc["composite", "coverage"] == interval_coverage(
+        DRAW_COHORT_COUNTS, DRAWS_3D
     )

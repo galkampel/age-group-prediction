@@ -130,6 +130,8 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M74 | **The optimizer is Adam.** AdamW differs only by its weight decay, which would shrink the guide's means toward 0 a second time, outside the model; at weight decay 0 the two are the same. V2 compares a constant with a decaying learning rate. | user, 2026-12-18 |
 | M75 | **The neighborhood effect is a `PyroModule`, a sub-module of each step's model**: `forward(neighborhood_indices)` samples σ and z and returns each building's `u = σ z`. Turning ids into indices 0 … J − 1 is preprocessing, outside the class. Replaces M53's sklearn component; M54's rule for unseen neighborhoods is re-decided at V7. | user, 2026-12-18 |
 | M76 | **Model 3 has its own tuning path** (it scores draws, which `CrossValidationTuner.score_fold` cannot); for notebook 04 a few lines in PR 2 turn draws into the mean prediction, so RMSE, WMAPE, bias, SHAP and permutation importance run. | user, 2026-12-18 |
+| M77 | **CRPS comes from scoringrules' `crps_ensemble(…, m_axis=0, estimator="pwm")`**, a new dependency (`scoringrules>=0.12,<1`; it adds only `array-api-compat` and changes no installed package). `"pwm"` is the fair estimator (the spread term over the m(m − 1) ordered pairs of distinct draws) computed from the sorted draws; its `"fair"` option gives the same number but holds every pair in memory (about 660 MB for 300 draws of 305 × 3 cells). Not chosen: Pyro's `crps_empirical` (the plain estimator, spread over m², and torch in `scoring.py`); our own loop (it re-implements the library). | user, 2026-12-19, V1 |
+| M78 | **The draw metrics are numpy and take `y_draws`, the draws first, `(n_draws, *y_true.shape)`**, in place of `y_pred`, with `cohort=` as the other metrics; `Metric` and `compute_metrics` pass them on by position. The interval runs from the draws' `lower_quantile` to their `upper_quantile` (keyword arguments, defaults 0.025 and 0.975: the 95% central interval, the user's request at V1's review) by `np.quantile`'s default (linear between neighbouring draws, the same as Pyro's `pi`), a count on a bound inside; fractional bounds are fine. Not chosen: torch in `scoring.py` (§9.2's `sample()` returns numpy, and `scoring.py`, shared with Models 1 and 2, must not load torch before LightGBM, M37); bounds rounded out to draws. | user, 2026-12-19, V1 |
 
 ## 2. Probes
 
@@ -1691,6 +1693,64 @@ Later prompts are printed by the session before them.
       (`.mlflow-check/model3/c10_probability_tests.out`).
     - The contract test: 32 passed in 5.0 s.
 
+- **V1 (2026-12-19, Opus 5.5).** `scoring.py` scores draws: `crps_loss`, `interval_coverage`,
+  `mean_interval_width`, each `(y_true, y_draws, *, cohort=None) -> float`, the draws first,
+  `(n_draws, *y_true.shape)`, pooled over every cell or one cohort's column (`cohort=`, as the
+  other metrics); the two interval scores also take `lower_quantile=0.025` and
+  `upper_quantile=0.975` (the user, at the review of the code), checked
+  `0 ≤ lower < upper ≤ 1`. `utils.check_paired_draws` checks the shape, at least two draws and finite values
+  for all three. `pyproject.toml` and `uv.lock` gain `scoringrules` (with `array-api-compat`; no
+  other package moved).
+  - **The scores**, per cell with draws $Y_1, \dots, Y_m$ and count $y$, then the mean over the cells:
+
+    $$\widehat{\mathrm{CRPS}} = \frac1m\sum_i |Y_i - y| - \frac{1}{2m(m-1)}\sum_{i\ne j}|Y_i - Y_j|,\qquad \text{coverage} = \overline{\mathbb 1[\ell \le y \le u]},\qquad \text{width} = \overline{u - \ell}$$
+
+    with $\ell, u$ the draws' 2.5% and 97.5% quantiles by `np.quantile`'s default.
+  - **Decisions (the user):** the argument `y_draws` (M78); CRPS from scoringrules'
+    `crps_ensemble(…, m_axis=0, estimator="pwm")`, after the user asked for a built-in and for its
+    compatibility with Pyro and torch to be checked (M77); numpy, not torch, and `np.quantile`'s
+    default for the interval, the same as Pyro's `pi` (M78); `uv lock` run.
+  - **Tests (`tests/unit/test_scoring.py`, by hand):** draws (0, 2, 4) against 1 and (3, 3, 5)
+    against 5 give 1/3 and 2/3, pooled 0.5 (the plain m² estimator: 5/6); equal draws score the
+    absolute error; per cohort, each of the three equals the pooled score of that column alone
+    (and differs from the other column's); the pooled CRPS is the mean of the cohorts'; coverage 2/3
+    and width 7.6/3 on three cells (a count on its bound inside; the smallest and largest draw would
+    not be the bounds); draws last, fewer than two draws, a NaN or an infinity rejected by all three;
+    `compute_metrics` gives the draw metrics per cohort and composite; the quantiles 0 and 1 (the
+    smallest and largest draw) give coverage 1 and width 8/3 on the same three cells; reversed, equal or out-of-range
+    quantiles rejected.
+  - **The compatibility check** (`.mlflow-check/model3/v1_scoringrules_check.py`, under
+    `-W error`, `v1_scoringrules_check.out`): **its first run failed** at its first line, which
+    asserted that importing `scoring` leaves torch unloaded; the package root loads LightGBM and
+    then torch through the old stack, so the premise was wrong, not scoringrules (a diagnostic:
+    scoringrules alone, with a CRPS call, loads neither torch nor numba). The user chose to fix the
+    line and run once more, after a Fable check. The second run passed: scoringrules loads no torch
+    (numba is not installed); LightGBM fits after the package, Pyro and scoringrules are loaded;
+    `"pwm"` against `"fair"` at most 8.9e-16 per cell (400 integer draws × 50 × 3); torch tensors
+    against numpy 0; `crps_loss` against the mean of `"fair"` 0; `np.quantile` against Pyro's `pi`
+    7.1e-15 on the counts, 1.3e-15 on continuous draws.
+  - **Reviews (Fable 5.2).**
+    - **The plan:** facts and hand values confirmed; must-fix (seen after the first run): the
+      torch premise, and `uv.lock`.
+    - **The code and tests:** no must-fix; applied: the two-draw guard moved into
+      `check_paired_draws` (zero draws raised numpy's `IndexError`, one gave a zero-width
+      interval), the width function's style.
+    - **The corrected script:** no must-fix; applied: numba printed, not asserted (not installed);
+      `crps_loss` against `"fair"`; the interval also on continuous draws.
+  - **Checks, each run once:**
+    - ruff: lint passed on the source and tests; the formatter rewrapped the test file; the
+      script's lint findings (unused `noqa`, import style) fixed by hand, its import order kept.
+    - mypy: the first call named only the test file and the script, which replaces the configured
+      files, so it was repeated on `scoring.py` and `utils.py`: no issue in either.
+    - The scoring tests: 114 passed in 3.0 s.
+  - **The user's review of the code:** `per_cell` renamed `crps_by_cell`; the interval's quantiles
+    made arguments (above). A Fable 5.2 review found one must-fix: at 25% and 75% the test's
+    coverage equals the default's (2/3), so it could not catch the quantiles ignored; the test
+    uses 0 and 1 instead. Checks once more: ruff passed (the formatter rewrapped the test file);
+    mypy found the test's `**dict` arguments ill-typed for the keyword-only `cohort`, so they are
+    passed by name and mypy on the test file then passed; the scoring tests 123 passed in 3.0 s
+    (the fixed test alone, once more, passed).
+
 ## 7. Where the plan stands
 
 Approved on 2026-12-12. Z1 is done: notebook 04 and its characterization test changed, nothing
@@ -1701,7 +1761,7 @@ the prior widths of the sensitivity refit (D4), the importance views (E1).
 On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place of NUTS, with
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
-move. Next: V1.
+move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). Next: V2.
 
 ## 8. The code design (B0)
 
@@ -2135,7 +2195,7 @@ The `Trainer`: `accelerator="cpu"` (on this Mac `auto` picks MPS, which has no f
 `enable_progress_bar=False`, `enable_model_summary=False`; Lightning's known warnings are filtered
 inside `fit`, since joblib workers do not inherit `-W` filters.
 
-Elsewhere: `scoring.py` gains CRPS, coverage, width (V1) and the log predictive density (V12);
+Elsewhere: `scoring.py` gains CRPS (by scoringrules, M77), coverage, width (V1, M78) and the log predictive density (V12);
 `hyperparameter_tuning/` gains the search-space classes and the Bayesian tuning path (V13, V14);
 `pyproject.toml` gains `lightning` (latest 2.6.6, needs torch ≥ 2.1); the two Bayesian examples
 leave `tests/unit/test_modeling_contract.py` (the classes are no longer `BaseAgeGroupModel`s).

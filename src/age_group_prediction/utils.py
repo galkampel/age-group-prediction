@@ -1,4 +1,4 @@
-"""Helpers shared across packages: table types, the modeling dataset, positional row selection, and the checks that pair ``y_true`` and ``y_pred``."""
+"""Helpers shared across packages: table types, the modeling dataset, positional row selection, and the checks that pair ``y_true`` with ``y_pred`` or ``y_draws``."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ __all__ = [
     "Groups",
     "Target",
     "check_paired_arrays",
+    "check_paired_draws",
     "column_position",
     "take_rows",
 ]
@@ -43,6 +44,27 @@ def check_paired_arrays(
     if not (np.isfinite(y_true_array).all() and np.isfinite(y_pred_array).all()):
         raise ValueError("y_true and y_pred must be finite, got a NaN or an infinity")
     return y_true_array, y_pred_array
+
+
+def check_paired_draws(
+    y_true: ArrayLike, y_draws: ArrayLike
+) -> tuple[np.ndarray, np.ndarray]:
+    """``y_true`` and ``y_draws`` as finite float arrays, the draws first: ``(n_draws, *y_true.shape)``, at least two."""
+    y_true_array = np.asarray(y_true, dtype=float)
+    draws = np.asarray(y_draws, dtype=float)
+    # Draws last, or a single prediction per cell, would pair each draw with
+    # the wrong cell (or broadcast), silently.
+    if draws.shape[1:] != y_true_array.shape:
+        raise ValueError(
+            "y_draws must have the shape (n_draws, *y_true.shape), the draws first, "
+            f"got {draws.shape} against y_true's {y_true_array.shape}"
+        )
+    # The fair CRPS divides by m(m - 1), and one draw is no interval.
+    if draws.shape[0] < 2:
+        raise ValueError(f"y_draws must hold at least two draws, got {draws.shape[0]}")
+    if not (np.isfinite(y_true_array).all() and np.isfinite(draws).all()):
+        raise ValueError("y_true and y_draws must be finite, got a NaN or an infinity")
+    return y_true_array, draws
 
 
 def column_position(table: ArrayLike, column: str) -> int:
