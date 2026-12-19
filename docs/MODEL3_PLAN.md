@@ -132,6 +132,12 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M76 | **Model 3 has its own tuning path** (it scores draws, which `CrossValidationTuner.score_fold` cannot); for notebook 04 a few lines in PR 2 turn draws into the mean prediction, so RMSE, WMAPE, bias, SHAP and permutation importance run. | user, 2026-12-18 |
 | M77 | **CRPS comes from scoringrules' `crps_ensemble(…, m_axis=0, estimator="pwm")`**, a new dependency (`scoringrules>=0.12,<1`; it adds only `array-api-compat` and changes no installed package). `"pwm"` is the fair estimator (the spread term over the m(m − 1) ordered pairs of distinct draws) computed from the sorted draws; its `"fair"` option gives the same number but holds every pair in memory (about 660 MB for 300 draws of 305 × 3 cells). Not chosen: Pyro's `crps_empirical` (the plain estimator, spread over m², and torch in `scoring.py`); our own loop (it re-implements the library). | user, 2026-12-19, V1 |
 | M78 | **The draw metrics are numpy and take `y_draws`, the draws first, `(n_draws, *y_true.shape)`**, in place of `y_pred`, with `cohort=` as the other metrics; `Metric` and `compute_metrics` pass them on by position. The interval runs from the draws' `lower_quantile` to their `upper_quantile` (keyword arguments, defaults 0.025 and 0.975: the 95% central interval, the user's request at V1's review) by `np.quantile`'s default (linear between neighbouring draws, the same as Pyro's `pi`), a count on a bound inside; fractional bounds are fine. Not chosen: torch in `scoring.py` (§9.2's `sample()` returns numpy, and `scoring.py`, shared with Models 1 and 2, must not load torch before LightGBM, M37); bounds rounded out to draws. | user, 2026-12-19, V1 |
+| M79 | **V3–V6 use `AutoMultivariateNormal`; a structured guide is probed at V7, and the guide is decided there.** V2 (§6): its parameter SDs are 0.97 of NUTS's at the median against 0.46 for `AutoNormal`, at the same validation CRPS (2.377 against 2.379) and nearly the same seconds; `AutoNormal` is dropped. Its weak spots are hierarchical: about 27,000–55,000 guide parameters, still improving at 10,000 steps, and σ's SD at 0.62–0.65 of NUTS's. The structured guide (full covariance among the main parameters, an independent Normal per neighborhood effect, from `AutoGuideList`) equals the multivariate guide until the neighborhood effect exists, so it is probed when V7 builds that module. The user had expected a custom guide in V2; it was not tested there. Refines M65. | user, 2026-12-19, V2 |
+| M80 | **The learning rate is fixed: Adam at 0.01, halved by `ReduceLROnPlateau` after 5 flat epochs, down to 0.001; Optuna does not search it.** V2: rates 0.003–0.03 with a decaying schedule end at the same loss within 0.002 per building and the same CRPS within the noise between seeds (about 0.004), so a searched rate would be chosen by chance; 0.1 diverged. A constant rate is worse (means shifted by up to 0.9 NUTS SDs, 2–7 times more noise between seeds). The plateau scheduler needs no step count in advance, so it pairs with early stopping; the exponential one gave the same posterior within 0.01. Refines M67 (the rate leaves the trial's choices) and M74. | user, 2026-12-19, V2 |
+| M81 | **Reduce, then stop: an epoch is the full batch 100 times; `EarlyStopping` on Lightning's epoch mean of the loss per building, patience 10 epochs, smallest improvement 0.001; at most 10,000 steps.** The stopping patience is twice the scheduler's (M80), else a fit stops before its rate ever drops. 0.001 is above the noise of a 100-step mean (0.0001–0.0007); with 0.0001 the hierarchical multivariate fits never stopped. Replayed on V2's losses the rule stops at about 3,500–6,800 steps, so M73's flag (a fit at the maximum cannot win) stays. Epochs of 100: 4.5 ms per step against 6.0 with one step per epoch, and no list or running mean in our code. They are constructor settings; the noise between seeds at these stops is measured in V7's guide probe. Refines M73; replaces §9.2's running mean in `training_step`. | user, 2026-12-19, V2 |
+| M82 | **A fit returns 1,000 draws.** V2: the noise of the split's composite CRPS is 0.002 at 1,000 draws (0.003 at 500, 0.008 at 100) and the total's 0.007–0.020, against a prior-width effect of 0.002–0.010; drawing takes 0.6 s. | user, 2026-12-19, V2 |
+| M83 | **The guide starts at the prior mean (`init_to_mean`), `init_scale` 0.1; not searched.** V2: every start ends at the same loss within 0.002 (flat at 1,000–2,100 steps from the mean, 800–2,300 from the median), so the results do not justify one over the other; the mean draws nothing, so every seed and fold starts at the same point (the user's rule: the mean unless the median is justified). With `AutoNormal` on a plated site the start needs a `.clone()` (§6), which matters if V7 chooses the structured guide. | user, 2026-12-19, V2 |
+| M84 | **The number of trials per study is set at V14**, on a real trial's seconds (5 folds, the guide of V7, M81's rule). V2's estimate: 30–75 s per trial in sequence. V2 also found that halving or doubling every prior width moves validation CRPS by about as much as a new seed does, so a large study would mostly search noise. | user, 2026-12-19, V2 |
 
 ## 2. Probes
 
@@ -1750,6 +1756,179 @@ Later prompts are printed by the session before them.
     mypy found the test's `**dict` arguments ill-typed for the keyword-only `cohort`, so they are
     passed by name and mypy on the test file then passed; the scoring tests 123 passed in 3.0 s
     (the fixed test alone, once more, passed).
+- **V2 (2026-12-19, Fable 5.2 designed and read the result, Opus 5.5 wrote the script).** The SVI
+  probe through Lightning: `.mlflow-check/model3/v2_svi_lightning.py` (`fit`, then `report`) →
+  `v2.out`; the fits' files in `v2.nosync/` (local, 409 MB). `pyproject.toml` and `uv.lock` gain
+  `lightning>=2.6,<3` (2.6.6, with `pytorch-lightning`, `lightning-utilities`, `torchmetrics`; no
+  other package moved; installed with `uv pip install` at the locked versions). Nothing under
+  `src/` or `tests/` changed.
+  - **The design, the user's choices in the dialog:** three schedules (constant, `ExponentialLR`
+    to a tenth of the start by the last step, `ReduceLROnPlateau` halving after 5 epochs without
+    improvement down to a tenth); the four prior widths × 0.5, × 1, × 2 together; every fit runs
+    10,000 training steps and stopping rules are replayed on the recorded losses.
+  - **What ran, once (45 minutes):** 290 fits of §3's total and split (neighborhoods ignored and
+    hierarchical) with `AutoMultivariateNormal` (mvn) and `AutoNormal`, on the 913 training
+    buildings, scored on the 305 validation buildings. Per model step × level × guide: rates
+    0.003, 0.01, 0.03, 0.1 × 3 schedules; seeds 1–4 and widths × 0.5, × 2 on 3 schedules at 0.01;
+    three other starts. The models are a hybrid so the draws compare with A2's one to one: A2's
+    site names and reference cohort (high school), `src`'s plates. Epochs of 100 training steps
+    (a `DataLoader` over the full batch 100 times), so the epoch mean is the smoothed loss. The
+    reference fit: Adam at 0.01, seed 0, the prior median start, `init_scale` 0.1.
+  - **Seconds** (10,000 steps, alone on the machine):
+
+    | Model step, level | mvn | `AutoNormal` | A2's NUTS, 4 chains in sequence |
+    |---|---|---|---|
+    | split, ignored | 27 s | 27 s | 164 s |
+    | split, hierarchical | 45 s | 38 s | 1,381 s |
+    | total, ignored | 22 s | 23 s | 59 s |
+    | total, hierarchical | 33 s | 36 s | 392 s |
+
+    Per training step, hierarchical mvn, split / total: 4.5 / 3.3 ms in 100-step epochs, 6.0 /
+    3.6 ms with one step per epoch (§9.2's form), 4.0 / 2.7 ms in a plain Pyro loop.
+  - **The posterior beside A2's NUTS draws** (shift = difference of means in NUTS SDs; SD ratio =
+    SVI SD / NUTS SD; over the 41 or 44 main parameters, at rate 0.01):
+
+    | | mvn, constant | mvn, decaying | `AutoNormal`, constant | `AutoNormal`, decaying |
+    |---|---|---|---|---|
+    | ignored: largest shift | 0.91 | 0.20 | 0.67 | 0.19 |
+    | ignored: SD ratio, median (smallest) | 0.94 (0.80) | 0.99 (0.93) | 0.51 (0.26) | 0.48 (0.30) |
+    | hierarchical: largest shift | 0.61 | 0.16 | 0.64 | 0.62 |
+    | hierarchical: SD ratio, median (smallest) | 0.93 (0.62) | 0.97 (0.65) | 0.45 (0.23) | 0.46 (0.23) |
+
+    mvn with a decaying rate reproduces NUTS; `AutoNormal` halves the parameters' SDs (the
+    intercepts' to a quarter), as a guide without correlations must. The smallest mvn ratio is
+    $\sigma_u$ (0.62–0.65: a Normal on the log scale against a skewed posterior; the split's
+    neighborhood effects' SDs are at a median 0.89). One seed. The two decaying schedules agree
+    within 0.01.
+  - **Validation scores, hierarchical, reference fits** (NUTS / mvn exponential / `AutoNormal`
+    exponential):
+
+    | Row | RMSE | CRPS | 95% coverage |
+    |---|---|---|---|
+    | kindergarten | 4.729 / 4.752 / 4.690 | 2.208 / 2.216 / 2.208 | 0.964 / 0.964 / 0.964 |
+    | elementary | 4.910 / 4.859 / 4.931 | 2.466 / 2.446 / 2.475 | 0.967 / 0.964 / 0.970 |
+    | high school | 4.982 / 4.981 / 4.965 | 2.464 / 2.468 / 2.454 | 0.964 / 0.964 / 0.967 |
+    | composite | 4.875 / 4.865 / 4.863 | 2.379 / 2.377 / 2.379 | 0.965 / 0.964 / 0.967 |
+    | total | 10.517 / 10.500 / 10.406 | 5.262 / 5.246 / 5.238 | 0.967 / 0.961 / 0.961 |
+
+    Neighborhoods ignored: composite CRPS 2.423 / 2.422 / 2.421, RMSE 4.987 / 4.984 / 4.996. On
+    validation the guides cannot be told apart, nor SVI from NUTS (the 95% interval's mean width,
+    hierarchical composite: 16.76 / 16.72 / 16.68): a count's predictive spread is, we infer,
+    mostly the NB2 and Dirichlet-multinomial noise, not the parameters' uncertainty. At a constant
+    rate the scores move more (ignored, mvn: composite RMSE 5.143). A2's NUTS RMSE is reproduced
+    (4.9866 and 4.8747, asserted).
+  - **Where the loss flattens** (loss per training building, 100-step means):
+    - Constant rate: flat within 200–5,500 steps, sooner at a higher rate, but at a higher loss
+      with more noise; mvn suffers most (hierarchical split, final loss 4.607 / 4.711 / 4.956 at
+      0.003 / 0.01 / 0.03, against 4.570–4.580 decaying).
+    - Decaying: every rate from 0.003 to 0.03 ends at the same loss within 0.002 where
+      neighborhoods are ignored. Hierarchical mvn is still falling slowly at 10,000 steps
+      (split: 4.570 at 0.003, 4.580 at 0.01, 4.618 at 0.03), and there its loss is above
+      `AutoNormal`'s at 0.01 (+0.005) and 0.03 (+0.04): a richer guide with a higher loss is
+      not yet fitted. ("Still falling" under the exponential schedule is partly by construction:
+      its rate falls until the last step.)
+    - Rate 0.1: the hierarchical split with mvn diverged in all three schedules (an invalid
+      Dirichlet concentration after 149, 149 and 4,326 steps); recorded as a result.
+    - mvn's final loss is lower than `AutoNormal`'s by 0.013 (split) and 0.003 (total) per
+      building where neighborhoods are ignored, and by 0.002–0.005 hierarchical at 0.003.
+  - **Held-out CRPS along the steps** is flat from step 1,000 within its noise (200 draws: an SD
+    between checkpoints of 0.006–0.014 on the split's composite, 0.03–0.08 on the total), while
+    the loss still falls; at step 500 the total with neighborhoods ignored is still 0.23–0.35
+    worse. The later steps refine the posterior's spread, not the predictions.
+  - **Stopping rules replayed** (smallest improvement 0.0001 per building; 0 gives the same
+    stops; 0.001 stops up to 2,300 steps sooner, e.g. total hierarchical mvn 3,400 → 2,100):
+
+    | Model step, level, guide | Constant, patience 5 / 10 epochs | Plateau, patience 5 / 10 epochs |
+    |---|---|---|
+    | split, ignored, mvn | 2,200 / 2,700 | 2,200 / 5,800 |
+    | split, hierarchical, mvn | 3,300 / 3,800 | 3,300 / no stop |
+    | total, ignored, mvn | 3,300 / 3,800 | 3,300 / 6,000 |
+    | total, hierarchical, mvn | 3,400 / 3,900 | 3,400 / no stop |
+    | split, hierarchical, `AutoNormal` | 2,600 / 3,100 | 2,600 / 6,000 |
+    | total, hierarchical, `AutoNormal` | 3,100 / 3,600 | 3,100 / 5,100 |
+
+    With the plateau schedule and mvn, a stopping patience equal to the scheduler's (5) stops
+    before the first halving (at 2,300–3,500), so the rate never decays (`AutoNormal`'s totals
+    halve once, at 3,000, just before their stop): the stopping patience must be the longer one.
+    With patience 10, hierarchical mvn does not stop within 10,000 steps. The running mean
+    checked every step (§9.2's form) stops up to 1,300 steps away from the epoch form (total
+    hierarchical mvn: 2,161 against 3,400 at patience 5). "CRPS lost" (the checkpoint at the
+    stop minus the last checkpoint) ranges from −0.15 to +0.15 on the total and ±0.03 on the
+    split's composite, the size of one checkpoint's noise (SD between late checkpoints: 0.03–0.08
+    and 0.006–0.014); it carries the last checkpoint's noise, so it shows no loss but cannot
+    exclude a small one. Lightning's real `EarlyStopping` (patience 5, 0.0001) stopped at 3,300
+    (split) and 3,400 (total), equal to its replay, with losses equal to the full fit's.
+  - **Seeds against prior widths** (the SD of validation CRPS over 5 seeds beside the SD over the
+    3 widths; 1,000 draws):
+
+    | | Constant: seeds / widths | Exponential: seeds / widths | Plateau: seeds / widths |
+    |---|---|---|---|
+    | split, ignored, mvn, composite | 0.0100 / 0.0047 | 0.0020 / 0.0061 | 0.0025 / 0.0049 |
+    | split, hierarchical, mvn, composite | 0.0085 / 0.0064 | 0.0038 / 0.0083 | 0.0039 / 0.0103 |
+    | total, ignored, mvn | 0.078 / 0.009 | 0.011 / 0.018 | 0.020 / 0.012 |
+    | total, hierarchical, mvn | 0.038 / 0.008 | 0.017 / 0.010 | 0.014 / 0.009 |
+    | combined, hierarchical, mvn, composite | 0.0099 / 0.0032 | 0.0045 / 0.0017 | 0.0038 / 0.0026 |
+    | combined, hierarchical, `AutoNormal`, composite | 0.0182 / 0.0033 | 0.0097 / 0.0015 | 0.0053 / 0.0028 |
+
+    A decaying rate cuts the seeds' SD by 2 to 7 times, to about the noise of 1,000 draws
+    (below). Even then, halving or doubling every width moves the CRPS by about as much as a new
+    seed does: the widths' SD exceeds the seeds' for the split with mvn and for some rows where
+    neighborhoods are ignored, and not for the hierarchical total or the hierarchical combined
+    model. The one consistent width effect: half widths cost high school about 0.02 in the split,
+    on a CRPS of 1.70.
+  - **The starting point** (constant 0.01): every start ends at the same loss within 0.002. Flat
+    at 800–2,300 from the prior median, 1,000–2,100 from the prior mean, 800–2,300 from
+    "feasible"; `init_scale` 0.01 is faster where neighborhoods are ignored (300–500) and slower
+    for hierarchical mvn (2,500–3,500). The fits share one seed, so their random streams are
+    coupled (two `AutoNormal` starts end with draws 1e-5 apart).
+  - **The number of draws** (the SD of CRPS over blocks of the reference fit's 10,000 draws): the
+    split's composite 0.008 / 0.005 / 0.003 / 0.002 at 100 / 250 / 500 / 1,000 draws; the total
+    0.04 / 0.02–0.03 / 0.013–0.024 / 0.007–0.020.
+  - **Same seed, same draws:** the draws and losses of the plain fit, the fit after a LightGBM
+    fit, the 5 joblib workers and the grid's twin with the held-out callback differ by 0;
+    LightGBM fitted before and after SVI gives the same predictions.
+  - **Warnings and log lines**, in the process and in a joblib worker alike: a torch
+    `FutureWarning` (`isinstance(treespec, LeafSpec)`, raised at every step), "GPU available but
+    not used", "does not have many workers"; log lines "GPU available", "TPU available",
+    "`Trainer.fit` stopped" and a litlogger tip. No `lightning_logs/`.
+  - **Trials per hour** (5 folds in sequence, one model step, the patience-5 stop at a constant
+    rate): 6–15 s per fit, 30–75 s per trial, 48–122 trials an hour; at most 5 times that with
+    the folds in 5 processes. A stop near 6,000 steps (plateau, patience 10) roughly doubles the
+    seconds; a hierarchical mvn fit that never stops takes 33–45 s (16–22 trials an hour).
+    §9.2's one-step epochs are a third slower for the split.
+  - **Library facts found** (Pyro 1.9.1, Lightning 2.6.6, torch 2.14):
+    - A training step is 2.2–4.5 ms, of which the model's maths is about 0.2 ms; `JitTrace_ELBO`
+      raises `KeyError` under `module_local_params=True`. Speed comes only from fewer steps.
+    - `Predictive(model, guide=guide)` fails at `X @ coefficients` when a parameter sits in a
+      plate (the neighborhood effects); calling the guide once per draw gives clean shapes
+      (1,000 draws in 0.6 s). §9.2's `sample` is re-decided at V3.
+    - The guides' default starts differ: `AutoMultivariateNormal` `init_to_median`, `AutoNormal`
+      `init_to_feasible`.
+    - `init_to_mean` with `AutoNormal` on a plated site makes a parameter whose elements share
+      one memory cell, and Adam refuses to update it; a `.clone()` of the start fixes it.
+    - A plain list as `train_dataloaders` is read as several dataloaders; `DataLoader([batch] *
+      100, batch_size=None)` works. `barebones=True` disables `self.log`, so `EarlyStopping`
+      raises. Parameters stay float64 under the default precision.
+    - Each new epoch's `DataLoader` iterator takes one number from torch's generator, so a seed's
+      result belongs to its epoch form.
+  - **The user's decisions at the stop (M79–M84):** the multivariate guide for V3–V6 and a
+    structured guide probed at V7 (the user had expected a custom guide in V2; none was tested);
+    the rate fixed at 0.01 and halved when flat, not searched; reduce-then-stop on 100-step
+    epochs (patience 10 epochs, smallest improvement 0.001, at most 10,000 steps); 1,000 draws;
+    the prior mean as the start; the trial count at V14.
+  - **Reviews (Fable 5.2).**
+    - **The record:** every table confirmed against `v2.out`; seven overstated sentences
+      corrected (the stops under 0.001, the running mean's distance from the epoch form, where
+      the widths' SD exceeds the seeds', flat from 1,000 not 500, the meaning of "CRPS lost", the
+      plateau claim for `AutoNormal`, mvn not yet fitted at 0.01 and 0.03).
+    - **The plan:** six must-fix applied before the script was written (the worker pattern, a
+      one-sided flatten rule, `min_lr` for the plateau schedule, the dataloader fallback, SDs on
+      both sides of seeds against widths, the shapes A2's functions expect).
+    - **The script:** the two models' log density equals A2's to the last digit, the count draws'
+      moments match theory, the replay equals Lightning's real `EarlyStopping`; one must-fix
+      applied (a diverged fit stopped the whole run; it is now recorded in a marker file).
+    - **The smoke run** (200 steps, `v2_smoke*`) found the `init_to_mean` fact; fixed, then the
+      run.
 
 ## 7. Where the plan stands
 
@@ -1761,7 +1940,7 @@ the prior widths of the sensitivity refit (D4), the importance views (E1).
 On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place of NUTS, with
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
-move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). Next: V2.
+move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V7 after a structured-guide probe, the trial count at V14). Next: V3.
 
 ## 8. The code design (B0)
 
@@ -2216,6 +2395,17 @@ Facts checked in the installed Pyro 1.9.1:
   buildings' plate, so a fitted model predicts any number of rows (tested with a different row
   count).
 
+Found at V2 (§6), in Pyro 1.9.1 and Lightning 2.6.6:
+
+- `Predictive(model, guide=guide)` fails when a parameter sits in a plate (the neighborhood
+  effects): `sample` is re-decided at V3; calling the guide once per draw works.
+- `JitTrace_ELBO` fails under M71; `barebones=True` disables `self.log` and with it
+  `EarlyStopping`.
+- A list is not a dataloader: `DataLoader([batch] * n, batch_size=None)`.
+- `init_to_mean` with `AutoNormal` on a plated site needs a `.clone()`.
+- Warnings to filter in `fit`: torch's `LeafSpec` `FutureWarning`, "GPU available but not used",
+  "does not have many workers".
+
 ### 9.3 Sub-tasks
 
 Each code sub-task: Opus 5.5 implements and shows the code; an independent Fable 5.2 subagent
@@ -2241,6 +2431,14 @@ tests run real SVI with tiny settings (about 100 rows, 50 steps, 20 draws).
 | V13 | Search-space classes (M67), each range a field, each with explicit `suggest_*` methods returning the records. Shown as code previews first. **Stops:** what a "family" is for two steps with 3 × 3 level pairs (the planner's proposal: 3 studies of the total on the CRPS of total draws and 3 of the probability step on the CRPS of counts given the observed totals, since the steps are trained apart; against 9 studies of the combined model); the fields and default ranges | Fable 5.2 designs; Opus 5.5 | the dialog; the code |
 | V14 | The Bayesian tuning path: per fold, fit the transformer and the model on the training rows, score the validation rows' draws (CRPS; RMSE, WMAPE, bias of the mean recorded), the seed fixed per fold; a run that reached the maximum steps is recorded with a flag and left out when the best trial is picked. **Stop:** what a study returns when every trial is flagged | Opus 5.5 | a 3-trial, 2-fold study on about 100 rows |
 | V15 | Independent review of the package; the full suite with the slow cases; PR 1's text | Fable 5.2 | the findings; the PR |
+
+After V2 (M79–M84), where they differ from the rows above and from §9.2: `fit` gives the full
+batch 100 times per epoch and stops by `EarlyStopping` on Lightning's epoch mean (no list, no
+running mean; settings `patience` 10 epochs, smallest improvement 0.001, `max_steps` 10,000, rate
+0.01 with `ReduceLROnPlateau`); draws come from the guide called once per draw, not from
+`Predictive` (V3 designs `sample` for new rows on that); the start is `init_to_mean`; V7 adds a
+probe of the structured guide (beside NUTS, with the noise between seeds at M81's stops) and
+the guide's decision.
 
 PR 2, re-planned in this section after V15 on V2's numbers: the Model 3 notebook (prior check; one study
 per family, logged to MLflow as notebook 03's; the Bayesian measures); the run; notebook 04
