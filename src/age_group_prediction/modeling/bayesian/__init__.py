@@ -1,7 +1,7 @@
 """Model 3's Bayesian parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
 
-The total is a Pyro model (``PyroModule``); the probability step still runs
-NUTS (``NutsSampler``) until it becomes one too.
+The total and the probability step are Pyro models (``PyroModule``), trained
+apart; the caller makes their tensors.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -13,15 +13,14 @@ Torch is then set once for the whole process to one thread and float64:
   LightGBM loaded first any torch operation on several threads crashes the
   process, or hangs it after a multithreaded LightGBM fit.
 - float64 and one thread make the same seed give the same draws to the bit.
-Only the seed is set per chain (``SeededTorch``), since each chain has its own.
+Only the seed is set per fit, where the training is.
 """
 
 import lightgbm  # noqa: F401  # must come before torch: see the docstring
 import torch
 
 from .neighborhood_effect import NeighborhoodEffect
-from .probability import BayesianCohortProbabilityModel
-from .sampling import NutsDiagnostics, NutsSampler
+from .probability import BayesianCohortProbabilityModel, ProbabilityPriors
 from .total import BayesianTotalModel, TotalPriors
 
 torch.set_num_threads(1)
@@ -31,7 +30,6 @@ __all__ = [
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
     "NeighborhoodEffect",
-    "NutsDiagnostics",
-    "NutsSampler",
+    "ProbabilityPriors",
     "TotalPriors",
 ]

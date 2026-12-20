@@ -13,8 +13,7 @@ from .bayesian import (
     BayesianCohortProbabilityModel,
     BayesianTotalModel,
     NeighborhoodEffect,
-    NutsDiagnostics,
-    NutsSampler,
+    ProbabilityPriors,
     TotalPriors,
 )
 from .cohort_probability import (
@@ -41,8 +40,7 @@ __all__ = [
     "IndependentCohortModels",
     "NegativeBinomialRegressor",
     "NeighborhoodEffect",
-    "NutsDiagnostics",
-    "NutsSampler",
+    "ProbabilityPriors",
     "Regressor",
     "ReplicationMethod",
     "TotalPriors",

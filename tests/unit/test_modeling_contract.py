@@ -40,11 +40,9 @@ from age_group_prediction.feature_engineering import (
 )
 from age_group_prediction.modeling import (
     BaseAgeGroupModel,
-    BayesianCohortProbabilityModel,
     CohortProbabilityModel,
     CountModel,
     IndependentCohortModels,
-    NutsSampler,
     TotalTimesProbabilityModel,
 )
 
@@ -132,21 +130,12 @@ def _total_times_probability_example() -> Example:
     return model, X, y
 
 
-def _bayesian_cohort_probability_example() -> Example:
-    # One chain of 20 + 20: behavior, not accuracy. Model 2's probability data.
-    X, y = _cohort_counts()
-    sampler = NutsSampler(n_chains=1, n_warmup=20, n_draws=20)
-    model = BayesianCohortProbabilityModel(sampler=sampler, reference_cohort="a")
-    return model, X, y
-
-
 # Factories, so every test gets its own model and data and none is built at import.
 EXAMPLES: dict[type[BaseAgeGroupModel], Callable[[], Example]] = {
     CountModel: _count_model_example,
     IndependentCohortModels: _independent_cohorts_example,
     CohortProbabilityModel: _cohort_probability_example,
     TotalTimesProbabilityModel: _total_times_probability_example,
-    BayesianCohortProbabilityModel: _bayesian_cohort_probability_example,
 }
 
 CHECKS: list[Callable[[str, BaseAgeGroupModel], None]] = [

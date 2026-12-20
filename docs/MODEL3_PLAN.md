@@ -113,7 +113,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M57 | **The fixed-effects level is the setting `level` of `NeighborhoodEffect`**: `"hierarchical"` (the default, σ learned) or `"fixed_effects"` (σ the module constant `FIXED_EFFECTS_SCALE = 1.0`, M17; no σ site, $u_j = z_j \sim \mathcal N(0, 1^2)$). The two levels share every other line; the total needs no change. At 6 buildings a neighborhood keeps about 0.985 of what its buildings show, against about 0.49 under a learned σ ≈ 0.12. Not chosen: `level` without a default; a switch `learn_scale`. | user, 2026-12-16, C8 |
 | M58 | **At the fixed-effects level `unseen_neighborhoods="drawn"` raises at fit**; `"error"` (the default) and `"zero"` (M11's "no adjustment") are allowed. Unpooled effects carry their estimation noise: one draw's values spread about $\sqrt{0.12^2 + 0.12^2 + 0.12^2} \approx 0.21$ across neighborhoods, against the real 0.12, so a borrowed effect would give an unseen neighborhood too wide an interval. Not chosen: "drawn" at both levels, documented. | user, 2026-12-16, C8 |
 | M59 | *Replaced by M62.* **`NutsSampler` gains `full_mass: bool = False` (Pyro's name), and every fixed-effects fit passes `full_mass=True`**, with the usual 500 + 500 (M20 unchanged). At the fixed-effects level the intercept and the six neighborhood-level coefficients trade off against the free effects, along directions only the priors pin. Pyro's default diagonal mass matrix then barely moves along them: in C8's recovery case the worst R-hat was 1.108 and the smallest ESS 31. Probe C8 (`c8_dense_mass_probe.py`, one run): a dense mass matrix met every limit (worst R-hat 1.0067 on the dispersion, ESS 1,550, 0 divergences, 162 s against 101 s) with the same recovery results; with 1500 warmup steps, 1.0006 and 2,503 in 189 s. On the hierarchical fit it was 5 times slower (575 s against 111 s) and missed R-hat (σ_u 1.0116), since a fixed matrix cannot follow the funnel of a learned spread: so a setting, not the default. Not chosen: the model switching the sampler by itself; 1500 warmup steps for fixed effects. The user keeps the fixed-effects level in any case. | user, 2026-12-16, C8 |
-| M60 | **The probability step's reference cohort is elementary, named by a required setting `reference_cohort`** (no default: the reference is part of the model and must not depend on y's column order). Elementary is the largest cohort (38.3%) and the middle of the lifecycle, so kindergarten and high school read as younger and older contrasts against it: in A2's fit, converted, median age −0.15 / +0.14, new area +0.27 / −0.31, planned school +0.20 / −0.34. Predictions are practically unchanged: any reference gives the same set of shares, and only the weak prior's contrasts move. `fit` puts the reference's column last inside the fit only, so `pyro_model` appends its 0 score last; `predict` returns y's columns in y's order. High school had been the reference only because it was y's last column. Not chosen: the last column by default; high school. | user, 2026-12-16, C9 |
+| M60 | *Refined by M96 (a position, once the model takes tensors).* **The probability step's reference cohort is elementary, named by a required setting `reference_cohort`** (no default: the reference is part of the model and must not depend on y's column order). Elementary is the largest cohort (38.3%) and the middle of the lifecycle, so kindergarten and high school read as younger and older contrasts against it: in A2's fit, converted, median age −0.15 / +0.14, new area +0.27 / −0.31, planned school +0.20 / −0.34. Predictions are practically unchanged: any reference gives the same set of shares, and only the weak prior's contrasts move. `fit` puts the reference's column last inside the fit only, so `pyro_model` appends its 0 score last; `predict` returns y's columns in y's order. High school had been the reference only because it was y's last column. Not chosen: the last column by default; high school. | user, 2026-12-16, C9 |
 | M61 | *Replaced by M62.* **The probability step's fixed-effects fits use 1,500 warmup steps with the dense mass matrix**: `NutsSampler(full_mass=True, n_warmup=1500)`; the total's keep 500 (refines M59). NUTS learns the dense matrix from the warmup's last window, 200 draws at 500 steps (Pyro 1.9.1's windows 75 \| 25, 50, 100, 200 \| 50) and 1,000 at 1,500; the split's fixed-effects fit has 327 parameters (149 neighborhoods × 2 free cohorts + 29), the total's 161. Probe C10 (`c10_dense_warmup_probe.py`, one run, on the recovery case's data): 500 steps met every limit but at worst R-hat 1.0066 (ESS 1,497, 1,255 s); 1,500 steps 1.0018 (ESS 1,534, 1,399 s, 11% more), the same recovery. Not chosen: 500 steps, a thin margin before 1.01 from a covariance of rank at most 199. | user, 2026-12-16, C10 |
 | M62 | **SVI replaces NUTS, and the NUTS code is removed.** Replaces M20–M22, M32, M36, M40, M42, M59, M61. A2's saved NUTS draws (`.mlflow-check/model3/a2_draws_*.npz`) are read once, in the probe V2, as a labelled reference. | user, 2026-12-18 |
 | M63 | **Two Pyro models and a thin combiner, no sklearn wrapper.** `BayesianTotalModel` and `BayesianCohortProbabilityModel` are `PyroModule`s, each trained on its own (they share no parameter) by one generic `LightningModule`. `BayesianTotalTimesProbabilityModel` has no training: it chains the two fitted steps' draws. Outputs are draws: totals `(n_draws, n_rows)`, counts `(n_draws, n_rows, n_cohorts)`; the caller averages for a point estimate. Replaces M39 and the wrappers of §8.4–§8.6. Not chosen: a joint `PyroModule` (its joint guide would learn about 100,000 covariances that are zero by construction); one module for both steps. | user, 2026-12-18 |
@@ -149,6 +149,9 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M93 | **The total's recovery cases left with the old tests; V11b restores them** from `tests/unit/test_modeling_bayesian_total.py` at commit 8465726 (the true values β0 −0.41, the 10 β, δ 0.058, θ −0.10, σ_u 0.12, the real total's feature transformer, the three cases). Not chosen: moving them into `bayesian_simulation.py`, unused until V11b. | user, 2026-12-20, V4 |
 | M94 | **The total trains on minibatches as well as on the full batch, through `forward`'s argument `n_buildings`** (all the training buildings, passed only in training on a batch): `pyro.plate("buildings", size=n_buildings, subsample_size=len(X))` counts the batch's likelihood N/B times and the priors once, so each step is an unbiased estimate of the full-data ELBO, $\log p(\theta) + \tfrac{N}{B}\sum_{b\in\text{batch}}\log p(C_b\mid\theta)$, and SVI reaches the same posterior; unscaled, a batch of 100 of 913 would count as the whole data and widen the posterior SDs about √9.13 ≈ 3 times. None (the default, and at prediction) makes the rows all the data; `n_buildings` below the rows raises. Checked in Pyro 1.9.1: 100 rows of 913 give exactly 9.13 × their likelihood. Full batch stays the default (M70: 913 rows, about 4 ms a step; the exact data term converges faster and stops more steadily). The plate also draws random row indices the model does not use (the batch is chosen by the DataLoader). Not chosen: N in the constructor, as Pyro's Lightning example (prediction on more rows than N fails: "subsample_size does not match len(subsample), 1000 vs 913"); the plate choosing the rows from the full data (Pyro's tutorial form; no epochs, and Lightning's DataLoader redundant); minibatches later at V11a. | user, 2026-12-20, V4 |
 | M95 | **θ is on when the total is given its center: one optional argument, `BayesianTotalModel(..., log_exposure_center=None)`**. None means no θ site; a number means θ is on, its term θ (log A_b − the number). The caller computes the center in one line from the training rows, `float(np.log(train_exposure).mean())` (3.571 on the 913 training buildings, about 35.5 apartments), as it computes β0's (M91); the model stores it, so new rows are centered on the training mean, never on their own. θ's prior width is `TotalPriors.size_coefficient_width` (0.5). θ needs the exposure (M38): `forward` raises when the center is set and `log_exposure` is all 0, the "no exposure" input, since θ would multiply a constant and trade off with β0 silently. The known edge: rows of 1-apartment buildings only (log 1 = 0) raise too; training buildings have at least 13. Not chosen: a switch `size_coefficient: bool` beside the center (on with the center left at 0, the term is centered on a 1-apartment building and β0 trades off with θ); a static helper for the mean (one line); no check in the model (nothing would guard until V10/V11a). | user, 2026-12-20, V5 |
+| M96 | **The reference cohort is a position: `BayesianCohortProbabilityModel(..., reference_index)`, required**, the reference's position among the count columns (elementary: 1 in y's order kindergarten, elementary, high school; the caller writes `cohorts.index("n_elementary")`). The model puts the logit 0 at that position, so the counts go in and the shares come out in y's own order and nothing is reordered. A position outside the columns raises (slicing would take 3 of 3 as the last and −1 as the second, silently). Refines M60: the model takes tensors without column names, so the name became a position. Not chosen: the caller putting the reference last (every caller reorders in and back out, and a forgotten reorder makes high school the reference silently); the cohort names and the reference's name as two arguments. | user, 2026-12-20, V6 |
+| M97 | **The intercepts' prior centers come as the total's (M91)**: the static `intercept_centers(cohort_counts, reference_index)` returns log(n_k / n_ref) for the free cohorts in the columns' order (−0.34 kindergarten, −0.11 high school on training) and raises when a cohort has no child (a center of log 0); the caller passes them as the constructor's `intercept_prior_centers`, whose length gives the number of free cohorts. Not chosen: the numpy lines written by each caller; a field of `ProbabilityPriors` (its numbers come from no data, M91). | user, 2026-12-20, V6 |
+| M98 | **Without counts, `forward` draws no counts and exposes the shares**: `forward(X, cohort_counts=None, n_buildings=None)` always records `pyro.deterministic("shares", shares, event_dim=1)` in the buildings' plate (no term in the density) and returns the shares; the observed `cohort_counts` site only when counts are given. `Predictive` then gives `shares` (n_draws, n_rows, n_cohorts); V10 splits drawn totals with numpy. Pyro 1.9.1's `DirichletMultinomial.sample()` raises when the totals differ per row ("Inhomogeneous total count not supported by `sample`"), as ours do. Fed back through `posterior_samples`, the draws must leave `shares` out: with it in, `Predictive` returns an empty dict and raises nothing. Not chosen: the shares only as the return value, read through Pyro's special `_RETURN` site; counts drawn inside Pyro (torch's `Multinomial` also takes one total for all rows). | user, 2026-12-20, V6 |
 
 ## 2. Probes
 
@@ -2162,6 +2165,96 @@ Later prompts are printed by the session before them.
     for one rewrap of a test decorator, then passed; the total's tests 25 passed in 3.3 s; the
     contract tests 27 passed; `python -W error -c "import age_group_prediction.modeling"` exit 0.
     After the review's wording fixes: ruff passed, the total's tests 25 passed in 3.4 s.
+- **V6 (2026-12-20, Opus 5.5).** The probability step is a Pyro model,
+  `BayesianCohortProbabilityModel(PyroModule)`, with neighborhoods ignored, built like V4's total;
+  tested without a fit (M89). `probability.py`: `ProbabilityPriors`, a frozen record of §3's four
+  data-free numbers (0.5, 0.25, 3, 1.5, each with its comment), and `DEFAULT_PROBABILITY_PRIORS`.
+  `BayesianCohortProbabilityModel(n_features, intercept_prior_centers, reference_index, priors)`
+  raises on a reference position outside the cohorts; the static `intercept_centers(cohort_counts,
+  reference_index)` (M97); `forward(X, cohort_counts=None, n_buildings=None)` samples `intercepts` (an
+  event of the free cohorts), `coefficients` (an event of `(n_features, n_cohorts − 1)`, a column
+  per free cohort) and `log_concentration` with `pyro.sample`, outside the plate; computes the free
+  logits broadcast-safe, `intercepts + (X[:, :, None] * coefficients).sum(-2)` (M85); puts the
+  reference's 0 at `reference_index` (M96); and, in the plate `buildings` scaled as the total's
+  (M94), records `shares` and samples the observed `cohort_counts` only when given (M98). It returns the
+  shares. Gone: `ProbabilityInputs`, the module constants, `pyro_model`, `fit`, `predict`,
+  `sampling.py` (`NutsSampler`, `NutsDiagnostics`, `SeededTorch`) and its test file, the probability
+  step's contract example, and the old tests with their three slow NUTS recovery cases (their true
+  values stay in git at 28571a9: γ0 −0.66 kindergarten, 0.23 high school, ξ 160, σ_v 0.20, the
+  real feature transformer; V11b restores them, as M93 for the total). `tests/unit/bayesian_simulation.py`
+  stays, unused until V11b. `neighborhood_effect.py`, unused in `src/` since V6, keeps two NUTS
+  comments until V7 replaces it. Both `__init__.py` files export `ProbabilityPriors` and no NUTS
+  name; the subpackage's docstring no longer names NUTS.
+  - **The dialog (the user's choices, M96–M98):** the reference as a required position, the
+    model putting the 0 there (not the caller reordering the columns, nor names); the centers by a
+    static helper passed to the constructor, as the total's; without counts, a deterministic
+    `shares` site and no count site.
+  - **Library checks (Pyro 1.9.1, in memory):** `DirichletMultinomial.sample()` with totals that
+    differ per row raises "Inhomogeneous total count not supported by `sample`"; `pyro.deterministic`
+    is a masked `Delta` observed at its value, so it adds 0 to the density, and `Predictive` returns
+    it; prior draws are `intercepts` `(n, 1, 2)`, `coefficients` `(n, 1, 4, 2)`,
+    `log_concentration` `(n, 1)`, `shares` `(n, n_rows, 3)`; with `AutoMultivariateNormal`, three
+    SVI steps on 100 rows as 913 buildings run and `Predictive(model, guide=guide)` gives `shares`
+    `(5, 7, 3)` on 7 new rows.
+  - **Tests (`tests/unit/test_modeling_bayesian_probability.py`, 18, no fit):** the log density by
+    `poutine.trace` equals scipy's `dirichlet_multinomial` plus the three Normal priors with the
+    reference first, in the middle and last (values that cannot cancel: intercepts away from unequal
+    centers, eight different coefficients, log ξ 4); another `ProbabilityPriors` with all four
+    numbers changed; 100 rows as 400 buildings (the priors plus 4 × the DM sum; 100 as 100 equals the
+    full batch); `intercept_centers` in the columns' order, a cohort without a child raises; a
+    reference position 3 or −1 raises in the constructor and in the helper; the shape errors (X 1-D
+    or one column; counts a cohort short, a vector, a row short; `n_buildings` below the rows);
+    `forward` returns the `shares` site, equal to scipy's shares; prior draws' shapes and no `cohort_counts`
+    site; the parameter draws fed back give each row's shares, `(20, 100, 3)` and `(20, 7, 3)`,
+    equal to the prior draws' shares of those rows. Unlike the total's, the fed-back test does not
+    catch `X @ coefficients`: with a coefficient matrix `@` batches over the size-1 dimension and
+    gives the same values; the sum form stays for M85's rule. `tests/unit/test_modeling_bayesian_package.py`
+    (new, 2): the two guards moved verbatim from the sampling tests (`lightgbm` the package's first
+    import; a fresh process fits LightGBM and runs torch after the import); the joblib-fit guard
+    returns at V11a.
+  - **Reviews (Fable 5.2).** *The plan:* one must-fix: the plan claimed the fed-back test catches
+    `X @ coefficients`, which holds only for the total's vector β (checked: `@` breaks only with
+    `parallel=True`). Applied: the claim dropped, the fed-back shares compared by value, the
+    `shares` exclusion recorded in M98 (with it in, `Predictive` returns `{}`), `zeros_like` for the
+    reference's column, the position check also in `intercept_centers` (numpy takes −1 silently),
+    one duplicate assertion dropped. Verified on an in-memory replica: the density equal to scipy
+    at the three positions (−406.669, −470.338, −505.376), the deterministic site adds 0, 30 SVI
+    steps run. *The code:* no must-fix. Each fault put in fails a test (the 0 appended last or
+    first, a center dropped, each prior number ignored, the plate unscaled, `exp` dropped, each
+    check removed, `shares` not returned or not recorded, `to_event(1)` on γ); two survive, `@`
+    and `event_dim` dropped from the deterministic site, both changing nothing in the sequential
+    flow. Applied: `torch.exp(log_concentration)[..., None] * shares`: with vectorized draws (a
+    `vectorize_particles` ELBO, `parallel=True`) ξ `(D, 1)` met the shares' rows, raising or, with as
+    many draws as rows, silently giving row n draw n's ξ; the total is safe there. Not applied: a
+    `parallel=True` test (M85 uses none); a check against empty centers (shares of shape (n, 0));
+    dropping the second minibatch assertion (it tests the boundary).
+  - **Checks** (`.mlflow-check/model3/v6_static.out`, `v6_tests.out`, `v6_full_suite.out`,
+    `v6_after_review.out`): ruff passed; the formatter asked for two rewraps and mypy for one
+    narrowing in a test (a trace value is `Any | None`), then both passed (9 files); the
+    probability, package and contract tests 42 passed in 6.5 s (18, 2, 22; the contract's 27 less
+    the probability example's 5); the grep for `NutsSampler`, `NutsDiagnostics`, `bayesian.sampling`
+    and `.sampling import` in `src` and `tests` found nothing; `python -W error -c "import
+    age_group_prediction.modeling"` exit 0; the full suite 1,679 passed, 1 skipped, 1 xfailed in
+    11 min (its 13 warnings from the old stack and MLflow). After the review's fix, once: ruff
+    passed, the formatter joined one line, mypy passed, the probability tests 18 passed in 3.5 s.
+  - **Second round, at the user's review.** The user asked six questions. Answered: `np.delete`
+    on the 1-D `children` needs no axis (no axis 1 exists; the default equals axis 0); the
+    `torch.cat` puts the 0 first at position 0 and last at `n_cohorts − 1`, while −1 would put it in
+    the middle, hence the constructor's refusal; `shares` sits inside the plate because it is per
+    building (checked: inside, its plate is `buildings` with scale 4.0 for 6 rows of 24; outside,
+    `Predictive(parallel=True)` fails, "size of tensor a (6) must match the size of tensor b (4)").
+    The user's choices: `counts` → `cohort_counts` (the argument, the site, `intercept_centers`'s
+    argument, both messages; a bare `counts` could mean the totals too at V10); `zeros_like` kept,
+    as torch's idiom, with a comment on what it makes; `forward` keeps returning the shares. Added
+    comments: the free logits' shapes step by step, the zeros' shape, why `shares` is in the plate;
+    a local `n_cohorts` keeps the shape check on one line. Plan review (Fable 5.2): every fact
+    reproduced; applied a whole-word grep in place of a pattern that missed most uses, both messages
+    named, the test locals renamed. Checks (`v6b_checks.out`): the probability tests 18 passed in
+    5.0 s; `-W error` import exit 0; ruff, mypy and the grep were first given the two paths as one
+    word (zsh) and checked nothing, then, run properly, passed (ruff, format, mypy on 2 files) and
+    the grep found `counts` only in prose. Code review (Fable 5.2): no must-fix or should-fix;
+    shapes checked in memory at positions 0, 1, 2. Applied: one docstring paragraph reflowed;
+    ruff passed after it.
 
 ## 7. Where the plan stands
 
@@ -2173,7 +2266,7 @@ the prior widths of the sensitivity refit (D4), the importance views (E1).
 On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place of NUTS, with
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
-move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V11b after a structured-guide probe (M89), the trial count at V14). V3 is done: the training code was built, then set aside at the user's review (M89, M90): Model 3's classes come first (V4–V11, tested without a fit), training at V11a, the recovery cases and the guide probe at V11b. V4 is done: the total is a `PyroModule` with neighborhoods ignored, the exposure on or off, full batch or minibatches, tested without a fit (M91–M94). V5 is done: the size coefficient θ, on when the total is given the training mean of log(apartments) (M95). Next: V6, the probability step.
+move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V11b after a structured-guide probe (M89), the trial count at V14). V3 is done: the training code was built, then set aside at the user's review (M89, M90): Model 3's classes come first (V4–V11, tested without a fit), training at V11a, the recovery cases and the guide probe at V11b. V4 is done: the total is a `PyroModule` with neighborhoods ignored, the exposure on or off, full batch or minibatches, tested without a fit (M91–M94). V5 is done: the size coefficient θ, on when the total is given the training mean of log(apartments) (M95). V6 is done: the probability step is a `PyroModule` with neighborhoods ignored, the reference by position, the shares a deterministic site, tested without a fit (M96–M98); the NUTS code is deleted. Next: V7, the neighborhood effect in the total.
 
 ## 8. The code design (B0)
 
@@ -2597,10 +2690,10 @@ M47 (a count draw is two steps), M49–M52, M55–M58, M60.
 | `__init__.py` | `import lightgbm` first; one thread, float64; M71's line at V11a (M89); `lightning` is imported only inside this subpackage |
 | `inference.py` (new) | *Set aside by M89 (V3): parked in `.mlflow-check/model3/v3_parked/`, re-decided at V11a.* *Superseded by M85–M88 (V3, §6): no `SeededTorch`, `Predictive(model, guide=guide)`, six settings.* `SeededTorch` (moved; `sampling.py` imports it from here until V6 deletes it). `SviLightningModule(LightningModule)`: the example's class (`loss_fn`, `learning_rate`); `training_step` returns `loss_fn(*batch)`, appends it to a list and logs its running mean per row for `EarlyStopping`; `configure_optimizers` returns `torch.optim.Adam`. `StochasticVariationalInference`: settings `guide`, `learning_rate`, `max_steps`, `patience`, `n_draws`, `random_state`; `fit(model, *tensors)` builds the guide and `Trace_ELBO()(model, guide)`, calls the loss once (the guide's parameters exist only after a first call), runs the `Trainer`, and stores `model_`, `guide_` (a guide belongs to the model it was built with), the loss per step and whether it stopped before the maximum; `sample(*tensors)` returns draws from `Predictive(model_, guide=guide_)` as numpy, draws first, for the training rows or new ones |
 | `total.py` | *Done at V4 (M91–M94); θ at V5 (M95).* `TotalPriors` (the data-free prior numbers, θ's width among them); `BayesianTotalModel(PyroModule)`: `__init__(n_features, intercept_prior_center, priors=DEFAULT_TOTAL_PRIORS, log_exposure_center=None)`, `forward(X, log_exposure, totals=None, n_buildings=None)` with every prior sampled inside it and outside the plate, θ only with a center, the plate scaled for minibatches, the shapes checked; the static `intercept_center` |
-| `probability.py` | `ProbabilityPriors`; `BayesianCohortProbabilityModel(PyroModule)`; without counts, `forward` skips the count site and exposes the shares with `pyro.deterministic` |
+| `probability.py` | *Done at V6 (M96–M98).* `ProbabilityPriors` (the data-free prior numbers); `BayesianCohortProbabilityModel(PyroModule)`: `__init__(n_features, intercept_prior_centers, reference_index, priors=DEFAULT_PROBABILITY_PRIORS)`, `forward(X, cohort_counts=None, n_buildings=None)` with every prior sampled inside it and outside the plate, the reference's logit 0 at its position, the shares always a deterministic site and the counts only when given, the plate scaled for minibatches, the shapes checked; the static `intercept_centers` |
 | `neighborhood_effect.py` | `NeighborhoodEffect(PyroModule)` (M75) |
 | `model.py` | `BayesianTotalTimesProbabilityModel`: `sample_counts` chains the steps (totals drawn, then split) |
-| `sampling.py` | deleted at V6 |
+| `sampling.py` | *Deleted at V6*, with its test file; the two LightGBM guards moved to `tests/unit/test_modeling_bayesian_package.py` |
 
 The `Trainer`: `accelerator="cpu"` (on this Mac `auto` picks MPS, which has no float64),
 `devices=1`, `logger=False`, `enable_checkpointing=False` (else `lightning_logs/` appears),
