@@ -35,6 +35,8 @@ class TotalPriors:
     log_inverse_dispersion_center: float = 3.0
     # ... and the width keeps the prior weak: a noise δ of 0.004–0.5.
     log_inverse_dispersion_width: float = 1.5
+    # θ ~ N(0, 0.5²): weak, centered on children proportional to apartments (θ = 0).
+    size_coefficient_width: float = 0.5
 
 
 # The default priors: §3's numbers. One frozen record, shared by every model
@@ -49,6 +51,13 @@ class BayesianTotalModel(PyroModule):
     counting noise. Without an exposure the caller passes ``log A_b = 0``:
     every building counts as 1 apartment, so the offset drops out.
 
+    With ``log_exposure_center``, ``log μ_b`` gains the size term
+    ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
+    ``1 + θ``, and θ = 0 is children proportional to apartments. The center
+    is the training rows' mean of ``log A_b``, computed by the caller; None
+    means no θ. θ needs the exposure: with ``log A_b`` all 0 (the "no
+    exposure" input), ``forward`` raises.
+
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
     the training rows (``intercept_center``).
@@ -59,11 +68,13 @@ class BayesianTotalModel(PyroModule):
         n_features: int,
         intercept_prior_center: float,
         priors: TotalPriors = DEFAULT_TOTAL_PRIORS,
+        log_exposure_center: float | None = None,
     ) -> None:
         super().__init__()
         self.n_features = n_features
         self.intercept_prior_center = intercept_prior_center
         self.priors = priors
+        self.log_exposure_center = log_exposure_center
 
     @staticmethod
     def intercept_center(totals: ArrayLike, exposure: ArrayLike | None = None) -> float:
@@ -113,6 +124,13 @@ class BayesianTotalModel(PyroModule):
                     f"{name} must hold one value per row of X, shape ({n_rows},); "
                     f"got {tuple(values.shape)}"
                 )
+        # All 0 is the "no exposure" input: θ would multiply a constant and
+        # trade off with β0 silently. (Rows of 1-apartment buildings only,
+        # log 1 = 0, raise too.)
+        if self.log_exposure_center is not None and not log_exposure.any():
+            raise ValueError(
+                "the size coefficient needs the exposure: log_exposure is all 0"
+            )
         if n_buildings is None:
             n_buildings = n_rows
         elif n_buildings < n_rows:
@@ -140,6 +158,17 @@ class BayesianTotalModel(PyroModule):
             ),
         )
         log_mean = log_exposure + intercept + (X * coefficients).sum(-1)
+        if self.log_exposure_center is not None:
+            size_coefficient = pyro.sample(
+                "size_coefficient",
+                dist.Normal(0.0, self.priors.size_coefficient_width),
+            )
+            # Centered on the training mean, not the rows' own: β0 stays the
+            # rate at an average building, and a row's mean does not depend
+            # on the rows predicted with it.
+            log_mean = log_mean + size_coefficient * (
+                log_exposure - self.log_exposure_center
+            )
         # The buildings are independent given the parameters: a plate. On a
         # minibatch of n_rows of n_buildings, it counts the batch's likelihood
         # n_buildings / n_rows times (the priors once), so each step estimates
