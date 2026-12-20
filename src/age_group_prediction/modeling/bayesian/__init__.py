@@ -1,4 +1,7 @@
-"""Model 3's Bayesian parts: NUTS in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §8).
+"""Model 3's Bayesian parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
+
+The total is a Pyro model (``PyroModule``); the probability step still runs
+NUTS (``NutsSampler``) until it becomes one too.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -19,7 +22,7 @@ import torch
 from .neighborhood_effect import NeighborhoodEffect
 from .probability import BayesianCohortProbabilityModel
 from .sampling import NutsDiagnostics, NutsSampler
-from .total import BayesianTotalModel
+from .total import BayesianTotalModel, TotalPriors
 
 torch.set_num_threads(1)
 torch.set_default_dtype(torch.float64)
@@ -30,4 +33,5 @@ __all__ = [
     "NeighborhoodEffect",
     "NutsDiagnostics",
     "NutsSampler",
+    "TotalPriors",
 ]

@@ -41,7 +41,6 @@ from age_group_prediction.feature_engineering import (
 from age_group_prediction.modeling import (
     BaseAgeGroupModel,
     BayesianCohortProbabilityModel,
-    BayesianTotalModel,
     CohortProbabilityModel,
     CountModel,
     IndependentCohortModels,
@@ -133,15 +132,6 @@ def _total_times_probability_example() -> Example:
     return model, X, y
 
 
-def _bayesian_total_example() -> Example:
-    # One chain of 20 + 20 (M32), and no exposure: the refit test calls fit(X, y) (M38).
-    rng = np.random.default_rng(0)
-    X = pd.DataFrame({"x": rng.normal(size=200)})
-    y = pd.Series(rng.poisson(np.exp(1 + 0.5 * X["x"])))
-    sampler = NutsSampler(n_chains=1, n_warmup=20, n_draws=20)
-    return BayesianTotalModel(sampler=sampler), X, y
-
-
 def _bayesian_cohort_probability_example() -> Example:
     # One chain of 20 + 20: behavior, not accuracy. Model 2's probability data.
     X, y = _cohort_counts()
@@ -156,7 +146,6 @@ EXAMPLES: dict[type[BaseAgeGroupModel], Callable[[], Example]] = {
     IndependentCohortModels: _independent_cohorts_example,
     CohortProbabilityModel: _cohort_probability_example,
     TotalTimesProbabilityModel: _total_times_probability_example,
-    BayesianTotalModel: _bayesian_total_example,
     BayesianCohortProbabilityModel: _bayesian_cohort_probability_example,
 }
 

@@ -15,6 +15,7 @@ from .bayesian import (
     NeighborhoodEffect,
     NutsDiagnostics,
     NutsSampler,
+    TotalPriors,
 )
 from .cohort_probability import (
     CalibrationMethod,
@@ -44,5 +45,6 @@ __all__ = [
     "NutsSampler",
     "Regressor",
     "ReplicationMethod",
+    "TotalPriors",
     "TotalTimesProbabilityModel",
 ]
