@@ -1,365 +1,202 @@
-"""The neighborhood effect: the neighborhoods seen at fit, its Pyro parameters, and each building's effect from the draws."""
+"""The neighborhood effect as a Pyro sub-module, without a fit: ids to indices, each building's effect, its log density against scipy, the unseen rules."""
 
 from __future__ import annotations
 
-import zlib
-
 import numpy as np
-import pandas as pd
 import pytest
 from scipy import stats
 
-# The project before torch and Pyro: it loads LightGBM first.
+# The project before torch and Pyro: it loads LightGBM first and sets float64.
 # isort: off
 from age_group_prediction.modeling.bayesian import NeighborhoodEffect
 
 import torch
 from pyro import poutine
-from pyro.poutine.util import site_is_subsample
 
 # isort: on
 
-# J = 3 neighborhoods, b first: their order is that of first appearance, not sorted.
-TRAINING_NEIGHBORHOOD_IDS = pd.Series(["b", "a", "b", "c", "a", "c"])
-
-# Two hand-written draws (D = 2) of the total step: σ (D,) and z (D, J). The
-# spreads differ per draw, and the last neighborhood's effect is not 0, so an
-# unseen building left at index -1 would show.
-TOTAL_SCALES = np.array([0.5, 2.0])
-TOTAL_STANDARDIZED_EFFECTS = np.array([[1.0, -1.0, 0.4], [0.3, 0.2, -0.6]])
-TOTAL_PARAMETER_DRAWS = {
-    "total_neighborhood_scale": TOTAL_SCALES,
-    "total_neighborhood_standardized_effects": TOTAL_STANDARDIZED_EFFECTS,
-}
-TOTAL_NEIGHBORHOOD_EFFECTS = (
-    TOTAL_SCALES[:, None] * TOTAL_STANDARDIZED_EFFECTS
-)  # u: (D, J)
-# The probability step: σ (D, K - 1) and z (D, J, K - 1), two free cohorts.
-PROBABILITY_SCALES = np.array([[0.5, 1.0], [2.0, 0.1]])
-PROBABILITY_STANDARDIZED_EFFECTS = np.array(
-    [
-        [[1.0, 0.5], [-1.0, 0.2], [0.4, -0.3]],
-        [[0.3, -0.7], [0.2, 0.9], [-0.6, 1.1]],
-    ]
-)
-PROBABILITY_PARAMETER_DRAWS = {
-    "probability_neighborhood_scale": PROBABILITY_SCALES,
-    "probability_neighborhood_standardized_effects": PROBABILITY_STANDARDIZED_EFFECTS,
-}
-# u: (D, J, K - 1)
-PROBABILITY_NEIGHBORHOOD_EFFECTS = (
-    PROBABILITY_SCALES[:, None] * PROBABILITY_STANDARDIZED_EFFECTS
-)
-
-# (n,) = (4,), repeated and out of order, so one value per neighborhood, or the
-# neighborhoods in their own order, would fail.
-NEIGHBORHOOD_INDICES = torch.tensor([0, 2, 2, 1])
+# Hand-set values for J = 4 seen neighborhoods: σ_u not 1 and every z
+# different, so a building reading another neighborhood's effect, or σ_u
+# dropped, changes the result.
+SCALE = 0.3
+STANDARDIZED_EFFECTS = np.array([0.5, -1.2, 0.8, 2.0])
+EFFECTS = SCALE * STANDARDIZED_EFFECTS  # u_j: (J,)
+J = len(STANDARDIZED_EFFECTS)
+# The training rows' ids, repeated and not in index order: J = 4 seen neighborhoods.
+TRAINING_NEIGHBORHOOD_IDS = ["N_40", "N_10", "N_40", "N_30", "N_20", "N_10"]
 
 
-def _fitted_effect(step: str = "total", **settings: object) -> NeighborhoodEffect:
-    return NeighborhoodEffect(step=step, **settings).fit(TRAINING_NEIGHBORHOOD_IDS)  # type: ignore[arg-type]
+def _conditioned_trace(
+    effect: NeighborhoodEffect,
+    neighborhood_indices: list[int],
+    donors: list[int] | None = None,
+) -> poutine.Trace:
+    """The effect's trace at the hand-set σ_u and z (and donors, if given)."""
+    data = {
+        "neighborhood_scale": torch.tensor(SCALE),
+        "neighborhood_standardized_effects": torch.tensor(STANDARDIZED_EFFECTS),
+    }
+    if donors is not None:
+        data["unseen_neighborhood_donors"] = torch.tensor(donors)
+    conditioned = poutine.condition(effect, data=data)
+    return poutine.trace(conditioned).get_trace(torch.tensor(neighborhood_indices))
 
 
-def _donor_effects(
-    unseen_neighborhood_id: str,
-    neighborhood_effects: np.ndarray,
-    random_state: int = 0,
-) -> np.ndarray:
-    """What "drawn" gives one unseen neighborhood: per draw, the effect of the neighborhood its own stream picks."""
-    n_draws, n_neighborhoods = neighborhood_effects.shape[:2]  # D, J
-    seed = np.random.SeedSequence(
-        random_state, spawn_key=(zlib.crc32(unseen_neighborhood_id.encode()),)
-    )
-    donor_neighborhood_indices = np.random.default_rng(seed).integers(
-        n_neighborhoods, size=n_draws
-    )
-    return neighborhood_effects[np.arange(n_draws), donor_neighborhood_indices]
+def _returned_effects(trace: poutine.Trace) -> np.ndarray:
+    """The effects ``forward`` returned in ``trace``, one per building."""
+    value = trace.nodes["_RETURN"]["value"]
+    assert isinstance(value, torch.Tensor)  # a trace value is typed Any | None
+    return value.numpy()
 
 
-def _sample_site_shapes(trace: poutine.Trace) -> dict[str, tuple[int, ...]]:
-    """Each sampled parameter's name and the shape of its value."""
-    shapes = {}
-    for name, site in trace.nodes.items():
-        # A plate is traced as a sample site too: skip it.
-        if site["type"] == "sample" and not site_is_subsample(site):
-            value = site["value"]
-            assert isinstance(value, torch.Tensor)
-            shapes[name] = tuple(value.shape)
-    return shapes
-
-
-def test_get_neighborhood_indices_maps_each_id_to_its_index_and_minus_one_if_unseen() -> (
+def test_the_seen_ids_are_the_training_ids_once_each_in_order_of_first_appearance() -> (
     None
 ):
-    neighborhood_effect = _fitted_effect()
+    effect = NeighborhoodEffect(["N_20", "N_10", "N_20", "N_30"])
 
-    # In order of first appearance at fit.
-    pd.testing.assert_index_equal(
-        neighborhood_effect.neighborhood_ids_, pd.Index(["b", "a", "c"])
+    assert effect.seen_neighborhood_ids.tolist() == ["N_20", "N_10", "N_30"]
+    assert effect.n_neighborhoods == 3
+
+
+def test_seen_ids_get_their_position_and_unseen_ids_the_next_numbers() -> None:
+    training_ids = ["N_20", "N_10", "N_20", "N_30"]
+    effect = NeighborhoodEffect(training_ids)
+
+    assert effect.create_neighborhood_indices(training_ids).tolist() == [0, 1, 0, 2]
+    # Each unseen id one number from J = 3 on, in order of first appearance,
+    # shared by its rows.
+    assert effect.create_neighborhood_indices(
+        ["N_30", "N_99", "N_05", "N_99"]
+    ).tolist() == [2, 3, 4, 3]
+
+
+def test_a_missing_id_is_an_unseen_neighborhood_of_its_own() -> None:
+    # Not -1, which would land on the last seen neighborhood, J - 1 = 2.
+    effect = NeighborhoodEffect([1.0, 2.0, 3.0])
+
+    assert effect.create_neighborhood_indices([1.0, np.nan, 7.0]).tolist() == [0, 3, 4]
+
+
+def test_missing_training_ids_are_one_seen_neighborhood() -> None:
+    # None and NaN mixed are one missing neighborhood, so the stored ids stay
+    # unique and a missing id finds it.
+    effect = NeighborhoodEffect(["N_10", None, np.nan, "N_20", None])
+
+    assert effect.n_neighborhoods == 3
+    assert effect.create_neighborhood_indices([np.nan, "N_20", None]).tolist() == [
+        1,
+        2,
+        1,
+    ]
+
+
+def test_a_training_nan_is_not_the_string_nan() -> None:
+    # np.asarray would turn a list's NaN into the string 'nan' (no None to
+    # keep the array of objects), matching the wrong id on either side.
+    effect = NeighborhoodEffect(["N_10", np.nan])
+
+    assert effect.create_neighborhood_indices(["nan", np.nan]).tolist() == [2, 1]
+
+
+def test_each_building_gets_its_neighborhoods_effect() -> None:
+    # Indices repeated and out of order.
+    trace = _conditioned_trace(
+        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS), [2, 0, 2, 3, 1]
     )
-    np.testing.assert_array_equal(
-        neighborhood_effect.get_neighborhood_indices(["c", "b", "z", "a"]),
-        [2, 0, -1, 1],
+
+    assert _returned_effects(trace) == pytest.approx(
+        EFFECTS[[2, 0, 2, 3, 1]], rel=1e-12
     )
 
 
-def test_an_unknown_level_raises_at_fit() -> None:
-    # Not only inside the sampling, where it would show late.
-    with pytest.raises(ValueError, match="unknown level"):
-        _fitted_effect(level="fixed")
-
-
-def test_drawn_at_the_fixed_effects_level_raises_at_fit() -> None:
-    # At this level an unseen neighborhood gets no effect.
-    with pytest.raises(ValueError, match="no effect"):
-        _fitted_effect(level="fixed_effects", unseen_neighborhoods="drawn")
-
-
-def test_a_misspelled_step_raises() -> None:
-    # It would otherwise become part of the parameters' names.
-    with pytest.raises(ValueError, match="unknown step"):
-        NeighborhoodEffect(step="totl").fit(TRAINING_NEIGHBORHOOD_IDS)  # type: ignore[arg-type]
-
-
-@pytest.mark.parametrize(
-    ("step", "effect_shape", "scale", "standardized_effects"),
-    [
-        # σ (); z (J,)
-        ("total", (), TOTAL_SCALES[1], TOTAL_STANDARDIZED_EFFECTS[1]),
-        # σ (K - 1,); z (J, K - 1)
-        (
-            "probability",
-            (2,),
-            PROBABILITY_SCALES[1],
-            PROBABILITY_STANDARDIZED_EFFECTS[1],
-        ),
-    ],
-    ids=["total", "probability"],
-)
-def test_pyro_effects_returns_each_buildings_neighborhood_effect(
-    step: str,
-    effect_shape: tuple[int, ...],
-    scale: np.ndarray,
-    standardized_effects: np.ndarray,
+@pytest.mark.parametrize("scale_prior_width", [0.5, 0.9])
+def test_the_log_density_is_the_half_normal_spread_and_the_normal_effects(
+    scale_prior_width: float,
 ) -> None:
-    neighborhood_effect = _fitted_effect(step)
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS, scale_prior_width=scale_prior_width
+    )
 
-    def pyro_function() -> torch.Tensor:
-        return neighborhood_effect.pyro_effects(
-            NEIGHBORHOOD_INDICES, effect_shape=effect_shape
+    trace = _conditioned_trace(effect, [0, 1, 2, 3])
+
+    expected = (
+        stats.halfnorm.logpdf(SCALE, scale=scale_prior_width)
+        + stats.norm.logpdf(STANDARDIZED_EFFECTS).sum()
+    )
+    assert float(trace.log_prob_sum()) == pytest.approx(expected, rel=1e-12)
+
+
+def test_a_negative_index_raises() -> None:
+    # torch would read -1 as the last neighborhood.
+    with pytest.raises(ValueError, match="neighborhood_indices must be 0 or more"):
+        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS)(torch.tensor([0, -1]))
+
+
+def test_an_unseen_neighborhood_raises_under_error_naming_the_rows() -> None:
+    with pytest.raises(ValueError, match=r"2 rows .* not seen in training.*\[1, 3\]"):
+        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS)(torch.tensor([0, J, 2, J + 1]))
+
+
+def test_an_unknown_unseen_rule_raises() -> None:
+    with pytest.raises(ValueError, match="handle_unseen_neighborhoods must be"):
+        NeighborhoodEffect(
+            TRAINING_NEIGHBORHOOD_IDS,
+            handle_unseen_neighborhoods="zero",  # type: ignore[arg-type]
         )
 
-    # The shapes from the priors, not from conditioned values, which carry
-    # their own: σ () and z (J,) for the total; σ (2,) and z (J, 2) for the
-    # probability step.
-    prior_trace = poutine.trace(pyro_function).get_trace()
-    assert _sample_site_shapes(prior_trace) == {
-        f"{step}_neighborhood_scale": effect_shape,
-        f"{step}_neighborhood_standardized_effects": (3, *effect_shape),
-    }
-    # One neighborhood's effect is one event: the cohorts together, not a batch.
-    for name in ("scale", "standardized_effects"):
-        prior = prior_trace.nodes[f"{step}_neighborhood_{name}"]["fn"]
-        assert isinstance(prior, torch.distributions.Distribution)
-        assert prior.event_shape == effect_shape
-    # z sits in the step's plate over the J = 3 neighborhoods.
-    plates = prior_trace.nodes[f"{step}_neighborhood_standardized_effects"][
-        "cond_indep_stack"
-    ]
-    assert [(plate.name, plate.size) for plate in plates] == [
-        (f"{step}_neighborhoods", 3)
-    ]
 
-    conditioned_values = {
-        f"{step}_neighborhood_scale": torch.as_tensor(scale),
-        f"{step}_neighborhood_standardized_effects": torch.as_tensor(
-            standardized_effects
-        ),
-    }
-    trace = poutine.trace(
-        poutine.condition(pyro_function, data=conditioned_values)
-    ).get_trace()
-    # Each building's effect, σ z at its neighborhood: (n,) or (n, K - 1).
-    np.testing.assert_array_equal(
-        np.asarray(trace.nodes["_RETURN"]["value"]),
-        (scale * standardized_effects)[NEIGHBORHOOD_INDICES.numpy()],
+def test_drawn_gives_each_unseen_neighborhood_its_donors_effect() -> None:
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
     )
-    # The priors written out: σ ~ HalfNormal(0.5) and z ~ N(0, 1).
-    expected_log_prob = (
-        stats.halfnorm.logpdf(scale, scale=0.5).sum()
-        + stats.norm.logpdf(standardized_effects).sum()
+    # Two unseen neighborhoods, J and J + 1, the first on two rows. Their
+    # donors 3 and 0 differ from each other and from their own positions.
+    trace = _conditioned_trace(effect, [J, 1, J + 1, J], donors=[3, 0])
+
+    assert _returned_effects(trace) == pytest.approx(EFFECTS[[3, 1, 0, 3]], rel=1e-12)
+    # Each seen neighborhood equally likely.
+    donor_distribution = trace.nodes["unseen_neighborhood_donors"]["fn"]
+    assert isinstance(donor_distribution, torch.distributions.Categorical)
+    # (U, J): the plate repeats the uniform probabilities per unseen neighborhood.
+    assert donor_distribution.probs.numpy() == pytest.approx(np.full((2, J), 1 / J))
+
+
+def test_each_draw_reads_its_own_effects() -> None:
+    # Two draws of σ_u and z, as a vectorized flow would pass them: (2, 1)
+    # and (2, J). Indexing the last dimension (effects[..., index]) gives
+    # each draw its own effects; effects[index] would pick draws, not
+    # neighborhoods. Under "drawn" the donor line is indexed the same way.
+    scales = np.array([[0.3], [0.5]])  # (2, 1)
+    standardized_effects = np.stack(
+        (STANDARDIZED_EFFECTS, -2 * STANDARDIZED_EFFECTS)
+    )  # (2, J)
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
     )
-    assert float(trace.log_prob_sum()) == pytest.approx(expected_log_prob, rel=1e-12)
-
-
-@pytest.mark.parametrize(
-    ("step", "effect_shape", "standardized_effects"),
-    [
-        ("total", (), TOTAL_STANDARDIZED_EFFECTS[1]),  # z (J,)
-        ("probability", (2,), PROBABILITY_STANDARDIZED_EFFECTS[1]),  # z (J, K - 1)
-    ],
-    ids=["total", "probability"],
-)
-def test_pyro_effects_at_the_fixed_effects_level_samples_z_only_and_scales_it_by_1(
-    step: str, effect_shape: tuple[int, ...], standardized_effects: np.ndarray
-) -> None:
-    neighborhood_effect = _fitted_effect(step, level="fixed_effects")
-
-    def pyro_function() -> torch.Tensor:
-        return neighborhood_effect.pyro_effects(
-            NEIGHBORHOOD_INDICES, effect_shape=effect_shape
-        )
-
-    # No σ site: σ is the constant 1. z keeps its shape, event and plate.
-    prior_trace = poutine.trace(pyro_function).get_trace()
-    assert _sample_site_shapes(prior_trace) == {
-        f"{step}_neighborhood_standardized_effects": (3, *effect_shape)
-    }
-    site = prior_trace.nodes[f"{step}_neighborhood_standardized_effects"]
-    assert isinstance(site["fn"], torch.distributions.Distribution)
-    assert site["fn"].event_shape == effect_shape
-    assert [(plate.name, plate.size) for plate in site["cond_indep_stack"]] == [
-        (f"{step}_neighborhoods", 3)
-    ]
-
-    conditioned_values = {
-        f"{step}_neighborhood_standardized_effects": torch.as_tensor(
-            standardized_effects
-        )
-    }
-    trace = poutine.trace(
-        poutine.condition(pyro_function, data=conditioned_values)
-    ).get_trace()
-    # Each building's effect, 1 × z at its neighborhood: (n,) or (n, K - 1).
-    np.testing.assert_array_equal(
-        np.asarray(trace.nodes["_RETURN"]["value"]),
-        standardized_effects[NEIGHBORHOOD_INDICES.numpy()],
-    )
-    # The prior written out: z ~ N(0, 1²), and nothing else.
-    expected_log_prob = stats.norm.logpdf(standardized_effects, 0.0, 1.0).sum()
-    assert float(trace.log_prob_sum()) == pytest.approx(expected_log_prob, rel=1e-12)
-
-
-def test_predict_draws_at_the_fixed_effects_level_gives_z_itself() -> None:
-    # Draws of z only, as a fixed-effects fit holds them: reading σ would raise.
-    total = _fitted_effect("total", level="fixed_effects").predict_draws(
-        {"total_neighborhood_standardized_effects": TOTAL_STANDARDIZED_EFFECTS},
-        ["c", "b"],
-    )
-    probability = _fitted_effect("probability", level="fixed_effects").predict_draws(
-        {
-            "probability_neighborhood_standardized_effects": (
-                PROBABILITY_STANDARDIZED_EFFECTS
-            )
+    conditioned = poutine.condition(
+        effect,
+        data={
+            "neighborhood_scale": torch.tensor(scales),
+            "neighborhood_standardized_effects": torch.tensor(standardized_effects),
+            "unseen_neighborhood_donors": torch.tensor([2]),
         },
-        ["c", "b"],
     )
 
-    # Per draw: z of c (index 2), then of b (index 0); (D, n) and (D, n, K - 1).
-    np.testing.assert_array_equal(total, TOTAL_STANDARDIZED_EFFECTS[:, [2, 0]])
-    np.testing.assert_array_equal(
-        probability, PROBABILITY_STANDARDIZED_EFFECTS[:, [2, 0]]
-    )
+    # Rows in neighborhoods 3, J (unseen, donor 2), 0, J.
+    trace = poutine.trace(conditioned).get_trace(torch.tensor([3, J, 0, J]))
 
-
-def test_predict_draws_gives_a_seen_neighborhood_its_own_effect() -> None:
-    total = _fitted_effect("total").predict_draws(TOTAL_PARAMETER_DRAWS, ["c", "b"])
-    probability = _fitted_effect("probability").predict_draws(
-        PROBABILITY_PARAMETER_DRAWS, ["c", "b"]
-    )
-
-    # Per draw: σ z of c (index 2), then of b (index 0); (D, n) and (D, n, K - 1).
-    np.testing.assert_allclose(total, [[0.2, 0.5], [-1.2, 0.6]], rtol=1e-12)
-    np.testing.assert_allclose(
-        probability, PROBABILITY_NEIGHBORHOOD_EFFECTS[:, [2, 0]], rtol=1e-12
+    effects = scales * standardized_effects  # (2, J)
+    assert _returned_effects(trace) == pytest.approx(
+        effects[:, [3, 2, 0, 2]], rel=1e-12
     )
 
 
-def test_an_unseen_neighborhood_raises_by_default() -> None:
-    # A mistyped or recoded id must not silently get an effect.
-    with pytest.raises(ValueError, match=r"not seen at fit: \['d'\]"):
-        _fitted_effect().predict_draws(TOTAL_PARAMETER_DRAWS, ["b", "d"])
-
-
-def test_zero_gives_an_unseen_neighborhood_no_effect() -> None:
-    effect_draws = _fitted_effect(unseen_neighborhoods="zero").predict_draws(
-        TOTAL_PARAMETER_DRAWS, ["d", "b", "d"]
+def test_drawn_adds_no_donor_site_when_every_neighborhood_is_seen() -> None:
+    # As in training: a discrete site there would break the autoguide.
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
     )
 
-    np.testing.assert_allclose(
-        effect_draws, [[0.0, 0.5, 0.0], [0.0, 0.6, 0.0]], rtol=1e-12
-    )
+    trace = poutine.trace(effect).get_trace(torch.tensor([0, 3, 1]))
 
-
-def test_drawn_gives_an_unseen_neighborhood_a_donors_effect_per_draw() -> None:
-    neighborhood_effect = _fitted_effect(unseen_neighborhoods="drawn", random_state=0)
-
-    effect_draws = neighborhood_effect.predict_draws(
-        TOTAL_PARAMETER_DRAWS, ["e", "b", "d", "e"]
-    )  # (D, n)
-
-    np.testing.assert_allclose(
-        effect_draws[:, 0], _donor_effects("e", TOTAL_NEIGHBORHOOD_EFFECTS)
-    )
-    np.testing.assert_allclose(effect_draws[:, 1], [0.5, 0.6], rtol=1e-12)
-    np.testing.assert_allclose(
-        effect_draws[:, 2], _donor_effects("d", TOTAL_NEIGHBORHOOD_EFFECTS)
-    )
-    # Two buildings of one unseen neighborhood share its donors.
-    np.testing.assert_array_equal(effect_draws[:, 3], effect_draws[:, 0])
-    # A building's effect does not depend on the buildings predicted with it.
-    np.testing.assert_array_equal(
-        neighborhood_effect.predict_draws(TOTAL_PARAMETER_DRAWS, ["d"])[:, 0],
-        effect_draws[:, 2],
-    )
-    # The donors follow the setting's seed.
-    reseeded = _fitted_effect(
-        unseen_neighborhoods="drawn", random_state=3
-    ).predict_draws(TOTAL_PARAMETER_DRAWS, ["d"])
-    np.testing.assert_allclose(
-        reseeded[:, 0],
-        _donor_effects("d", TOTAL_NEIGHBORHOOD_EFFECTS, random_state=3),
-    )
-
-
-def test_drawn_without_a_seed_still_draws_from_the_seen_neighborhoods() -> None:
-    effect_draws = _fitted_effect(unseen_neighborhoods="drawn").predict_draws(
-        TOTAL_PARAMETER_DRAWS, ["d", "b", "d"]
-    )  # (D, n)
-
-    # Each draw's value is one of the seen neighborhoods' effects in that draw.
-    for draw in range(2):
-        assert effect_draws[draw, 0] in TOTAL_NEIGHBORHOOD_EFFECTS[draw]
-    # Two buildings of one unseen neighborhood still share their donors.
-    np.testing.assert_array_equal(effect_draws[:, 2], effect_draws[:, 0])
-
-
-def test_drawn_takes_a_missing_id_as_a_neighborhood_of_its_own() -> None:
-    neighborhood_ids = np.array(["d", None], dtype=object)
-
-    effect_draws = _fitted_effect(
-        unseen_neighborhoods="drawn", random_state=0
-    ).predict_draws(TOTAL_PARAMETER_DRAWS, neighborhood_ids)
-
-    np.testing.assert_allclose(
-        effect_draws[:, 0], _donor_effects("d", TOTAL_NEIGHBORHOOD_EFFECTS)
-    )
-    np.testing.assert_allclose(
-        effect_draws[:, 1], _donor_effects("nan", TOTAL_NEIGHBORHOOD_EFFECTS)
-    )
-
-
-def test_drawn_takes_one_donor_for_all_free_cohorts() -> None:
-    effect_draws = _fitted_effect(
-        "probability", unseen_neighborhoods="drawn", random_state=0
-    ).predict_draws(PROBABILITY_PARAMETER_DRAWS, ["d"])  # (D, n, K - 1)
-
-    np.testing.assert_allclose(
-        effect_draws[:, 0], _donor_effects("d", PROBABILITY_NEIGHBORHOOD_EFFECTS)
-    )
-
-
-def test_an_unknown_unseen_neighborhoods_rule_raises_at_fit() -> None:
-    # Not only at the first unseen neighborhood, possibly long after the fit.
-    with pytest.raises(ValueError, match="unknown unseen_neighborhoods rule"):
-        _fitted_effect(unseen_neighborhoods="mean")
+    assert "unseen_neighborhood_donors" not in trace.nodes

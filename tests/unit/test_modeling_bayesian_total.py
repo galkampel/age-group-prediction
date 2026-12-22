@@ -1,16 +1,19 @@
-"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, its checks, and the shapes of its draws."""
+"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect, and the shapes of its draws."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats
 
 # The project before torch and Pyro: it loads LightGBM first and sets float64.
 # isort: off
-from age_group_prediction.modeling.bayesian import BayesianTotalModel, TotalPriors
+from age_group_prediction.modeling.bayesian import (
+    BayesianTotalModel,
+    NeighborhoodEffect,
+    TotalPriors,
+)
 
 import torch
 from pyro import poutine
@@ -23,6 +26,14 @@ N_ROWS = 100
 FEATURES = RNG.normal(size=(N_ROWS, 3))
 APARTMENTS = RNG.integers(4, 60, size=N_ROWS).astype(float)
 TOTALS = RNG.poisson(0.8 * APARTMENTS).astype(float)
+# Ids not in index order: the indices follow their first appearance.
+NEIGHBORHOOD_IDS = RNG.choice(["N_40", "N_10", "N_30", "N_20"], size=N_ROWS)
+# The scipy side reads u by id in this order, independently of the effect.
+SEEN_NEIGHBORHOOD_IDS = pd.unique(NEIGHBORHOOD_IDS)
+N_NEIGHBORHOODS = len(SEEN_NEIGHBORHOOD_IDS)
+NEIGHBORHOOD_INDICES = NeighborhoodEffect(NEIGHBORHOOD_IDS).create_neighborhood_indices(
+    NEIGHBORHOOD_IDS
+)
 
 # Hand-set parameter values, none 0, and the intercept away from its prior
 # center, so a dropped term or a dropped center changes the log density.
@@ -30,15 +41,21 @@ INTERCEPT = -0.2
 COEFFICIENTS = np.array([0.1, -0.05, 0.2])
 LOG_INVERSE_DISPERSION = 2.8
 SIZE_COEFFICIENT = 0.3
+# σ_u not 1 and every z different, so a building reading another
+# neighborhood's effect changes the log density.
+NEIGHBORHOOD_SCALE = 0.15
+STANDARDIZED_EFFECTS = np.array([0.4, -0.9, 1.3, -0.2])
 INTERCEPT_PRIOR_CENTER = -0.17
 # θ's center: the training rows' mean of log A_b, as the caller computes it.
 LOG_EXPOSURE_CENTER = float(np.log(APARTMENTS).mean())
-# θ is ignored by a model without the size term.
+# θ, σ_u and z are ignored by a model without the size term or the effect.
 PARAMETERS = {
     "intercept": torch.tensor(INTERCEPT),
     "coefficients": torch.tensor(COEFFICIENTS),
     "log_inverse_dispersion": torch.tensor(LOG_INVERSE_DISPERSION),
     "size_coefficient": torch.tensor(SIZE_COEFFICIENT),
+    "neighborhood_scale": torch.tensor(NEIGHBORHOOD_SCALE),
+    "neighborhood_standardized_effects": torch.tensor(STANDARDIZED_EFFECTS),
 }
 N_DRAWS = 20
 
@@ -65,11 +82,20 @@ def _pyro_log_density(
     n_buildings: int | None = None,
     log_exposure_shift: float = 0.0,
 ) -> float:
-    """The model's log density at ``PARAMETERS`` on the observed totals, from its trace."""
+    """The model's log density at ``PARAMETERS`` on the observed totals, from its trace.
+
+    The rows' neighborhood indices are passed when the model has the effect.
+    """
+    neighborhood_indices = (
+        None
+        if model.neighborhood_effect is None
+        else torch.tensor(NEIGHBORHOOD_INDICES)
+    )
     conditioned = poutine.condition(model, data=PARAMETERS)
     trace = poutine.trace(conditioned).get_trace(
         *_tensors(with_exposure=with_exposure, log_exposure_shift=log_exposure_shift),
         n_buildings=n_buildings,
+        neighborhood_indices=neighborhood_indices,
     )
     return float(trace.log_prob_sum())
 
@@ -99,14 +125,35 @@ def _scipy_log_priors(
     return float(log_priors)
 
 
+def _scipy_neighborhood_log_priors(scale_prior_width: float = 0.5) -> float:
+    """§3's σ_u ~ HalfNormal(0.5) and z_j ~ N(0, 1) at the hand-set values."""
+    return float(
+        stats.halfnorm.logpdf(NEIGHBORHOOD_SCALE, scale=scale_prior_width)
+        + stats.norm.logpdf(STANDARDIZED_EFFECTS).sum()
+    )
+
+
+def _scipy_neighborhood_effects() -> np.ndarray:
+    """Each building's u_j[b] = σ_u z_j, read by its neighborhood id: (n_rows,)."""
+    effect_by_id = dict(
+        zip(SEEN_NEIGHBORHOOD_IDS, NEIGHBORHOOD_SCALE * STANDARDIZED_EFFECTS)
+    )
+    return np.array([effect_by_id[id_] for id_ in NEIGHBORHOOD_IDS])
+
+
 def _scipy_log_likelihood(
-    log_exposure: np.ndarray | float, log_exposure_center: float | None = None
+    log_exposure: np.ndarray | float,
+    log_exposure_center: float | None = None,
+    neighborhood_effects: np.ndarray | float = 0.0,
 ) -> float:
     """§3's NB2 likelihood of the totals at the hand-set values.
 
     ``log_exposure_center``: with it, log μ_b gains θ (log A_b - center); None, no θ.
+    ``neighborhood_effects``: each building's u_j[b], added to log μ_b.
     """
-    log_mean = log_exposure + INTERCEPT + FEATURES @ COEFFICIENTS  # (n_rows,)
+    log_mean = (
+        log_exposure + INTERCEPT + FEATURES @ COEFFICIENTS + neighborhood_effects
+    )  # (n_rows,)
     if log_exposure_center is not None:
         log_mean = log_mean + SIZE_COEFFICIENT * (log_exposure - log_exposure_center)
     mean = np.exp(log_mean)  # μ_b
@@ -160,6 +207,33 @@ def test_the_size_term_is_centered_on_the_training_mean_not_the_rows_own() -> No
     )
 
 
+@pytest.mark.parametrize(
+    "n_buildings, likelihood_scale", [(None, 1), (400, 4)], ids=["all rows", "batch"]
+)
+def test_the_neighborhood_effect_equals_section_3_written_with_scipy(
+    n_buildings: int | None, likelihood_scale: int
+) -> None:
+    # Each building reads its own neighborhood's effect. As a batch of 400
+    # buildings the likelihood counts 4 times, every prior once: σ_u and z too.
+    model = BayesianTotalModel(
+        3,
+        INTERCEPT_PRIOR_CENTER,
+        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS),
+    )
+
+    expected = (
+        _scipy_log_priors()
+        + _scipy_neighborhood_log_priors()
+        + likelihood_scale
+        * _scipy_log_likelihood(
+            np.log(APARTMENTS), neighborhood_effects=_scipy_neighborhood_effects()
+        )
+    )
+    assert _pyro_log_density(model, n_buildings=n_buildings) == pytest.approx(
+        expected, rel=1e-10
+    )
+
+
 def test_the_prior_numbers_reach_the_log_density() -> None:
     priors = TotalPriors(
         intercept_width=1.0,
@@ -169,11 +243,21 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
         size_coefficient_width=0.9,
     )
     model = BayesianTotalModel(
-        3, INTERCEPT_PRIOR_CENTER, priors, log_exposure_center=LOG_EXPOSURE_CENTER
+        3,
+        INTERCEPT_PRIOR_CENTER,
+        priors,
+        log_exposure_center=LOG_EXPOSURE_CENTER,
+        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS, scale_prior_width=0.8),
     )
 
-    expected = _scipy_log_priors(1.0, 0.5, 2.0, 0.7, 0.9) + _scipy_log_likelihood(
-        np.log(APARTMENTS), LOG_EXPOSURE_CENTER
+    expected = (
+        _scipy_log_priors(1.0, 0.5, 2.0, 0.7, 0.9)
+        + _scipy_neighborhood_log_priors(0.8)
+        + _scipy_log_likelihood(
+            np.log(APARTMENTS),
+            LOG_EXPOSURE_CENTER,
+            neighborhood_effects=_scipy_neighborhood_effects(),
+        )
     )
     assert _pyro_log_density(model) == pytest.approx(expected, rel=1e-10)
 
@@ -186,17 +270,6 @@ def test_without_a_center_the_model_has_no_size_coefficient() -> None:
     assert "size_coefficient" not in trace.nodes
 
 
-def test_the_size_term_wants_the_exposure() -> None:
-    # Without an exposure log A_b is all 0: θ would multiply a constant and
-    # trade off with β0 silently.
-    model = BayesianTotalModel(
-        3, INTERCEPT_PRIOR_CENTER, log_exposure_center=LOG_EXPOSURE_CENTER
-    )
-
-    with pytest.raises(ValueError, match="the size coefficient needs the exposure"):
-        model(*_tensors(with_exposure=False))
-
-
 def test_a_minibatch_counts_its_likelihood_for_all_the_training_buildings() -> None:
     # The 100 rows as a batch of 400 buildings: the likelihood counts 4
     # times, the priors once, so each step estimates the full-data ELBO.
@@ -206,7 +279,7 @@ def test_a_minibatch_counts_its_likelihood_for_all_the_training_buildings() -> N
     assert _pyro_log_density(model, n_buildings=400) == pytest.approx(
         expected, rel=1e-10
     )
-    # As many buildings as rows: a scale of 1, allowed.
+    # As many buildings as rows: a scale of 1.
     assert _pyro_log_density(model, n_buildings=N_ROWS) == pytest.approx(
         _pyro_log_density(model), rel=1e-12
     )
@@ -224,46 +297,6 @@ def test_the_intercept_center_is_the_log_of_the_rows_children_per_apartment(
     assert BayesianTotalModel.intercept_center(TOTALS, exposure) == pytest.approx(
         np.log(TOTALS.sum() / apartments), rel=1e-12
     )
-
-
-def test_forward_wants_x_with_one_column_per_coefficient() -> None:
-    # (X * coefficients).sum(-1) would broadcast one column, or a single row
-    # of 3 values, against the three coefficients silently.
-    model = BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER)
-    X, log_exposure, totals = _tensors()
-
-    with pytest.raises(ValueError, match=r"X must be \(n_rows, 3\)"):
-        model(X[:, :1], log_exposure, totals)
-    with pytest.raises(ValueError, match=r"X must be \(n_rows, 3\)"):
-        model(X[0], log_exposure[:3], totals[:3])
-
-
-@pytest.mark.parametrize("name", ["log_exposure", "totals"])
-@pytest.mark.parametrize(
-    "reshape",
-    [lambda v: v[:, None], lambda v: v[:1], lambda v: v[:-1]],
-    ids=["a column", "a single value", "one short"],
-)
-def test_forward_wants_one_value_per_row(
-    name: str, reshape: Callable[[torch.Tensor], torch.Tensor]
-) -> None:
-    # A column or a single value would broadcast silently; one short raises
-    # later and less clearly.
-    model = BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER)
-    X, log_exposure, totals = _tensors()
-    arguments = {"log_exposure": log_exposure, "totals": totals}
-    arguments[name] = reshape(arguments[name])
-
-    with pytest.raises(ValueError, match=f"{name} must hold one value per row"):
-        model(X, **arguments)
-
-
-def test_forward_wants_n_buildings_no_fewer_than_the_rows() -> None:
-    # E.g. the training count passed when predicting more rows.
-    model = BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER)
-
-    with pytest.raises(ValueError, match="cannot be fewer than the 100 rows"):
-        model(*_tensors(), n_buildings=50)
 
 
 def test_forward_returns_the_totals() -> None:
@@ -324,3 +357,74 @@ def test_parameter_draws_fed_back_reach_the_model_and_give_one_total_per_row(
     fed_back = Predictive(model, posterior_samples=parameter_draws)(X, log_exposure)
 
     assert fed_back["total"].shape == (N_DRAWS, n_rows)
+
+
+def test_prior_draws_with_the_effect_have_one_effect_per_neighborhood() -> None:
+    model = BayesianTotalModel(
+        3,
+        INTERCEPT_PRIOR_CENTER,
+        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS),
+    )
+    X, log_exposure, _ = _tensors()
+
+    draws = Predictive(model, num_samples=N_DRAWS)(
+        X, log_exposure, neighborhood_indices=torch.tensor(NEIGHBORHOOD_INDICES)
+    )
+
+    # σ_u outside every plate: a size-1 dimension. z in the neighborhoods'
+    # plate: one per neighborhood (as an event it would be (N_DRAWS, 1, J)).
+    assert draws["neighborhood_scale"].shape == (N_DRAWS, 1)
+    assert draws["neighborhood_standardized_effects"].shape == (
+        N_DRAWS,
+        N_NEIGHBORHOODS,
+    )
+    assert draws["total"].shape == (N_DRAWS, N_ROWS)
+
+
+# Seen rows mixed with two unseen neighborhoods, J and J + 1, the first on two rows.
+NEW_ROWS_NEIGHBORHOOD_INDICES = [
+    2,
+    N_NEIGHBORHOODS,
+    N_NEIGHBORHOODS + 1,
+    N_NEIGHBORHOODS,
+    0,
+    N_NEIGHBORHOODS + 1,
+    3,
+]
+
+
+@pytest.mark.parametrize(
+    "neighborhood_indices, n_unseen",
+    [(NEIGHBORHOOD_INDICES.tolist(), 0), (NEW_ROWS_NEIGHBORHOOD_INDICES, 2)],
+    ids=["same rows", "new rows with unseen neighborhoods"],
+)
+def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
+    neighborhood_indices: list[int], n_unseen: int
+) -> None:
+    # Fed back, σ_u reaches the model as (1,) and z as (J,). An unseen
+    # neighborhood takes a fresh donor per draw: the draws do not hold one.
+    model = BayesianTotalModel(
+        3,
+        INTERCEPT_PRIOR_CENTER,
+        neighborhood_effect=NeighborhoodEffect(
+            NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
+        ),
+    )
+    X, log_exposure, _ = _tensors()
+    draws = Predictive(model, num_samples=N_DRAWS)(
+        X, log_exposure, neighborhood_indices=torch.tensor(NEIGHBORHOOD_INDICES)
+    )
+    parameter_draws = {name: value for name, value in draws.items() if name != "total"}
+    n_rows = len(neighborhood_indices)
+    X, log_exposure, _ = _tensors(n_rows)
+
+    fed_back = Predictive(model, posterior_samples=parameter_draws)(
+        X, log_exposure, neighborhood_indices=torch.tensor(neighborhood_indices)
+    )
+
+    assert fed_back["total"].shape == (N_DRAWS, n_rows)
+    # A donor per draw and unseen neighborhood; none when every one is seen.
+    if n_unseen:
+        assert fed_back["unseen_neighborhood_donors"].shape == (N_DRAWS, n_unseen)
+    else:
+        assert "unseen_neighborhood_donors" not in fed_back

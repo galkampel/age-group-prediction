@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 import numpy as np
 import pytest
 from scipy import stats
@@ -134,7 +132,7 @@ def test_a_minibatch_counts_its_likelihood_for_all_the_training_buildings() -> N
     assert _pyro_log_density(model, n_buildings=400) == pytest.approx(
         expected, rel=1e-10
     )
-    # As many buildings as rows: a scale of 1, allowed.
+    # As many buildings as rows: a scale of 1.
     assert _pyro_log_density(model, n_buildings=N_ROWS) == pytest.approx(
         _pyro_log_density(model), rel=1e-12
     )
@@ -171,41 +169,6 @@ def test_a_reference_index_outside_the_cohorts_raises(reference_index: int) -> N
         _model(reference_index)
     with pytest.raises(ValueError, match="reference_index must be a position"):
         BayesianCohortProbabilityModel.intercept_centers(COHORT_COUNTS, reference_index)
-
-
-def test_forward_wants_x_with_one_column_per_feature() -> None:
-    # The broadcast-safe product would spread one column, or a single row of
-    # 4 values, over the coefficients silently.
-    model = _model()
-    X, cohort_counts = _tensors()
-
-    with pytest.raises(ValueError, match=r"X must be \(n_rows, 4\)"):
-        model(X[:, :1], cohort_counts)
-    with pytest.raises(ValueError, match=r"X must be \(n_rows, 4\)"):
-        model(X[0], cohort_counts[:4])
-
-
-@pytest.mark.parametrize(
-    "reshape",
-    [lambda c: c[:, :2], lambda c: c[:, 0], lambda c: c[:-1]],
-    ids=["a cohort short", "a vector", "one row short"],
-)
-def test_forward_wants_one_row_of_counts_per_row_of_x(
-    reshape: Callable[[torch.Tensor], torch.Tensor],
-) -> None:
-    model = _model()
-    X, cohort_counts = _tensors()
-
-    with pytest.raises(
-        ValueError, match=r"cohort_counts must be \(n_rows, n_cohorts\)"
-    ):
-        model(X, reshape(cohort_counts))
-
-
-def test_forward_wants_n_buildings_no_fewer_than_the_rows() -> None:
-    # E.g. the training count passed when predicting more rows.
-    with pytest.raises(ValueError, match="cannot be fewer than the 100 rows"):
-        _model()(*_tensors(), n_buildings=50)
 
 
 def test_forward_returns_and_records_each_buildings_shares() -> None:

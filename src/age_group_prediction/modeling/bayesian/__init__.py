@@ -1,7 +1,8 @@
 """Model 3's Bayesian parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
 
 The total and the probability step are Pyro models (``PyroModule``), trained
-apart; the caller makes their tensors.
+apart; the caller makes their tensors. The neighborhood effect is a Pyro
+sub-module a step may hold.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the

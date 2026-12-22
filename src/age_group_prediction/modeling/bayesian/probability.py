@@ -122,7 +122,8 @@ class BayesianCohortProbabilityModel(PyroModule):
         ``X`` is (n_rows, n_features), ``cohort_counts`` (n_rows, n_cohorts).
         ``n_buildings``: the number of training buildings when ``X`` is a
         minibatch of them; None (always at prediction) when ``X`` is all the
-        rows.
+        rows. No input is checked here: Model 3 checks the data once, where it
+        makes the tensors (M101).
 
         The shares p_b, (n_rows, n_cohorts), are the site ``shares``, which
         adds nothing to the density. Without counts there is no
@@ -140,27 +141,7 @@ class BayesianCohortProbabilityModel(PyroModule):
         """
         n_rows = len(X)
         n_free_cohorts = len(self.intercept_prior_centers)
-        n_cohorts = n_free_cohorts + 1
-        # The broadcast-safe product would spread one column over every
-        # coefficient silently.
-        if X.ndim != 2 or X.shape[1] != self.n_features:
-            raise ValueError(
-                f"X must be (n_rows, {self.n_features}), one column per "
-                f"coefficient; got {tuple(X.shape)}"
-            )
-        if cohort_counts is not None and cohort_counts.shape != (n_rows, n_cohorts):
-            raise ValueError(
-                f"cohort_counts must be (n_rows, n_cohorts) = ({n_rows}, {n_cohorts}); "
-                f"got {tuple(cohort_counts.shape)}"
-            )
-        if n_buildings is None:
-            n_buildings = n_rows
-        elif n_buildings < n_rows:
-            # Pyro's own message would blame a model and guide mismatch.
-            raise ValueError(
-                f"n_buildings, all the training buildings, cannot be fewer than the "
-                f"{n_rows} rows of X; got {n_buildings} (pass it only in training)"
-            )
+        n_buildings = n_rows if n_buildings is None else n_buildings
         intercepts = pyro.sample(
             "intercepts",  # (n_cohorts - 1,): γ0_k
             # One vector parameter: an event, not a plate.

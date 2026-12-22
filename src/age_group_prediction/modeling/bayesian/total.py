@@ -16,6 +16,8 @@ import torch
 from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
+from .neighborhood_effect import NeighborhoodEffect
+
 __all__ = ["BayesianTotalModel", "TotalPriors"]
 
 
@@ -45,7 +47,7 @@ DEFAULT_TOTAL_PRIORS = TotalPriors()
 
 
 class BayesianTotalModel(PyroModule):
-    """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ`` and ``C_b ~ NB2(μ_b, δ)``.
+    """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ [+ u_j[b]]`` and ``C_b ~ NB2(μ_b, δ)``.
 
     ``Var(C_b) = μ_b (1 + δ μ_b)``: δ is what a whole building shares beyond
     counting noise. Without an exposure the caller passes ``log A_b = 0``:
@@ -55,8 +57,11 @@ class BayesianTotalModel(PyroModule):
     ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
     ``1 + θ``, and θ = 0 is children proportional to apartments. The center
     is the training rows' mean of ``log A_b``, computed by the caller; None
-    means no θ. θ needs the exposure: with ``log A_b`` all 0 (the "no
-    exposure" input), ``forward`` raises.
+    means no θ.
+
+    With ``neighborhood_effect``, ``log μ_b`` gains the building's
+    neighborhood effect ``u_j[b] = σ_u z_j[b]``, and ``forward`` takes each
+    building's ``neighborhood_indices``; None means neighborhoods are ignored.
 
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
@@ -69,12 +74,14 @@ class BayesianTotalModel(PyroModule):
         intercept_prior_center: float,
         priors: TotalPriors = DEFAULT_TOTAL_PRIORS,
         log_exposure_center: float | None = None,
+        neighborhood_effect: NeighborhoodEffect | None = None,
     ) -> None:
         super().__init__()
         self.n_features = n_features
         self.intercept_prior_center = intercept_prior_center
         self.priors = priors
         self.log_exposure_center = log_exposure_center
+        self.neighborhood_effect = neighborhood_effect
 
     @staticmethod
     def intercept_center(totals: ArrayLike, exposure: ArrayLike | None = None) -> float:
@@ -96,49 +103,26 @@ class BayesianTotalModel(PyroModule):
         log_exposure: torch.Tensor,
         totals: torch.Tensor | None = None,
         n_buildings: int | None = None,
+        neighborhood_indices: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """The priors and the NB2 likelihood; observed on ``totals``, or drawing them when None.
 
-        ``X`` is (n_rows, n_features), ``log_exposure`` and ``totals``
-        (n_rows,). ``n_buildings``: the number of training buildings when ``X``
-        is a minibatch of them; None (always at prediction) when ``X`` is all
-        the rows.
+        ``X`` is (n_rows, n_features), ``log_exposure``, ``totals`` and
+        ``neighborhood_indices`` (n_rows,). ``n_buildings``: the number of
+        training buildings when ``X`` is a minibatch of them; None (always at
+        prediction) when ``X`` is all the rows. ``neighborhood_indices``: each
+        row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
+        when the model has a neighborhood effect.
+
+        No input is checked here: Model 3 checks the data once, where it
+        makes the tensors (M101).
 
         Every parameter is sampled here, outside the buildings' plate, and may
         carry a leading draw dimension (Predictive gives β as (1, n_features)):
         hence ``(X * coefficients).sum(-1)``, not ``X @ coefficients``.
         """
         n_rows = len(X)
-        # (X * coefficients).sum(-1) would broadcast one column, or a single
-        # row, against every coefficient silently, where X @ coefficients raised.
-        if X.ndim != 2 or X.shape[1] != self.n_features:
-            raise ValueError(
-                f"X must be (n_rows, {self.n_features}), one column per "
-                f"coefficient; got {tuple(X.shape)}"
-            )
-        # A single value or an (n, 1) column would broadcast silently, the
-        # column into an (n, n) log density.
-        for name, values in (("log_exposure", log_exposure), ("totals", totals)):
-            if values is not None and values.shape != (n_rows,):
-                raise ValueError(
-                    f"{name} must hold one value per row of X, shape ({n_rows},); "
-                    f"got {tuple(values.shape)}"
-                )
-        # All 0 is the "no exposure" input: θ would multiply a constant and
-        # trade off with β0 silently. (Rows of 1-apartment buildings only,
-        # log 1 = 0, raise too.)
-        if self.log_exposure_center is not None and not log_exposure.any():
-            raise ValueError(
-                "the size coefficient needs the exposure: log_exposure is all 0"
-            )
-        if n_buildings is None:
-            n_buildings = n_rows
-        elif n_buildings < n_rows:
-            # Pyro's own message would blame a model and guide mismatch.
-            raise ValueError(
-                f"n_buildings, all the training buildings, cannot be fewer than the "
-                f"{n_rows} rows of X; got {n_buildings} (pass it only in training)"
-            )
+        n_buildings = n_rows if n_buildings is None else n_buildings
         intercept = pyro.sample(
             "intercept",
             dist.Normal(self.intercept_prior_center, self.priors.intercept_width),
@@ -169,6 +153,10 @@ class BayesianTotalModel(PyroModule):
             log_mean = log_mean + size_coefficient * (
                 log_exposure - self.log_exposure_center
             )
+        if self.neighborhood_effect is not None:
+            # Each building's u_j[b], (n_rows,). Sampled outside the buildings'
+            # plate: on a minibatch σ_u and z count once, as the other priors.
+            log_mean = log_mean + self.neighborhood_effect(neighborhood_indices)
         # The buildings are independent given the parameters: a plate. On a
         # minibatch of n_rows of n_buildings, it counts the batch's likelihood
         # n_buildings / n_rows times (the priors once), so each step estimates
