@@ -309,20 +309,6 @@ def test_a_minibatch_counts_its_likelihood_for_all_the_training_buildings() -> N
     )
 
 
-@pytest.mark.parametrize("with_exposure", [True, False], ids=["exposure", "none"])
-def test_the_intercept_center_is_the_log_of_the_rows_children_per_apartment(
-    with_exposure: bool,
-) -> None:
-    exposure = APARTMENTS if with_exposure else None
-
-    # Without an exposure every building counts as 1 apartment: the log of
-    # the mean total per row.
-    apartments = APARTMENTS.sum() if with_exposure else N_ROWS
-    assert BayesianTotalModel.intercept_center(TOTALS, exposure) == pytest.approx(
-        np.log(TOTALS.sum() / apartments), rel=1e-12
-    )
-
-
 def test_forward_returns_the_totals() -> None:
     model = BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER)
 

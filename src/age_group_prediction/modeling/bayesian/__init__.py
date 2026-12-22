@@ -1,8 +1,10 @@
-"""Model 3's Bayesian parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
+"""The Bayesian total-times-probability model's parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
 
 The total and the probability step are Pyro models (``PyroModule``), trained
-apart; the caller makes their tensors. The neighborhood effect is a Pyro
-sub-module a step may hold.
+apart. The neighborhood effect is a Pyro sub-module a step may hold.
+``BayesianTotalTimesProbabilityModel`` holds both steps: its
+``create_step_inputs`` and ``create_log_exposure`` make their tensors from X,
+and its ``sample_draws`` chains their draws into count draws.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -20,6 +22,7 @@ Only the seed is set per fit, where the training is.
 import lightgbm  # noqa: F401  # must come before torch: see the docstring
 import torch
 
+from .model import BayesianTotalTimesProbabilityModel, TotalTimesProbabilityDraws
 from .neighborhood_effect import NeighborhoodEffect
 from .probability import BayesianCohortProbabilityModel, ProbabilityPriors
 from .total import BayesianTotalModel, TotalPriors
@@ -30,7 +33,9 @@ torch.set_default_dtype(torch.float64)
 __all__ = [
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
+    "BayesianTotalTimesProbabilityModel",
     "NeighborhoodEffect",
     "ProbabilityPriors",
     "TotalPriors",
+    "TotalTimesProbabilityDraws",
 ]

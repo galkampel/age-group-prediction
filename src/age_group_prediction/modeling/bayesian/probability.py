@@ -1,19 +1,17 @@
-"""Model 3's probability step: how a building's children divide into cohorts, a Dirichlet-multinomial, as a Pyro model.
+"""The probability step: how a building's children divide into cohorts, a Dirichlet-multinomial, as a Pyro model.
 
-The equations and the priors are written out in docs/MODEL3_PLAN.md §3. The
-caller transforms the features and makes the tensors; the model takes them
-ready.
+The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
+``BayesianTotalTimesProbabilityModel``'s ``create_step_inputs`` makes the
+tensors; the model takes them ready.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 import pyro
 import pyro.distributions as dist
 import torch
-from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
 from .neighborhood_effect import NeighborhoodEffect
@@ -69,7 +67,8 @@ class BayesianCohortProbabilityModel(PyroModule):
     ``n_features`` is the number of columns of the transformed features;
     ``intercept_prior_centers`` are γ0's prior centers, one per free cohort
     in the count columns' order, from the training rows
-    (``intercept_centers``); ``reference_index`` is the reference cohort's
+    (``BayesianTotalTimesProbabilityModel.intercept_centers``);
+    ``reference_index`` is the reference cohort's
     position among the count columns (elementary, M60). The counts go in and
     the shares come out in the columns' own order.
     """
@@ -107,32 +106,6 @@ class BayesianCohortProbabilityModel(PyroModule):
         self.priors = priors
         self.neighborhood_effect = neighborhood_effect
 
-    @staticmethod
-    def intercept_centers(
-        cohort_counts: ArrayLike, reference_index: int
-    ) -> tuple[float, ...]:
-        """γ0's prior centers: log(n_k / n_ref), each free cohort's children against the reference's.
-
-        ``cohort_counts`` is (n_rows, n_cohorts); the centers come in the columns'
-        order, the reference left out.
-        """
-        children = np.asarray(cohort_counts, dtype=float).sum(
-            axis=0
-        )  # n_k, (n_cohorts,)
-        # numpy would take -1 as the last column silently.
-        if not 0 <= reference_index < len(children):
-            raise ValueError(
-                f"reference_index must be a position among the {len(children)} "
-                f"columns of cohort_counts; got {reference_index}"
-            )
-        # A cohort without a child would have a center of log 0.
-        if (children == 0).any():
-            raise ValueError(
-                f"every cohort needs a child; children per cohort: {children.tolist()}"
-            )
-        free_children = np.delete(children, reference_index)
-        return tuple(np.log(free_children / children[reference_index]).tolist())
-
     def forward(
         self,
         X: torch.Tensor,
@@ -147,15 +120,16 @@ class BayesianCohortProbabilityModel(PyroModule):
         training buildings when ``X`` is a minibatch of them; None (always at
         prediction) when ``X`` is all the rows. ``neighborhood_indices``: each
         row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
-        when the model has a neighborhood effect. No input is checked here:
-        Model 3 checks the data once, where it makes the tensors (M101).
+        when the model has a neighborhood effect. No input is checked here
+        (M101): ``create_step_inputs`` checks X's width, where it makes the
+        tensors.
 
         The shares p_b, (n_rows, n_cohorts), are the site ``shares``, which
         adds nothing to the density. Without counts there is no
         ``cohort_counts`` site: a DM cannot draw counts when the totals differ
-        per row, so the caller splits drawn totals itself. With counts,
-        ``Predictive`` also returns the observed ``cohort_counts`` as they
-        are. Leave ``shares`` out of draws fed back through
+        per row, so ``BayesianTotalTimesProbabilityModel.sample_draws``
+        splits drawn totals. With counts, ``Predictive`` also returns the
+        observed ``cohort_counts`` as they are. Leave ``shares`` out of draws fed back through
         ``Predictive(posterior_samples=...)``: with it in, ``Predictive``
         returns nothing, without an error.
 

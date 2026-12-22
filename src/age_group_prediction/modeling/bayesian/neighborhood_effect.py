@@ -1,4 +1,4 @@
-"""The neighborhood effect, a Pyro sub-module that a step of Model 3 adds to its linear predictor.
+"""The neighborhood effect, a Pyro sub-module that a step of the Bayesian total-times-probability model adds to its linear predictor.
 
 A neighborhood's effect is ``u_j = scale × z_j``, with ``z_j ~ N(0, 1)`` the
 neighborhood's standardized effect, at one of two levels:

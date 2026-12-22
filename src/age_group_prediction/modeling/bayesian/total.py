@@ -1,19 +1,17 @@
-"""Model 3's total: how many children a building has, an NB2 count, as a Pyro model.
+"""The total: how many children a building has, an NB2 count, as a Pyro model.
 
-The equations and the priors are written out in docs/MODEL3_PLAN.md §3. The
-caller transforms the features and makes the tensors; the model takes them
-ready.
+The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
+``BayesianTotalTimesProbabilityModel``'s ``create_step_inputs`` and
+``create_log_exposure`` make the tensors; the model takes them ready.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-import numpy as np
 import pyro
 import pyro.distributions as dist
 import torch
-from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
 from .neighborhood_effect import NeighborhoodEffect
@@ -50,8 +48,9 @@ class BayesianTotalModel(PyroModule):
     """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ [+ u_j[b]]`` and ``C_b ~ NB2(μ_b, δ)``.
 
     ``Var(C_b) = μ_b (1 + δ μ_b)``: δ is what a whole building shares beyond
-    counting noise. Without an exposure the caller passes ``log A_b = 0``:
-    every building counts as 1 apartment, so the offset drops out.
+    counting noise. Without an exposure ``log A_b = 0`` (the complete
+    model's ``exposure_column=None``): every building counts as 1 apartment, so the
+    offset drops out.
 
     With ``log_exposure_center``, ``log μ_b`` gains the size term
     ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
@@ -67,7 +66,8 @@ class BayesianTotalModel(PyroModule):
 
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
-    the training rows (``intercept_center``).
+    the training rows
+    (``BayesianTotalTimesProbabilityModel.intercept_center``).
     """
 
     def __init__(
@@ -96,20 +96,6 @@ class BayesianTotalModel(PyroModule):
         self.log_exposure_center = log_exposure_center
         self.neighborhood_effect = neighborhood_effect
 
-    @staticmethod
-    def intercept_center(totals: ArrayLike, exposure: ArrayLike | None = None) -> float:
-        """β0's prior center: the log of the rows' children per apartment, log(Σ C_b / Σ A_b).
-
-        Without an exposure every building counts as 1 apartment: the log of
-        the mean total per row. −inf, with numpy's divide warning, if every
-        total is 0.
-        """
-        totals = np.asarray(totals, dtype=float)
-        apartments = (
-            len(totals) if exposure is None else np.asarray(exposure, dtype=float).sum()
-        )
-        return float(np.log(totals.sum() / apartments))
-
     def forward(
         self,
         X: torch.Tensor,
@@ -127,8 +113,8 @@ class BayesianTotalModel(PyroModule):
         row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
         when the model has a neighborhood effect.
 
-        No input is checked here: Model 3 checks the data once, where it
-        makes the tensors (M101).
+        No input is checked here (M101): ``create_step_inputs`` checks X's
+        width, where it makes the tensors.
 
         Every parameter is sampled here, outside the buildings' plate, and may
         carry a leading draw dimension (Predictive gives β as (1, n_features)):

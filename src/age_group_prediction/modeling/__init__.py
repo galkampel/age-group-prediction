@@ -2,8 +2,9 @@
 
 Each model subclasses :class:`BaseAgeGroupModel`: settings in the constructor,
 ``fit(X, y, exposure=None)`` and ``predict(X, exposure=None)``; a caller
-scores the predictions with :mod:`~age_group_prediction.scoring`. This
-package replaces
+scores the predictions with :mod:`~age_group_prediction.scoring`. The
+Bayesian classes (:mod:`.bayesian`) do not subclass it: they give draws,
+not a point prediction (M63). This package replaces
 ``models/`` and ``modeling_config``, which are deleted once every model is
 rebuilt here.
 """
@@ -12,9 +13,11 @@ from .base import BaseAgeGroupModel
 from .bayesian import (
     BayesianCohortProbabilityModel,
     BayesianTotalModel,
+    BayesianTotalTimesProbabilityModel,
     NeighborhoodEffect,
     ProbabilityPriors,
     TotalPriors,
+    TotalTimesProbabilityDraws,
 )
 from .cohort_probability import (
     CalibrationMethod,
@@ -31,6 +34,7 @@ __all__ = [
     "BaseAgeGroupModel",
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
+    "BayesianTotalTimesProbabilityModel",
     "CalibrationMethod",
     "Classifier",
     "CohortModels",
@@ -44,5 +48,6 @@ __all__ = [
     "Regressor",
     "ReplicationMethod",
     "TotalPriors",
+    "TotalTimesProbabilityDraws",
     "TotalTimesProbabilityModel",
 ]

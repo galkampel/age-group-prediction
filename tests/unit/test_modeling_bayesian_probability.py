@@ -272,37 +272,11 @@ def test_a_minibatch_counts_its_likelihood_for_all_the_training_buildings() -> N
     )
 
 
-def test_the_intercept_centers_are_the_log_of_each_cohorts_children_against_the_reference() -> (
-    None
-):
-    children = COHORT_COUNTS.sum(axis=0)  # kg, el, hs
-
-    centers = BayesianCohortProbabilityModel.intercept_centers(
-        COHORT_COUNTS, REFERENCE_INDEX
-    )
-
-    # kg and hs against el, in the columns' order.
-    assert centers == pytest.approx(
-        (np.log(children[0] / children[1]), np.log(children[2] / children[1])),
-        rel=1e-12,
-    )
-
-
-def test_a_cohort_without_a_child_has_no_center() -> None:
-    cohort_counts = COHORT_COUNTS.copy()
-    cohort_counts[:, 2] = 0.0
-
-    with pytest.raises(ValueError, match="every cohort needs a child"):
-        BayesianCohortProbabilityModel.intercept_centers(cohort_counts, REFERENCE_INDEX)
-
-
 @pytest.mark.parametrize("reference_index", [3, -1], ids=["past the end", "negative"])
 def test_a_reference_index_outside_the_cohorts_raises(reference_index: int) -> None:
     # Slicing would take 3 of 3 as the last position and -1 as the second.
     with pytest.raises(ValueError, match="reference_index must be a position"):
         _model(reference_index)
-    with pytest.raises(ValueError, match="reference_index must be a position"):
-        BayesianCohortProbabilityModel.intercept_centers(COHORT_COUNTS, reference_index)
 
 
 @pytest.mark.parametrize("effects_per_neighborhood", [1, 3])
@@ -345,7 +319,7 @@ def test_prior_draws_have_one_row_of_shares_per_draw_and_building() -> None:
     assert draws["coefficients"].shape == (N_DRAWS, 1, 4, 2)
     assert draws["log_concentration"].shape == (N_DRAWS, 1)
     assert draws["shares"].shape == (N_DRAWS, N_ROWS, 3)
-    # Without counts there is no count site: the caller splits drawn totals.
+    # Without counts there is no count site: sample_draws splits drawn totals.
     assert "cohort_counts" not in draws
 
 
