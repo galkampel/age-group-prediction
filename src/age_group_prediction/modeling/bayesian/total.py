@@ -62,7 +62,8 @@ class BayesianTotalModel(PyroModule):
     With ``neighborhood_effect``, ``log μ_b`` gains the building's
     neighborhood effect ``u_j[b]`` (σ_u z_j[b] at the hierarchical level, s z_j[b]
     at fixed effects), and ``forward`` takes each building's
-    ``neighborhood_indices``; None means neighborhoods are ignored.
+    ``neighborhood_indices``; None means neighborhoods are ignored. The
+    effect must give one effect per neighborhood (its default).
 
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
@@ -78,6 +79,17 @@ class BayesianTotalModel(PyroModule):
         neighborhood_effect: NeighborhoodEffect | None = None,
     ) -> None:
         super().__init__()
+        # One effect per neighborhood: with more, forward would use only the
+        # first, silently.
+        if (
+            neighborhood_effect is not None
+            and neighborhood_effect.effects_per_neighborhood != 1
+        ):
+            raise ValueError(
+                "neighborhood_effect must give one effect per neighborhood, "
+                "effects_per_neighborhood=1; got "
+                f"{neighborhood_effect.effects_per_neighborhood}"
+            )
         self.n_features = n_features
         self.intercept_prior_center = intercept_prior_center
         self.priors = priors
@@ -155,9 +167,10 @@ class BayesianTotalModel(PyroModule):
                 log_exposure - self.log_exposure_center
             )
         if self.neighborhood_effect is not None:
-            # Each building's u_j[b], (n_rows,). Sampled outside the buildings'
-            # plate: on a minibatch the effect's priors count once, as the others.
-            log_mean = log_mean + self.neighborhood_effect(neighborhood_indices)
+            # Each building's u_j[b]: the effect's one column, (n_rows,).
+            # Sampled outside the buildings' plate: on a minibatch the
+            # effect's priors count once, as the others.
+            log_mean = log_mean + self.neighborhood_effect(neighborhood_indices)[..., 0]
         # The buildings are independent given the parameters: a plate. On a
         # minibatch of n_rows of n_buildings, it counts the batch's likelihood
         # n_buildings / n_rows times (the priors once), so each step estimates

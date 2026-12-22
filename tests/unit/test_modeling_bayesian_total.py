@@ -52,13 +52,14 @@ INTERCEPT_PRIOR_CENTER = -0.17
 # θ's center: the training rows' mean of log A_b, as the caller computes it.
 LOG_EXPOSURE_CENTER = float(np.log(APARTMENTS).mean())
 # θ, σ_u and z are ignored by a model without the size term or the effect.
+# The effect has one effect per neighborhood: σ_u (1,), z (J, 1).
 PARAMETERS = {
     "intercept": torch.tensor(INTERCEPT),
     "coefficients": torch.tensor(COEFFICIENTS),
     "log_inverse_dispersion": torch.tensor(LOG_INVERSE_DISPERSION),
     "size_coefficient": torch.tensor(SIZE_COEFFICIENT),
-    "neighborhood_scale": torch.tensor(NEIGHBORHOOD_SCALE),
-    "neighborhood_standardized_effects": torch.tensor(STANDARDIZED_EFFECTS),
+    "neighborhood_scale": torch.tensor([NEIGHBORHOOD_SCALE]),
+    "neighborhood_standardized_effects": torch.tensor(STANDARDIZED_EFFECTS[:, None]),
 }
 N_DRAWS = 20
 
@@ -249,6 +250,14 @@ def test_the_neighborhood_effect_equals_section_3_written_with_scipy(
     )
 
 
+def test_an_effect_with_more_than_one_effect_per_neighborhood_raises() -> None:
+    # The total would use only the first, silently.
+    effect = NeighborhoodEffect(NEIGHBORHOOD_IDS, effects_per_neighborhood=2)
+
+    with pytest.raises(ValueError, match="one effect per neighborhood"):
+        BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER, neighborhood_effect=effect)
+
+
 def test_the_prior_numbers_reach_the_log_density() -> None:
     priors = TotalPriors(
         intercept_width=1.0,
@@ -386,12 +395,14 @@ def test_prior_draws_with_the_effect_have_one_effect_per_neighborhood() -> None:
         X, log_exposure, neighborhood_indices=torch.tensor(NEIGHBORHOOD_INDICES)
     )
 
-    # σ_u outside every plate: a size-1 dimension. z in the neighborhoods'
-    # plate: one per neighborhood (as an event it would be (N_DRAWS, 1, J)).
-    assert draws["neighborhood_scale"].shape == (N_DRAWS, 1)
+    # σ_u outside every plate: a size-1 dimension, then its event of one
+    # effect. z in the neighborhoods' plate: one per neighborhood, each an
+    # event of one effect.
+    assert draws["neighborhood_scale"].shape == (N_DRAWS, 1, 1)
     assert draws["neighborhood_standardized_effects"].shape == (
         N_DRAWS,
         N_NEIGHBORHOODS,
+        1,
     )
     assert draws["total"].shape == (N_DRAWS, N_ROWS)
 
@@ -423,8 +434,8 @@ def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
     neighborhood_indices: list[int],
     n_unseen: int,
 ) -> None:
-    # Fed back, σ_u (hierarchical only) reaches the model as (1,) and z as
-    # (J,). Under "drawn" an unseen neighborhood takes a fresh donor per draw
+    # Fed back, σ_u (hierarchical only) reaches the model as (1, 1) and z as
+    # (J, 1). Under "drawn" an unseen neighborhood takes a fresh donor per draw
     # (the draws do not hold one); under "zero" it gets 0 and no donor site.
     model = BayesianTotalModel(
         3,

@@ -16,6 +16,8 @@ import torch
 from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
+from .neighborhood_effect import NeighborhoodEffect
+
 __all__ = ["BayesianCohortProbabilityModel", "ProbabilityPriors"]
 
 
@@ -48,7 +50,7 @@ class BayesianCohortProbabilityModel(PyroModule):
     """A Dirichlet-multinomial split of each building's children into cohorts.
 
     Each cohort k other than the reference has a logit
-    ``G_b,k = γ0_k + w_bᵀγ_k``, its log-odds against the reference,
+    ``G_b,k = γ0_k + w_bᵀγ_k [+ v_j[b],k]``, its log-odds against the reference,
     ``log(p_b,k / p_b,ref)``; the reference's logit is 0, since only
     differences between logits matter. The expected shares are their softmax,
     ``p_b,k = exp(G_b,k) / Σ_l exp(G_b,l)``, and given the building's total
@@ -56,6 +58,13 @@ class BayesianCohortProbabilityModel(PyroModule):
     ``Var(C_b,k | C_b) = C_b p_b,k (1 - p_b,k) (C_b + ξ) / (1 + ξ)``. ξ is how
     closely a building follows its expected shares; a large ξ is a plain
     multinomial.
+
+    With ``neighborhood_effect``, each free cohort's logit gains the
+    building's neighborhood effect for that cohort, ``v_j[b],k`` (σ_v,k z_j[b],k
+    at the hierarchical level, s z_j[b],k at fixed effects), and ``forward``
+    takes each building's ``neighborhood_indices``; None means neighborhoods
+    are ignored. The effect must give one effect per free cohort
+    (``NeighborhoodEffect(..., effects_per_neighborhood=n_cohorts - 1)``).
 
     ``n_features`` is the number of columns of the transformed features;
     ``intercept_prior_centers`` are γ0's prior centers, one per free cohort
@@ -71,6 +80,7 @@ class BayesianCohortProbabilityModel(PyroModule):
         intercept_prior_centers: tuple[float, ...],
         reference_index: int,
         priors: ProbabilityPriors = DEFAULT_PROBABILITY_PRIORS,
+        neighborhood_effect: NeighborhoodEffect | None = None,
     ) -> None:
         super().__init__()
         n_cohorts = len(intercept_prior_centers) + 1
@@ -80,10 +90,22 @@ class BayesianCohortProbabilityModel(PyroModule):
                 f"reference_index must be a position among the {n_cohorts} "
                 f"cohorts, 0 to {n_cohorts - 1}; got {reference_index}"
             )
+        # One effect per free cohort: 1 would spread one effect over every
+        # free cohort silently; any other count would raise in forward's +.
+        if (
+            neighborhood_effect is not None
+            and neighborhood_effect.effects_per_neighborhood != n_cohorts - 1
+        ):
+            raise ValueError(
+                "neighborhood_effect must give one effect per free cohort, "
+                f"effects_per_neighborhood={n_cohorts - 1}; got "
+                f"{neighborhood_effect.effects_per_neighborhood}"
+            )
         self.n_features = n_features
         self.intercept_prior_centers = intercept_prior_centers
         self.reference_index = reference_index
         self.priors = priors
+        self.neighborhood_effect = neighborhood_effect
 
     @staticmethod
     def intercept_centers(
@@ -116,14 +138,17 @@ class BayesianCohortProbabilityModel(PyroModule):
         X: torch.Tensor,
         cohort_counts: torch.Tensor | None = None,
         n_buildings: int | None = None,
+        neighborhood_indices: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """The priors, each building's shares and, given ``cohort_counts``, the DM likelihood; returns the shares.
 
-        ``X`` is (n_rows, n_features), ``cohort_counts`` (n_rows, n_cohorts).
-        ``n_buildings``: the number of training buildings when ``X`` is a
-        minibatch of them; None (always at prediction) when ``X`` is all the
-        rows. No input is checked here: Model 3 checks the data once, where it
-        makes the tensors (M101).
+        ``X`` is (n_rows, n_features), ``cohort_counts`` (n_rows, n_cohorts),
+        ``neighborhood_indices`` (n_rows,). ``n_buildings``: the number of
+        training buildings when ``X`` is a minibatch of them; None (always at
+        prediction) when ``X`` is all the rows. ``neighborhood_indices``: each
+        row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
+        when the model has a neighborhood effect. No input is checked here:
+        Model 3 checks the data once, where it makes the tensors (M101).
 
         The shares p_b, (n_rows, n_cohorts), are the site ``shares``, which
         adds nothing to the density. Without counts there is no
@@ -171,6 +196,11 @@ class BayesianCohortProbabilityModel(PyroModule):
         # n_cohorts - 1), it is (n_rows, n_features, n_cohorts - 1); summed over
         # the features (dim -2), (n_rows, n_cohorts - 1).
         free_logits = intercepts + (X[:, :, None] * coefficients).sum(-2)
+        if self.neighborhood_effect is not None:
+            # Each building's v_j[b],k, (n_rows, n_cohorts - 1), one per free
+            # cohort. Sampled outside the buildings' plate: on a minibatch the
+            # effect's priors count once, as the others.
+            free_logits = free_logits + self.neighborhood_effect(neighborhood_indices)
         # The reference's logit, one 0 per row, (n_rows, 1): zeros shaped like
         # one free cohort's column (the slice is there only for its shape, and
         # keeps a leading draw dimension if there is one).
