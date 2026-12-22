@@ -1,6 +1,8 @@
-"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect, and the shapes of its draws."""
+"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect at both its levels, and the shapes of its draws."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 import numpy as np
 import pandas as pd
@@ -42,7 +44,8 @@ COEFFICIENTS = np.array([0.1, -0.05, 0.2])
 LOG_INVERSE_DISPERSION = 2.8
 SIZE_COEFFICIENT = 0.3
 # σ_u not 1 and every z different, so a building reading another
-# neighborhood's effect changes the log density.
+# neighborhood's effect changes the log density. A fixed-level model must
+# ignore σ_u: there u = z.
 NEIGHBORHOOD_SCALE = 0.15
 STANDARDIZED_EFFECTS = np.array([0.4, -0.9, 1.3, -0.2])
 INTERCEPT_PRIOR_CENTER = -0.17
@@ -125,19 +128,23 @@ def _scipy_log_priors(
     return float(log_priors)
 
 
-def _scipy_neighborhood_log_priors(scale_prior_width: float = 0.5) -> float:
-    """§3's σ_u ~ HalfNormal(0.5) and z_j ~ N(0, 1) at the hand-set values."""
-    return float(
-        stats.halfnorm.logpdf(NEIGHBORHOOD_SCALE, scale=scale_prior_width)
-        + stats.norm.logpdf(STANDARDIZED_EFFECTS).sum()
-    )
+def _scipy_neighborhood_log_priors(scale_prior_width: float | None = 0.5) -> float:
+    """§3's σ_u ~ HalfNormal(0.5) and z_j ~ N(0, 1) at the hand-set values.
+
+    ``scale_prior_width``: σ_u's prior width; None, the fixed level, z's terms only.
+    """
+    log_priors = stats.norm.logpdf(STANDARDIZED_EFFECTS).sum()
+    if scale_prior_width is not None:
+        log_priors += stats.halfnorm.logpdf(NEIGHBORHOOD_SCALE, scale=scale_prior_width)
+    return float(log_priors)
 
 
-def _scipy_neighborhood_effects() -> np.ndarray:
-    """Each building's u_j[b] = σ_u z_j, read by its neighborhood id: (n_rows,)."""
-    effect_by_id = dict(
-        zip(SEEN_NEIGHBORHOOD_IDS, NEIGHBORHOOD_SCALE * STANDARDIZED_EFFECTS)
-    )
+def _scipy_neighborhood_effects(scale: float = NEIGHBORHOOD_SCALE) -> np.ndarray:
+    """Each building's u_j[b] = scale z_j, read by its neighborhood id: (n_rows,).
+
+    ``scale``: σ_u at the hierarchical level; the fixed level passes s = 1.0.
+    """
+    effect_by_id = dict(zip(SEEN_NEIGHBORHOOD_IDS, scale * STANDARDIZED_EFFECTS))
     return np.array([effect_by_id[id_] for id_ in NEIGHBORHOOD_IDS])
 
 
@@ -210,23 +217,31 @@ def test_the_size_term_is_centered_on_the_training_mean_not_the_rows_own() -> No
 @pytest.mark.parametrize(
     "n_buildings, likelihood_scale", [(None, 1), (400, 4)], ids=["all rows", "batch"]
 )
+@pytest.mark.parametrize("level", ["hierarchical", "fixed_effects"])
 def test_the_neighborhood_effect_equals_section_3_written_with_scipy(
-    n_buildings: int | None, likelihood_scale: int
+    level: Literal["hierarchical", "fixed_effects"],
+    n_buildings: int | None,
+    likelihood_scale: int,
 ) -> None:
-    # Each building reads its own neighborhood's effect. As a batch of 400
-    # buildings the likelihood counts 4 times, every prior once: σ_u and z too.
+    # Each building reads its own neighborhood's effect: σ_u z, or z at the
+    # fixed level (s = 1, no σ_u). As a batch of 400 buildings the likelihood
+    # counts 4 times, every prior once: the effect's too.
     model = BayesianTotalModel(
         3,
         INTERCEPT_PRIOR_CENTER,
-        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS),
+        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS, level=level),
     )
+    hierarchical = level == "hierarchical"
 
     expected = (
         _scipy_log_priors()
-        + _scipy_neighborhood_log_priors()
+        + _scipy_neighborhood_log_priors(0.5 if hierarchical else None)
         + likelihood_scale
         * _scipy_log_likelihood(
-            np.log(APARTMENTS), neighborhood_effects=_scipy_neighborhood_effects()
+            np.log(APARTMENTS),
+            neighborhood_effects=_scipy_neighborhood_effects(
+                NEIGHBORHOOD_SCALE if hierarchical else 1.0
+            ),
         )
     )
     assert _pyro_log_density(model, n_buildings=n_buildings) == pytest.approx(
@@ -398,16 +413,26 @@ NEW_ROWS_NEIGHBORHOOD_INDICES = [
     [(NEIGHBORHOOD_INDICES.tolist(), 0), (NEW_ROWS_NEIGHBORHOOD_INDICES, 2)],
     ids=["same rows", "new rows with unseen neighborhoods"],
 )
+@pytest.mark.parametrize(
+    "level, handle_unseen_neighborhoods",
+    [("hierarchical", "drawn"), ("fixed_effects", "zero")],
+)
 def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
-    neighborhood_indices: list[int], n_unseen: int
+    level: Literal["hierarchical", "fixed_effects"],
+    handle_unseen_neighborhoods: Literal["drawn", "zero"],
+    neighborhood_indices: list[int],
+    n_unseen: int,
 ) -> None:
-    # Fed back, σ_u reaches the model as (1,) and z as (J,). An unseen
-    # neighborhood takes a fresh donor per draw: the draws do not hold one.
+    # Fed back, σ_u (hierarchical only) reaches the model as (1,) and z as
+    # (J,). Under "drawn" an unseen neighborhood takes a fresh donor per draw
+    # (the draws do not hold one); under "zero" it gets 0 and no donor site.
     model = BayesianTotalModel(
         3,
         INTERCEPT_PRIOR_CENTER,
         neighborhood_effect=NeighborhoodEffect(
-            NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
+            NEIGHBORHOOD_IDS,
+            level=level,
+            handle_unseen_neighborhoods=handle_unseen_neighborhoods,
         ),
     )
     X, log_exposure, _ = _tensors()
@@ -423,8 +448,9 @@ def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
     )
 
     assert fed_back["total"].shape == (N_DRAWS, n_rows)
-    # A donor per draw and unseen neighborhood; none when every one is seen.
-    if n_unseen:
+    # A donor per draw and unseen neighborhood under "drawn"; none when every
+    # one is seen, nor under "zero".
+    if handle_unseen_neighborhoods == "drawn" and n_unseen:
         assert fed_back["unseen_neighborhood_donors"].shape == (N_DRAWS, n_unseen)
     else:
         assert "unseen_neighborhood_donors" not in fed_back

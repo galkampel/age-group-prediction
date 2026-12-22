@@ -1,11 +1,15 @@
 """The neighborhood effect, a Pyro sub-module that a step of Model 3 adds to its linear predictor.
 
-A neighborhood's effect is ``u_j = σ_u z_j``: σ_u, the spread between
-neighborhoods, learned, times ``z_j ~ N(0, 1)``, the neighborhood's
-standardized effect. The equations are written out in docs/MODEL3_PLAN.md §3.
+A neighborhood's effect is ``u_j = scale × z_j``, with ``z_j ~ N(0, 1)`` the
+neighborhood's standardized effect, at one of two levels:
+
+- hierarchical: the scale is σ_u, the spread between neighborhoods, learned;
+- fixed effects: the scale is a set number s (1 by default), not learned.
+
+The equations are written out in docs/MODEL3_PLAN.md §3.
 
 Dimensions: J neighborhoods seen in training, n buildings (rows), U unseen
-neighborhoods among the rows.
+neighborhoods among the rows; a leading draw dimension ``...`` may come first.
 """
 
 from __future__ import annotations
@@ -24,21 +28,38 @@ __all__ = ["NeighborhoodEffect"]
 
 
 class NeighborhoodEffect(PyroModule):
-    """An effect per neighborhood, ``u_j = σ_u z_j``, with ``σ_u ~ HalfNormal(scale_prior_width)``.
+    """An effect per neighborhood, ``u_j = scale × z_j`` with ``z_j ~ N(0, 1)``.
 
-    Writing ``u_j`` as σ_u times a standard normal ``z_j`` is the same model
-    as ``u_j ~ N(0, σ_u²)``. σ_u is learned, so a neighborhood with few
-    buildings is pulled toward 0.
+    ``level`` chooses the scale:
+
+    - ``"hierarchical"``: σ_u ~ HalfNormal(``scale_prior_width``), learned.
+      Writing ``u_j`` as σ_u times a standard normal ``z_j`` is the same model
+      as ``u_j ~ N(0, σ_u²)``, so a neighborhood with few buildings is pulled
+      toward 0.
+    - ``"fixed_effects"``: s = ``fixed_effects_scale``, not learned, so
+      ``u_j ~ N(0, s²)`` and there is no σ site. The default 1 is about 8 times
+      the spread measured between neighborhoods (0.12), so each neighborhood
+      is free in practice. s is a prior width, not tuned by score: choosing
+      it by score would choose the shrinkage, which is the hierarchical
+      level's job.
+
+    Each level ignores the other's setting: ``scale_prior_width`` at the fixed
+    level, ``fixed_effects_scale`` at the hierarchical one.
 
     ``training_neighborhood_ids`` are the training rows' neighborhood ids,
     duplicates allowed; the effect keeps them once each, in order of first
     appearance, as ``seen_neighborhood_ids`` (J of them).
-    ``scale_prior_width`` is σ_u's prior width (§3: 0.5).
-    ``handle_unseen_neighborhoods`` says what a building in a neighborhood not seen
-    in training gets: ``"error"`` raises, so a mistyped id cannot silently
-    get an effect; ``"drawn"`` gives, per draw, the effect of one seen
-    neighborhood picked at random, each equally likely, shared by the
-    unseen neighborhood's buildings.
+
+    ``handle_unseen_neighborhoods`` says what a building in a neighborhood not
+    seen in training gets:
+
+    - ``"error"`` raises, so a mistyped id cannot silently get an effect;
+    - ``"zero"`` gives no effect;
+    - ``"drawn"`` gives, per draw, the effect of one seen neighborhood picked
+      at random, each equally likely, shared by the unseen neighborhood's
+      buildings. Hierarchical level only: unpooled effects carry their
+      estimation noise, so a borrowed one would give an unseen neighborhood
+      too wide an interval.
 
     The caller turns ids into indices with ``create_neighborhood_indices``.
     """
@@ -46,21 +67,35 @@ class NeighborhoodEffect(PyroModule):
     def __init__(
         self,
         training_neighborhood_ids: Iterable[Hashable],
+        level: Literal["hierarchical", "fixed_effects"] = "hierarchical",
         scale_prior_width: float = 0.5,
-        handle_unseen_neighborhoods: Literal["error", "drawn"] = "error",
+        fixed_effects_scale: float = 1.0,
+        handle_unseen_neighborhoods: Literal["error", "zero", "drawn"] = "error",
     ) -> None:
         super().__init__()
-        # A misspelled rule would otherwise show only at the first unseen
-        # neighborhood, possibly long after the fit.
-        if handle_unseen_neighborhoods not in ("error", "drawn"):
+        # forward reads any level but "hierarchical" as fixed effects, and any
+        # rule but "zero" as "drawn": a misspelled setting must raise here.
+        if level not in ("hierarchical", "fixed_effects"):
             raise ValueError(
-                "handle_unseen_neighborhoods must be 'error' or 'drawn'; "
+                f"level must be 'hierarchical' or 'fixed_effects'; got {level!r}"
+            )
+        if handle_unseen_neighborhoods not in ("error", "zero", "drawn"):
+            raise ValueError(
+                "handle_unseen_neighborhoods must be 'error', 'zero' or 'drawn'; "
                 f"got {handle_unseen_neighborhoods!r}"
+            )
+        if level == "fixed_effects" and handle_unseen_neighborhoods == "drawn":
+            raise ValueError(
+                "handle_unseen_neighborhoods='drawn' needs the hierarchical level: "
+                "fixed effects carry their estimation noise, so an unseen "
+                "neighborhood would borrow too wide an effect; use 'error' or 'zero'"
             )
         # (J,): each training neighborhood once, in order of first appearance.
         # pd.Index, not np.asarray: a list's NaN would become the string 'nan'.
         self.seen_neighborhood_ids = pd.Index(training_neighborhood_ids).unique()
+        self.level = level
         self.scale_prior_width = scale_prior_width
+        self.fixed_effects_scale = fixed_effects_scale
         self.handle_unseen_neighborhoods = handle_unseen_neighborhoods
 
     @property
@@ -94,7 +129,7 @@ class NeighborhoodEffect(PyroModule):
         return neighborhood_indices
 
     def forward(self, neighborhood_indices: torch.Tensor) -> torch.Tensor:
-        """σ_u and z sampled; returns each building's ``u = σ_u z_j[b]``, (n,).
+        """σ_u (hierarchical only) and z sampled; returns each building's ``u_j[b]``, (..., n).
 
         ``neighborhood_indices``, (n,), from ``create_neighborhood_indices``:
         0 … J - 1 for a seen neighborhood, J and above for an unseen one. Call
@@ -120,32 +155,46 @@ class NeighborhoodEffect(PyroModule):
                 f"{len(unseen_rows)} rows are in neighborhoods not seen in training, "
                 f"the first: {unseen_rows[:10]}"
             )
-        scale = pyro.sample(  # σ_u: ()
-            "neighborhood_scale", dist.HalfNormal(self.scale_prior_width)
-        )
-        # The neighborhoods' effects are independent given σ_u: a plate.
+        scale: torch.Tensor | float  # σ_u, a tensor, or s, a number
+        if self.level == "hierarchical":
+            scale = pyro.sample(  # σ_u: ()
+                "neighborhood_scale", dist.HalfNormal(self.scale_prior_width)
+            )
+        else:  # "fixed_effects" (the constructor checked the level)
+            # s is set, not learned: no σ site.
+            scale = self.fixed_effects_scale  # s: a number
+        # The neighborhoods' effects are independent given the scale: a plate.
         with pyro.plate("neighborhoods", self.n_neighborhoods):
-            standardized_effects = pyro.sample(  # z: (J,)
+            standardized_effects = pyro.sample(  # z: (..., J)
                 "neighborhood_standardized_effects", dist.Normal(0.0, 1.0)
             )
-        neighborhood_effects = scale * standardized_effects  # u: (J,)
+        neighborhood_effects = scale * standardized_effects  # u: (..., J)
         n_unseen = int(neighborhood_indices.max()) + 1 - self.n_neighborhoods
         if n_unseen > 0:
-            # Per unseen neighborhood, the seen neighborhood whose effect it
-            # takes, each equally likely: (U,), values 0 … J - 1.
-            with pyro.plate("unseen_neighborhoods", n_unseen):
-                donor_indices = pyro.sample(
-                    "unseen_neighborhood_donors",
-                    dist.Categorical(
-                        probs=torch.ones(self.n_neighborhoods) / self.n_neighborhoods
-                    ),
+            if self.handle_unseen_neighborhoods == "zero":
+                # No effect: zeros, (..., U), with u's dtype and any leading
+                # draw dimension.
+                unseen_effects = neighborhood_effects.new_zeros(
+                    (*neighborhood_effects.shape[:-1], n_unseen)
                 )
-            # The table of effects grows to (J + U,): the seen effects, then
-            # each unseen neighborhood's donor's, so index J + k reads unseen
-            # neighborhood k's. With J = 4 and donors [3, 0]:
-            # [u0, u1, u2, u3, u3, u0].
+            else:  # "drawn" (the constructor checked the rule)
+                # Per unseen neighborhood, the seen neighborhood whose effect
+                # it takes, each equally likely: (U,), values 0 … J - 1.
+                with pyro.plate("unseen_neighborhoods", n_unseen):
+                    donor_indices = pyro.sample(
+                        "unseen_neighborhood_donors",
+                        dist.Categorical(
+                            probs=torch.ones(self.n_neighborhoods)
+                            / self.n_neighborhoods
+                        ),
+                    )
+                unseen_effects = neighborhood_effects[..., donor_indices]  # (..., U)
+            # The table of effects grows to (..., J + U): the seen effects,
+            # then the unseen ones, so index J + k reads unseen neighborhood
+            # k's. With J = 4: "drawn" with donors [3, 0] gives
+            # [u0, u1, u2, u3, u3, u0]; "zero" gives [u0, u1, u2, u3, 0, 0].
             neighborhood_effects = torch.cat(
-                (neighborhood_effects, neighborhood_effects[..., donor_indices]), dim=-1
+                (neighborhood_effects, unseen_effects), dim=-1
             )
-        # Each building's neighborhood effect: (n,)
+        # Each building's neighborhood effect: (..., n)
         return neighborhood_effects[..., neighborhood_indices]

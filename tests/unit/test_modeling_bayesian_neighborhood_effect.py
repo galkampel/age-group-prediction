@@ -1,6 +1,8 @@
-"""The neighborhood effect as a Pyro sub-module, without a fit: ids to indices, each building's effect, its log density against scipy, the unseen rules."""
+"""The neighborhood effect as a Pyro sub-module, without a fit: ids to indices, each building's effect and its log density against scipy at both levels (hierarchical, fixed effects), the unseen rules."""
 
 from __future__ import annotations
+
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -17,7 +19,8 @@ from pyro import poutine
 
 # Hand-set values for J = 4 seen neighborhoods: σ_u not 1 and every z
 # different, so a building reading another neighborhood's effect, or σ_u
-# dropped, changes the result.
+# dropped, changes the result. At the fixed level SCALE is conditioned on too:
+# a σ sampled there by mistake would give SCALE z, not s z.
 SCALE = 0.3
 STANDARDIZED_EFFECTS = np.array([0.5, -1.2, 0.8, 2.0])
 EFFECTS = SCALE * STANDARDIZED_EFFECTS  # u_j: (J,)
@@ -99,13 +102,38 @@ def test_a_training_nan_is_not_the_string_nan() -> None:
 
 
 def test_each_building_gets_its_neighborhoods_effect() -> None:
-    # Indices repeated and out of order.
+    # Indices repeated and out of order. fixed_effects_scale is ignored at the
+    # hierarchical level: u = σ_u z, not σ_u s z.
     trace = _conditioned_trace(
-        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS), [2, 0, 2, 3, 1]
+        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS, fixed_effects_scale=2.0),
+        [2, 0, 2, 3, 1],
     )
 
     assert _returned_effects(trace) == pytest.approx(
         EFFECTS[[2, 0, 2, 3, 1]], rel=1e-12
+    )
+
+
+@pytest.mark.parametrize("fixed_effects_scale", [1.0, 2.0])
+def test_the_fixed_level_gives_s_z_with_no_scale_site_and_normal_effects(
+    fixed_effects_scale: float,
+) -> None:
+    # Indices repeated and out of order. At 2.0 a dropped s fails too.
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS,
+        level="fixed_effects",
+        fixed_effects_scale=fixed_effects_scale,
+    )
+
+    trace = _conditioned_trace(effect, [2, 0, 2, 3, 1])
+
+    assert _returned_effects(trace) == pytest.approx(
+        fixed_effects_scale * STANDARDIZED_EFFECTS[[2, 0, 2, 3, 1]], rel=1e-12
+    )
+    assert "neighborhood_scale" not in trace.nodes
+    # s is set, not drawn: only z's N(0, 1) terms are in the density.
+    assert float(trace.log_prob_sum()) == pytest.approx(
+        stats.norm.logpdf(STANDARDIZED_EFFECTS).sum(), rel=1e-12
     )
 
 
@@ -141,8 +169,45 @@ def test_an_unknown_unseen_rule_raises() -> None:
     with pytest.raises(ValueError, match="handle_unseen_neighborhoods must be"):
         NeighborhoodEffect(
             TRAINING_NEIGHBORHOOD_IDS,
-            handle_unseen_neighborhoods="zero",  # type: ignore[arg-type]
+            handle_unseen_neighborhoods="nearest",  # type: ignore[arg-type]
         )
+
+
+def test_an_unknown_level_raises() -> None:
+    # forward would read it as fixed effects.
+    with pytest.raises(ValueError, match="level must be"):
+        NeighborhoodEffect(
+            TRAINING_NEIGHBORHOOD_IDS,
+            level="fixed",  # type: ignore[arg-type]
+        )
+
+
+def test_drawn_at_the_fixed_level_raises_when_built() -> None:
+    with pytest.raises(ValueError, match="'drawn' needs the hierarchical level"):
+        NeighborhoodEffect(
+            TRAINING_NEIGHBORHOOD_IDS,
+            level="fixed_effects",
+            handle_unseen_neighborhoods="drawn",
+        )
+
+
+@pytest.mark.parametrize(
+    "level, effects",
+    [("hierarchical", EFFECTS), ("fixed_effects", STANDARDIZED_EFFECTS)],
+)
+def test_zero_gives_unseen_rows_no_effect_and_keeps_the_seen_rows(
+    level: Literal["hierarchical", "fixed_effects"], effects: np.ndarray
+) -> None:
+    effect = NeighborhoodEffect(
+        TRAINING_NEIGHBORHOOD_IDS, level=level, handle_unseen_neighborhoods="zero"
+    )
+    # Two unseen neighborhoods, J and J + 1, the first on two rows.
+    trace = _conditioned_trace(effect, [J, 1, J + 1, J, 3])
+
+    assert _returned_effects(trace) == pytest.approx(
+        [0.0, effects[1], 0.0, 0.0, effects[3]], rel=1e-12
+    )
+    assert "unseen_neighborhood_donors" not in trace.nodes
 
 
 def test_drawn_gives_each_unseen_neighborhood_its_donors_effect() -> None:
@@ -161,17 +226,22 @@ def test_drawn_gives_each_unseen_neighborhood_its_donors_effect() -> None:
     assert donor_distribution.probs.numpy() == pytest.approx(np.full((2, J), 1 / J))
 
 
-def test_each_draw_reads_its_own_effects() -> None:
+@pytest.mark.parametrize("handle_unseen_neighborhoods", ["drawn", "zero"])
+def test_each_draw_reads_its_own_effects(
+    handle_unseen_neighborhoods: Literal["drawn", "zero"],
+) -> None:
     # Two draws of σ_u and z, as a vectorized flow would pass them: (2, 1)
     # and (2, J). Indexing the last dimension (effects[..., index]) gives
     # each draw its own effects; effects[index] would pick draws, not
-    # neighborhoods. Under "drawn" the donor line is indexed the same way.
+    # neighborhoods. Under "drawn" the donor line is indexed the same way;
+    # under "zero" the zeros keep the draws' dimension.
     scales = np.array([[0.3], [0.5]])  # (2, 1)
     standardized_effects = np.stack(
         (STANDARDIZED_EFFECTS, -2 * STANDARDIZED_EFFECTS)
     )  # (2, J)
     effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
+        TRAINING_NEIGHBORHOOD_IDS,
+        handle_unseen_neighborhoods=handle_unseen_neighborhoods,
     )
     conditioned = poutine.condition(
         effect,
@@ -182,13 +252,18 @@ def test_each_draw_reads_its_own_effects() -> None:
         },
     )
 
-    # Rows in neighborhoods 3, J (unseen, donor 2), 0, J.
+    # Rows in neighborhoods 3, J (unseen; donor 2 under "drawn"), 0, J.
     trace = poutine.trace(conditioned).get_trace(torch.tensor([3, J, 0, J]))
 
     effects = scales * standardized_effects  # (2, J)
-    assert _returned_effects(trace) == pytest.approx(
-        effects[:, [3, 2, 0, 2]], rel=1e-12
+    # The unseen neighborhood's effect per draw: its donor's, or 0. (2, 1)
+    unseen_effects = (
+        effects[:, [2]] if handle_unseen_neighborhoods == "drawn" else np.zeros((2, 1))
     )
+    expected = np.hstack(
+        (effects[:, [3]], unseen_effects, effects[:, [0]], unseen_effects)
+    )  # (2, 4)
+    assert _returned_effects(trace) == pytest.approx(expected, rel=1e-12)
 
 
 def test_drawn_adds_no_donor_site_when_every_neighborhood_is_seen() -> None:

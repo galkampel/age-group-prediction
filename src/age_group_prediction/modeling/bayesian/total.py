@@ -60,8 +60,9 @@ class BayesianTotalModel(PyroModule):
     means no θ.
 
     With ``neighborhood_effect``, ``log μ_b`` gains the building's
-    neighborhood effect ``u_j[b] = σ_u z_j[b]``, and ``forward`` takes each
-    building's ``neighborhood_indices``; None means neighborhoods are ignored.
+    neighborhood effect ``u_j[b]`` (σ_u z_j[b] at the hierarchical level, s z_j[b]
+    at fixed effects), and ``forward`` takes each building's
+    ``neighborhood_indices``; None means neighborhoods are ignored.
 
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
@@ -155,7 +156,7 @@ class BayesianTotalModel(PyroModule):
             )
         if self.neighborhood_effect is not None:
             # Each building's u_j[b], (n_rows,). Sampled outside the buildings'
-            # plate: on a minibatch σ_u and z count once, as the other priors.
+            # plate: on a minibatch the effect's priors count once, as the others.
             log_mean = log_mean + self.neighborhood_effect(neighborhood_indices)
         # The buildings are independent given the parameters: a plate. On a
         # minibatch of n_rows of n_buildings, it counts the batch's likelihood
