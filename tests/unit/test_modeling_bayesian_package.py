@@ -1,4 +1,4 @@
-"""The Bayesian subpackage's import guards: LightGBM before torch, and torch set once to one thread and float64."""
+"""The Bayesian subpackage's import guards: LightGBM before torch, torch set once to one thread and float64, and Pyro's parameters kept on each module."""
 
 from __future__ import annotations
 
@@ -27,11 +27,14 @@ def test_the_first_import_of_the_bayesian_package_is_lightgbm() -> None:
 AFTER_THE_IMPORT = """
 import age_group_prediction.modeling.bayesian
 import numpy as np
+import pyro
 import torch
 from lightgbm import LGBMRegressor
 
 assert torch.get_num_threads() == 1
 assert torch.get_default_dtype() == torch.float64
+# Each guide keeps its parameters, not Pyro's one global store (M71).
+assert pyro.settings.get("module_local_params") is True
 
 rng = np.random.default_rng(0)
 X = rng.normal(size=(200, 3))
@@ -43,7 +46,8 @@ torch.randn(10_000_000).exp().sum()  # crashes or hangs at several threads
 
 
 def test_a_fresh_process_after_the_import() -> None:
-    # The import sets torch once to one thread and float64; then a LightGBM fit
+    # The import sets torch once to one thread and float64 and Pyro's
+    # parameters local to each module; then a LightGBM fit
     # and torch work after it run. A fresh process, since this one has loaded
     # both already. The LightGBM fit cannot fail while the package root imports
     # the old stack, which loads LightGBM first; it becomes the guard once that

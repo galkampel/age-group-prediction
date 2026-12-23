@@ -1,4 +1,4 @@
-"""The Bayesian total-times-probability model, without a fit: each step's tensors from X, the log exposure, the checks, and draws from the priors (each draw's counts summing to its total, split as §3's Dirichlet-multinomial)."""
+"""The Bayesian total-times-probability model: each step's tensors from X and y, the log exposure, the checks, and draws from the priors (each draw's counts summing to its total, split as §3's Dirichlet-multinomial) or from short-fitted guides."""
 
 from __future__ import annotations
 
@@ -19,12 +19,18 @@ from age_group_prediction.modeling.bayesian import (
     BayesianTotalTimesProbabilityModel,
     NeighborhoodEffect,
     ProbabilityPriors,
+    SVISettings,
     TotalPriors,
     compute_cohort_intercept_centers,
     compute_total_intercept_center,
+    fit_svi,
 )
 
 import torch
+from pyro.infer import Trace_ELBO
+from pyro.infer.autoguide import AutoMultivariateNormal, init_to_mean
+from pyro.infer.elbo import ELBOModule
+from pyro.nn import PyroModule
 
 # isort: on
 
@@ -116,7 +122,7 @@ def _model(
 def test_each_draws_cohort_counts_sum_to_that_draws_total() -> None:
     model = _model(with_effects=True)
 
-    draws = model.sample_draws(X, n_draws=N_DRAWS, random_state=3)
+    draws = model.sample_draws(X, n_draws=N_DRAWS, rng=3)
 
     np.testing.assert_array_equal(
         draws.cohort_counts.sum(axis=-1), draws.total_draws["total"].numpy()
@@ -153,7 +159,7 @@ def test_the_totals_are_split_as_a_dirichlet_multinomial() -> None:
         exposure_column=None,
     )
 
-    counts = model.sample_draws(X, n_draws=4_000, random_state=0).cohort_counts
+    counts = model.sample_draws(X, n_draws=4_000, rng=0).cohort_counts
 
     totals = counts.sum(axis=-1, keepdims=True)  # C: (4000, 60, 1)
     shares = (counts / totals).reshape(-1, 3)  # C_k / C, pooled over draws and rows
@@ -194,7 +200,7 @@ def test_each_rows_counts_follow_that_draws_shares_of_that_row() -> None:
         exposure_column=None,
     )
 
-    draws = model.sample_draws(X, n_draws=N_DRAWS, random_state=3)
+    draws = model.sample_draws(X, n_draws=N_DRAWS, rng=3)
 
     counts = draws.cohort_counts
     np.testing.assert_allclose(
@@ -230,7 +236,7 @@ def test_the_exposure_reaches_the_total() -> None:
         probability_feature_transformer=_identity_transformer(PROBABILITY_COLUMNS),
     )
 
-    totals = model.sample_draws(X, n_draws=200, random_state=3).total_draws["total"]
+    totals = model.sample_draws(X, n_draws=200, rng=3).total_draws["total"]
 
     np.testing.assert_allclose(
         totals.numpy().mean(axis=0),
@@ -248,7 +254,7 @@ def test_draws_have_one_value_per_draw_building_and_cohort(
 ) -> None:
     model = _model(with_effects=with_effects)
 
-    draws = model.sample_draws(rows, n_draws=N_DRAWS, random_state=3)
+    draws = model.sample_draws(rows, n_draws=N_DRAWS, rng=3)
 
     assert draws.cohort_counts.shape == (N_DRAWS, len(rows), 3)
     assert np.issubdtype(draws.cohort_counts.dtype, np.integer)
@@ -264,9 +270,9 @@ def test_the_same_seed_gives_the_same_draws_and_the_callers_random_state_is_unto
     numpy_state = np.random.get_state(legacy=False)["state"]
     python_state = random.getstate()
 
-    first = model.sample_draws(X, n_draws=N_DRAWS, random_state=3)
-    again = model.sample_draws(X, n_draws=N_DRAWS, random_state=3)
-    other = model.sample_draws(X, n_draws=N_DRAWS, random_state=4)
+    first = model.sample_draws(X, n_draws=N_DRAWS, rng=3)
+    again = model.sample_draws(X, n_draws=N_DRAWS, rng=3)
+    other = model.sample_draws(X, n_draws=N_DRAWS, rng=4)
 
     np.testing.assert_array_equal(first.cohort_counts, again.cohort_counts)
     for first_draws, again_draws in (
@@ -286,6 +292,71 @@ def test_the_same_seed_gives_the_same_draws_and_the_callers_random_state_is_unto
     assert random.getstate() == python_state
 
 
+def test_a_generator_or_no_seed_gives_each_call_its_own_draws() -> None:
+    model = _model()
+    generator = np.random.default_rng(3)
+
+    first = model.sample_draws(X, n_draws=N_DRAWS, rng=generator)
+    second = model.sample_draws(X, n_draws=N_DRAWS, rng=generator)
+    repeated = model.sample_draws(X, n_draws=N_DRAWS, rng=np.random.default_rng(3))
+    unseeded = [model.sample_draws(X, n_draws=N_DRAWS) for _ in range(2)]
+
+    np.testing.assert_array_equal(first.cohort_counts, repeated.cohort_counts)
+    # The parameters too: torch's draws, not only numpy's split.
+    for one, other in ((first, second), unseeded):
+        assert not np.array_equal(one.cohort_counts, other.cohort_counts)
+        assert not torch.equal(
+            one.total_draws["intercept"], other.total_draws["intercept"]
+        )
+
+
+def _create_loss(step: PyroModule) -> ELBOModule:
+    """The usual guide and loss for a step, as a caller builds them."""
+    guide = AutoMultivariateNormal(step, init_loc_fn=init_to_mean, init_scale=0.1)
+    return Trace_ELBO()(step, guide)
+
+
+def test_draws_from_fitted_guides_use_the_guides() -> None:
+    # Two 50-step fits; the probability step's on batches of 16 rows with its
+    # neighborhood effect, so the indices are sliced with the rows.
+    model = _model(with_effects=True)
+    settings = SVISettings(max_steps=50)
+    total_fit = fit_svi(
+        _create_loss(model.total_model),
+        model.create_step_inputs("total", X, Y),
+        settings,
+        rng=0,
+    )
+    probability_fit = fit_svi(
+        _create_loss(model.probability_model),
+        model.create_step_inputs("probability", X, Y),
+        SVISettings(max_steps=50, batch_size=16),
+        rng=0,
+    )
+
+    draws = model.sample_draws(
+        NEW_X,
+        total_guide=total_fit.guide,
+        probability_guide=probability_fit.guide,
+        n_draws=N_DRAWS,
+        rng=3,
+    )
+    prior_draws = model.sample_draws(NEW_X, n_draws=N_DRAWS, rng=3)
+
+    assert draws.cohort_counts.shape == (N_DRAWS, len(NEW_X), 3)
+    np.testing.assert_array_equal(
+        draws.cohort_counts.sum(axis=-1), draws.total_draws["total"].numpy()
+    )
+    # The guides' parameters, not the priors': the same seed, other values.
+    assert not torch.equal(
+        draws.total_draws["intercept"], prior_draws.total_draws["intercept"]
+    )
+    assert not torch.equal(
+        draws.probability_draws["intercepts"],
+        prior_draws.probability_draws["intercepts"],
+    )
+
+
 # --- Each step's inputs and the log exposure -------------------------------------
 
 
@@ -295,7 +366,7 @@ def test_each_steps_inputs_hold_its_features_and_its_own_effects_indices() -> No
     total_inputs = model.create_step_inputs("total", X)
     probability_inputs = model.create_step_inputs("probability", X)
 
-    assert set(total_inputs) == {"X", "neighborhood_indices"}
+    assert set(total_inputs) == {"X", "log_exposure", "neighborhood_indices"}
     assert set(probability_inputs) == {"X", "neighborhood_indices"}
     assert total_inputs["X"].dtype == torch.float64
     np.testing.assert_array_equal(total_inputs["X"].numpy(), X[TOTAL_COLUMNS])
@@ -316,13 +387,37 @@ def test_each_steps_inputs_hold_its_features_and_its_own_effects_indices() -> No
     ]
 
 
+def test_without_an_effect_the_inputs_have_no_indices() -> None:
+    model = _model()
+
+    assert set(model.create_step_inputs("total", X)) == {"X", "log_exposure"}
+    assert set(model.create_step_inputs("probability", X)) == {"X"}
+
+
+def test_with_y_the_inputs_hold_each_steps_targets_from_the_same_rows() -> None:
+    model = _model(with_effects=True)
+
+    total_inputs = model.create_step_inputs("total", X, Y)
+    probability_inputs = model.create_step_inputs("probability", X, Y)
+
+    assert set(total_inputs) == {"X", "log_exposure", "totals", "neighborhood_indices"}
+    assert set(probability_inputs) == {"X", "cohort_counts", "neighborhood_indices"}
+    np.testing.assert_array_equal(total_inputs["totals"].numpy(), Y.sum(axis=1))
+    np.testing.assert_array_equal(probability_inputs["cohort_counts"].numpy(), Y)
+    torch.testing.assert_close(
+        total_inputs["log_exposure"], model.create_log_exposure(X)
+    )
+
+
 @pytest.mark.parametrize("step", ["total", "probability"])
-def test_without_an_effect_the_inputs_are_the_features_only(
+def test_a_y_of_other_rows_or_order_raises(
     step: Literal["total", "probability"],
 ) -> None:
-    inputs = _model().create_step_inputs(step, X)
+    # The same length and values, its rows reversed: it would train silently.
+    reversed_y = Y.iloc[::-1]
 
-    assert set(inputs) == {"X"}
+    with pytest.raises(ValueError, match="y's index must equal X's"):
+        _model().create_step_inputs(step, X, reversed_y)
 
 
 def test_an_unknown_step_raises() -> None:

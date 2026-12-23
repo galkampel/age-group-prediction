@@ -3,8 +3,9 @@
 The total and the probability step are Pyro models (``PyroModule``), trained
 apart. The neighborhood effect is a Pyro sub-module a step may hold.
 ``BayesianTotalTimesProbabilityModel`` holds both steps: its
-``create_step_inputs`` and ``create_log_exposure`` make their tensors from X,
-and its ``sample_draws`` chains their draws into count draws.
+``create_step_inputs`` makes their tensors from X (and y, for a fit), and its
+``sample_draws`` chains their draws into count draws. ``fit_svi`` trains a
+step's guide, built by the caller, by SVI through Lightning.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -17,11 +18,31 @@ Torch is then set once for the whole process to one thread and float64:
   process, or hangs it after a multithreaded LightGBM fit.
 - float64 and one thread make the same seed give the same draws to the bit.
 Only the seed is set per fit, where the training is.
+
+Pyro is set once to keep each module's parameters on the module
+(``module_local_params``), not in Pyro's one global store: without it a
+second guide fitted on the same model in one process would start from the
+first one's parameters. It must come before any model is built; a model
+built earlier fails at its first call. Lightning's information lines ("GPU
+available", tips) are silenced once; its warnings still show.
 """
 
+# isort: off
 import lightgbm  # noqa: F401  # must come before torch: see the docstring
+import logging
+
+import pyro
 import torch
 
+# isort: on
+
+from .inference import (
+    DEFAULT_SVI_SETTINGS,
+    SVIFit,
+    SVILightningModule,
+    SVISettings,
+    fit_svi,
+)
 from .model import BayesianTotalTimesProbabilityModel, TotalTimesProbabilityDraws
 from .neighborhood_effect import NeighborhoodEffect
 from .probability import (
@@ -38,16 +59,23 @@ from .total import (
 
 torch.set_num_threads(1)
 torch.set_default_dtype(torch.float64)
+pyro.settings.set(module_local_params=True)
+logging.getLogger("lightning.pytorch.utilities.rank_zero").setLevel(logging.WARNING)
 
 __all__ = [
+    "DEFAULT_SVI_SETTINGS",
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
     "BayesianTotalTimesProbabilityModel",
     "NeighborhoodEffect",
     "ProbabilityPriors",
+    "SVIFit",
+    "SVILightningModule",
+    "SVISettings",
     "TotalPriors",
     "TotalTimesProbabilityDraws",
     "compute_cohort_intercept_centers",
     "compute_log_exposure_center",
     "compute_total_intercept_center",
+    "fit_svi",
 ]

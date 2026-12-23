@@ -1,8 +1,8 @@
 """The Bayesian total-times-probability model: the total's NB2 draws split into cohorts by the probability step's Dirichlet-multinomial.
 
 The equations are written out in docs/MODEL3_PLAN.md §3. The class has no
-training (M63): it makes each step's tensors from X and chains the two steps'
-draws into count draws.
+training (M63): it makes each step's tensors from X (and y, for a fit) and
+chains the two steps' draws into count draws.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import pandas as pd
 import pyro.distributions as dist
 import torch
 from pyro.infer import Predictive
+from pyro.nn import PyroModule
 
 from ...feature_engineering import FeatureTransformer
 from ...preprocessing import ExposureTransformer
@@ -24,7 +25,7 @@ __all__ = ["BayesianTotalTimesProbabilityModel", "TotalTimesProbabilityDraws"]
 
 
 class TotalTimesProbabilityDraws(NamedTuple):
-    """The draws of one ``sample_draws`` call, all made under its seed.
+    """The draws of one ``sample_draws`` call, all made from its ``rng``.
 
     The two dicts are each step's ``Predictive`` output, Pyro's draws by site
     name. Parameter sites keep Pyro's size-1 dimension: the total's
@@ -48,7 +49,10 @@ class BayesianTotalTimesProbabilityModel:
     The caller builds the parts from the training rows: the two feature
     transformers fitted; the prior centers by ``compute_total_intercept_center``,
     ``compute_log_exposure_center`` and ``compute_cohort_intercept_centers``;
-    the neighborhood effects and the two steps; then this class.
+    the two steps by their constructors, each with its neighborhood effect or
+    None; then this class. Each step's guide, which the caller builds,
+    is trained by ``fit_svi`` on ``create_step_inputs(step, X, y)``, and
+    ``sample_draws`` takes the two guides.
 
     ``exposure_column`` names X's apartments column, the total's offset
     ``log A_b`` (unlike ``CountModel``'s ``exposure=`` argument); None means
@@ -83,13 +87,18 @@ class BayesianTotalTimesProbabilityModel:
         self.neighborhood_column = neighborhood_column
 
     def create_step_inputs(
-        self, step: Literal["total", "probability"], X: pd.DataFrame
+        self,
+        step: Literal["total", "probability"],
+        X: pd.DataFrame,
+        y: pd.DataFrame | None = None,
     ) -> dict[str, torch.Tensor]:
-        """One step's ``forward`` arguments from X: ``X`` and, with a neighborhood effect, ``neighborhood_indices``.
+        """One step's ``forward`` arguments from X and, for a fit, y: all but ``n_buildings``.
 
-        The caller adds the rest: the total's
-        ``log_exposure=self.create_log_exposure(X)`` and, in training, the step's
-        targets and ``n_buildings`` (see the step's ``forward``).
+        The total: ``X``, ``log_exposure`` and, given y, ``totals`` (y's row
+        sums). The probability step: ``X`` and, given y, ``cohort_counts``
+        (y's columns). Each, with a neighborhood effect, ``neighborhood_indices``.
+        y is (n_rows, n_cohorts), the counts in its columns' order; its index
+        must equal X's, so the targets are the same rows in the same order.
         """
         model: BayesianTotalModel | BayesianCohortProbabilityModel
         if step == "total":
@@ -100,6 +109,11 @@ class BayesianTotalTimesProbabilityModel:
             transformer = self.probability_feature_transformer
         else:
             raise ValueError(f"step must be 'total' or 'probability'; got {step!r}")
+        # A y of the right length in another order would train silently.
+        if y is not None and not y.index.equals(X.index):
+            raise ValueError(
+                "y's index must equal X's: the same rows in the same order"
+            )
         # (n_rows, n_features)
         features = transformer.transform(X).to_numpy(dtype=float)
         # One column would spread over every coefficient silently (M101).
@@ -109,6 +123,14 @@ class BayesianTotalTimesProbabilityModel:
                 f"but the {step} step has {model.n_features} coefficients"
             )
         inputs = {"X": torch.tensor(features)}
+        if step == "total":
+            inputs["log_exposure"] = self.create_log_exposure(X)  # (n_rows,)
+            if y is not None:
+                # C_b, (n_rows,)
+                inputs["totals"] = torch.tensor(y.sum(axis=1).to_numpy(dtype=float))
+        elif y is not None:
+            # (n_rows, n_cohorts)
+            inputs["cohort_counts"] = torch.tensor(y.to_numpy(dtype=float))
         # The id column, never a feature (M14), turned into indices by the
         # step's own effect (M100).
         if model.neighborhood_effect is not None:
@@ -128,28 +150,35 @@ class BayesianTotalTimesProbabilityModel:
         return torch.tensor(np.log(exposure.to_numpy()))
 
     def sample_draws(
-        self, X: pd.DataFrame, *, n_draws: int = 1_000, random_state: int
+        self,
+        X: pd.DataFrame,
+        *,
+        total_guide: PyroModule | None = None,
+        probability_guide: PyroModule | None = None,
+        n_draws: int = 1_000,
+        rng: int | np.random.Generator | None = None,
     ) -> TotalTimesProbabilityDraws:
         """Count draws per building and cohort, with both steps' draws they were made from.
 
-        The steps' parameters are drawn from their priors. Each draw's counts
-        sum to that draw's total and split it by that draw's shares.
-        ``random_state`` seeds torch (the steps' draws, the Dirichlet) and
-        numpy (the multinomial); the caller's random states are left as they
-        were, and the same seed gives the same draws.
+        Each step's parameters are drawn from its trained guide
+        (``fit_svi(...).guide``), or from its priors when the guide is None.
+        Each draw's counts sum to that draw's total and split it by that
+        draw's shares. ``rng`` decides the random numbers, as in ``fit_svi``: a
+        number repeats the draws, None gives new ones each time.
         """
         total_inputs = self.create_step_inputs("total", X)
         probability_inputs = self.create_step_inputs("probability", X)
-        log_exposure = self.create_log_exposure(X)  # (n_rows,)
-        # fork_rng puts the caller's torch state back on exit (M86).
+        rng = np.random.default_rng(rng)
+        # Pyro draws only from torch's global state, so it is seeded here from
+        # rng; fork_rng puts the caller's state back on exit (M86).
         with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(random_state)
-            total_draws = Predictive(self.total_model, num_samples=n_draws)(
-                **total_inputs, log_exposure=log_exposure
-            )
-            probability_draws = Predictive(self.probability_model, num_samples=n_draws)(
-                **probability_inputs
-            )
+            torch.manual_seed(int(rng.integers(2**63)))
+            total_draws = Predictive(
+                self.total_model, guide=total_guide, num_samples=n_draws
+            )(**total_inputs)
+            probability_draws = Predictive(
+                self.probability_model, guide=probability_guide, num_samples=n_draws
+            )(**probability_inputs)
             # ξ: (n_draws, 1), then (n_draws, 1, 1) to meet each draw's shares.
             concentration = probability_draws["log_concentration"].exp()[..., None]
             # Each building's own shares in this draw, Dirichlet(ξ p_b), as
@@ -163,7 +192,5 @@ class BayesianTotalTimesProbabilityModel:
         # per row, which torch's and Pyro's cannot (M98). The shares are
         # float64 (torch's default, set at import, M49), as numpy needs.
         # Counts: (n_draws, n_rows, n_cohorts).
-        cohort_counts = np.random.default_rng(random_state).multinomial(
-            totals, drawn_shares.numpy()
-        )
+        cohort_counts = rng.multinomial(totals, drawn_shares.numpy())
         return TotalTimesProbabilityDraws(cohort_counts, total_draws, probability_draws)

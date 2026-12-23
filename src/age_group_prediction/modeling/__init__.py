@@ -16,6 +16,8 @@ from .bayesian import (
     BayesianTotalTimesProbabilityModel,
     NeighborhoodEffect,
     ProbabilityPriors,
+    SVIFit,
+    SVISettings,
     TotalPriors,
     TotalTimesProbabilityDraws,
 )
@@ -47,6 +49,8 @@ __all__ = [
     "ProbabilityPriors",
     "Regressor",
     "ReplicationMethod",
+    "SVIFit",
+    "SVISettings",
     "TotalPriors",
     "TotalTimesProbabilityDraws",
     "TotalTimesProbabilityModel",

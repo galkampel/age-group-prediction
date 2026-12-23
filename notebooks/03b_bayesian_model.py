@@ -398,76 +398,22 @@ def _(train_age_group):
 def _(
     BayesianCohortProbabilityModel,
     BayesianTotalModel,
-    COHORTS,
+    BayesianTotalTimesProbabilityModel,
     NeighborhoodEffect,
     REFERENCE_INDEX,
     cohort_intercept_centers,
     log_exposure_center,
     probability_feature_transformer,
+    seed,
     total_feature_transformer,
     total_intercept_center,
     total_intercept_center_without_exposure,
     train_age_group,
 ):
-    def build_neighborhood_effect(level, effects_per_neighborhood):
-        """The neighborhood effect at ``level`` ("ignored", "fixed_effects" or "hierarchical"), None when ignored."""
-        if level == "ignored":
-            return None
-        return NeighborhoodEffect(
-            train_age_group.X["neighborhood_id"],
-            level=level,
-            effects_per_neighborhood=effects_per_neighborhood,
-        )
-
-    def build_total_model(neighborhood_level, exposure_setting):
-        """The total, before any fit.
-
-        ``exposure_setting``: "none", "exposure" or "exposure_and_size" (the
-        size coefficient θ on top of the exposure).
-        """
-        if exposure_setting == "none":
-            intercept_center = total_intercept_center_without_exposure
-        elif exposure_setting in ("exposure", "exposure_and_size"):
-            intercept_center = total_intercept_center
-        else:
-            raise ValueError(f"unknown exposure_setting: {exposure_setting!r}")
-        return BayesianTotalModel(
-            len(total_feature_transformer.feature_names_),
-            intercept_center,
-            log_exposure_center=(
-                log_exposure_center if exposure_setting == "exposure_and_size" else None
-            ),
-            neighborhood_effect=build_neighborhood_effect(neighborhood_level, 1),
-        )
-
-    def build_probability_model(neighborhood_level):
-        """The probability step, before any fit; ``neighborhood_level`` as above."""
-        return BayesianCohortProbabilityModel(
-            len(probability_feature_transformer.feature_names_),
-            cohort_intercept_centers,
-            REFERENCE_INDEX,
-            # One effect per free cohort: kindergarten and high school.
-            neighborhood_effect=build_neighborhood_effect(
-                neighborhood_level, len(COHORTS) - 1
-            ),
-        )
-
-    return build_probability_model, build_total_model
-
-
-@app.cell
-def _(
-    BayesianTotalTimesProbabilityModel,
-    build_probability_model,
-    build_total_model,
-    probability_feature_transformer,
-    seed,
-    total_feature_transformer,
-    train_age_group,
-):
     n_prior_draws = 1_000
     # (total's neighborhood level, exposure setting, probability step's
-    # neighborhood level).
+    # neighborhood level). The exposure setting: "none", "exposure" or
+    # "exposure_and_size" (the size coefficient θ on top of the exposure).
     # The two steps share no parameter, so each neighborhood level is checked
     # on both steps at once, and θ and "no exposure" with neighborhoods ignored.
     PRIOR_SETTINGS = {
@@ -481,15 +427,52 @@ def _(
     prior_draws = {}
     for _name, _setting in PRIOR_SETTINGS.items():
         _total_level, _exposure_setting, _probability_level = _setting
+        _total_effect = (
+            None
+            if _total_level == "ignored"
+            else NeighborhoodEffect(
+                train_age_group.X["neighborhood_id"], level=_total_level
+            )
+        )
+        _total_model = BayesianTotalModel(
+            len(total_feature_transformer.feature_names_),
+            (
+                total_intercept_center_without_exposure
+                if _exposure_setting == "none"
+                else total_intercept_center
+            ),
+            log_exposure_center=(
+                log_exposure_center
+                if _exposure_setting == "exposure_and_size"
+                else None
+            ),
+            neighborhood_effect=_total_effect,
+        )
+        _probability_effect = (
+            None
+            if _probability_level == "ignored"
+            else NeighborhoodEffect(
+                train_age_group.X["neighborhood_id"],
+                level=_probability_level,
+                # One effect per free cohort: kindergarten and high school.
+                effects_per_neighborhood=len(cohort_intercept_centers),
+            )
+        )
+        _probability_model = BayesianCohortProbabilityModel(
+            len(probability_feature_transformer.feature_names_),
+            cohort_intercept_centers,
+            REFERENCE_INDEX,
+            neighborhood_effect=_probability_effect,
+        )
         _model = BayesianTotalTimesProbabilityModel(
-            total_model=build_total_model(_total_level, _exposure_setting),
-            probability_model=build_probability_model(_probability_level),
+            total_model=_total_model,
+            probability_model=_probability_model,
             total_feature_transformer=total_feature_transformer,
             probability_feature_transformer=probability_feature_transformer,
             exposure_column=None if _exposure_setting == "none" else "n_apartments",
         )
         prior_draws[_name] = _model.sample_draws(
-            train_age_group.X, n_draws=n_prior_draws, random_state=seed
+            train_age_group.X, n_draws=n_prior_draws, rng=seed
         )
     return (prior_draws,)
 
@@ -724,6 +707,11 @@ def _(COHORTS, building_values, np, prior_draws, training_counts):
     )
     prior_check_figure.update_annotations(font_size=11)
     prior_check_figure
+    return
+
+
+@app.cell
+def _():
     return
 
 
