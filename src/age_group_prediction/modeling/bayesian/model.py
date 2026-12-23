@@ -7,6 +7,7 @@ chains the two steps' draws into count draws.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Literal, NamedTuple
 
 import numpy as np
@@ -21,7 +22,36 @@ from ...preprocessing import ExposureTransformer
 from .probability import BayesianCohortProbabilityModel
 from .total import BayesianTotalModel
 
-__all__ = ["BayesianTotalTimesProbabilityModel", "TotalTimesProbabilityDraws"]
+__all__ = [
+    "BayesianTotalTimesProbabilityModel",
+    "TotalTimesProbabilityDraws",
+    "draw_in_batches",
+]
+
+# Predictive keeps the full record of every draw until its call ends. With
+# full-covariance guides 1,000 draws of 305 rows added 1.7 GB in one call and
+# 0.6 GB in batches of 200 (V11b); 10,000 in one call would take about 17 GB.
+DRAWS_PER_BATCH = 200
+
+
+def draw_in_batches(
+    model: PyroModule,
+    guide: PyroModule | None,
+    inputs: Mapping[str, torch.Tensor],
+    n_draws: int,
+) -> dict[str, torch.Tensor]:
+    """``Predictive``'s draws by variable name, (n_draws, ...), made ``DRAWS_PER_BATCH`` at a time.
+
+    From the priors when ``guide`` is None. The random numbers are torch's
+    global ones, so the caller sets the seed, once for all the batches.
+    """
+    batches = [
+        Predictive(
+            model, guide=guide, num_samples=min(DRAWS_PER_BATCH, n_draws - start)
+        )(**inputs)
+        for start in range(0, n_draws, DRAWS_PER_BATCH)
+    ]
+    return {name: torch.cat([batch[name] for batch in batches]) for name in batches[0]}
 
 
 class TotalTimesProbabilityDraws(NamedTuple):
@@ -173,12 +203,12 @@ class BayesianTotalTimesProbabilityModel:
         # rng; fork_rng puts the caller's state back on exit (M86).
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(int(rng.integers(2**63)))
-            total_draws = Predictive(
-                self.total_model, guide=total_guide, num_samples=n_draws
-            )(**total_inputs)
-            probability_draws = Predictive(
-                self.probability_model, guide=probability_guide, num_samples=n_draws
-            )(**probability_inputs)
+            total_draws = draw_in_batches(
+                self.total_model, total_guide, total_inputs, n_draws
+            )
+            probability_draws = draw_in_batches(
+                self.probability_model, probability_guide, probability_inputs, n_draws
+            )
             # ξ: (n_draws, 1), then (n_draws, 1, 1) to meet each draw's shares.
             concentration = probability_draws["log_concentration"].exp()[..., None]
             # Each building's own shares in this draw, Dirichlet(ξ p_b), as

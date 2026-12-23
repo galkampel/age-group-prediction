@@ -8,7 +8,9 @@ guide and the loss::
     loss_fn = Trace_ELBO()(step, guide)
     fit = fit_svi(loss_fn, inputs, rng=0)
 
-This guide starts at the prior mean, the same point for every seed, with a
+This guide, one Normal with a full covariance over every parameter, is the
+usual one; ``LinkedBlocksGuide`` trains in about half the time and is less
+exact. Both start at the prior mean, the same point for every seed, with a
 small spread (M83). The trained guide holds every trained number (each
 parameter is a ``pyro.sample`` site of the step), so draws come from
 ``Predictive(step, guide=fit.guide)``, as
@@ -23,7 +25,7 @@ so ``forward`` must take it.
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import NamedTuple, cast
 
@@ -32,6 +34,7 @@ import torch
 from lightning.pytorch import LightningModule, Trainer
 from lightning.pytorch.callbacks import EarlyStopping
 from lightning.pytorch.utilities.types import OptimizerLRSchedulerConfig
+from pyro.infer.autoguide import AutoStructured, init_to_mean
 from pyro.infer.elbo import ELBOModule
 from pyro.nn import PyroModule
 from torch.optim.lr_scheduler import ReduceLROnPlateau
@@ -39,6 +42,7 @@ from torch.utils.data import BatchSampler, DataLoader, RandomSampler, StackDatas
 
 __all__ = [
     "DEFAULT_SVI_SETTINGS",
+    "LinkedBlocksGuide",
     "SVIFit",
     "SVILightningModule",
     "SVISettings",
@@ -47,6 +51,9 @@ __all__ = [
 
 # The epoch mean the rate's halving and the early stop watch (M90).
 MONITOR = "negative_elbo_per_building"
+
+# The neighborhoods' standardized effects z, as ``NeighborhoodEffect`` names them.
+NEIGHBORHOOD_EFFECTS_NAME = "neighborhood_standardized_effects"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,7 +79,7 @@ class SVISettings:
     halving and the stop may react to chance.
     """
 
-    max_steps: int = 10_000
+    max_steps: int = 20_000
     steps_per_epoch: int = 100
     patience: int = 10
     min_improvement: float = 0.001
@@ -81,7 +88,7 @@ class SVISettings:
     batch_size: int | None = None
 
 
-# The default settings: M81's numbers, the full batch.
+# The default settings: M81's numbers, the maximum raised at V11b, the full batch.
 DEFAULT_SVI_SETTINGS = SVISettings()
 
 
@@ -144,6 +151,70 @@ class SVILightningModule(LightningModule):
                 "interval": "epoch",
             },
         }
+
+
+class LinkedBlocksGuide(AutoStructured):
+    """A guide for a step with a neighborhood effect: faster than the full covariance, less exact.
+
+    The parameters shared by all buildings (the intercept, the coefficients,
+    the noise, the neighborhoods' spread) are one Normal with a full
+    covariance; given them, each standardized neighborhood effect is a Normal
+    of its own, whose center moves linearly with them::
+
+        q(shared, z) = N(shared; m, L Lᵀ) Π_i N(z_i; a_i + w_iᵀ (shared − m), s_i²)
+
+    ``shared_parameter_names``: every parameter of the step but the
+    neighborhood effects, by its name in the step's ``forward``. For the
+    hierarchical total: ``("intercept", "coefficients",
+    "log_inverse_dispersion", "neighborhood_scale")``, and
+    ``"size_coefficient"`` when the total has θ. A missing or an extra name
+    raises at the guide's first call.
+
+    Measured at the hierarchical level (V11b, 5 seeds). Beside the full
+    covariance: about half the time, a composite validation CRPS 0.005 higher
+    (the noise between seeds), an RMSE 0.5–0.9% higher. Beside NUTS, in the
+    total: the SDs of neighborhood-level features' coefficients are 0.73–0.85
+    of NUTS's (full covariance 0.97–1.04), and σ_u is too low, by 0.4 of its
+    SD. For exploring; fit the final model with the full covariance.
+    """
+
+    def __init__(
+        self,
+        model: PyroModule,
+        shared_parameter_names: Sequence[str],
+        init_scale: float = 0.1,
+    ) -> None:
+        # links: for each parameter, the parameters its center moves with, each
+        # linearly.
+        # Step 1, the shared parameters: each moves with those before it in the
+        # list, so every pair is linked once. With (a, b, c):
+        # {"a": {}, "b": {"a": "linear"}, "c": {"a": "linear", "b": "linear"}}.
+        links: dict[str, dict[str, str | Callable]] = {
+            name: dict.fromkeys(shared_parameter_names[:position], "linear")
+            for position, name in enumerate(shared_parameter_names)
+        }
+        # Step 2, one more entry, the neighborhood effects z: they move with
+        # every shared parameter (the w_i of the formula), and none moves with z.
+        links[NEIGHBORHOOD_EFFECTS_NAME] = dict.fromkeys(
+            shared_parameter_names, "linear"
+        )
+        super().__init__(
+            model,
+            # Step 3, the spread around each center. "mvn": a parameter's own
+            # elements are correlated (the coefficients with each other); with
+            # step 1's links, one full covariance over the shared parameters.
+            # "normal": each neighborhood effect has its own SD, the s_i.
+            conditionals={
+                **dict.fromkeys(shared_parameter_names, "mvn"),
+                NEIGHBORHOOD_EFFECTS_NAME: "normal",
+            },
+            dependencies=links,
+            # Step 4, the start: each center at its prior mean. A copy, since in
+            # a plate the prior mean is one number in memory for every element,
+            # which Adam refuses to update.
+            init_loc_fn=lambda parameter: init_to_mean(parameter).clone(),
+            init_scale=init_scale,  # the SDs at the start
+        )
 
 
 def fit_svi(

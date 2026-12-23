@@ -21,6 +21,8 @@ from joblib import Parallel, delayed
 # the joblib worker that imports this module by name.
 # isort: off
 from age_group_prediction.modeling.bayesian import (
+    LinkedBlocksGuide,
+    NeighborhoodEffect,
     SVIFit,
     SVILightningModule,
     SVISettings,
@@ -94,7 +96,7 @@ def assert_the_posterior(fit: SVIFit, model: NormalMean) -> None:
 
 @pytest.fixture(scope="module")
 def default_fit() -> tuple[SVIFit, NormalMean]:
-    """The defaults: the full batch, 100-step epochs, patience 10, at most 10,000 steps."""
+    """The defaults: the full batch, 100-step epochs, patience 10, at most 20,000 steps."""
     model = NormalMean()
     return fit_svi(create_loss(model), INPUTS, rng=0), model
 
@@ -286,3 +288,85 @@ def test_a_fit_inside_a_joblib_worker_equals_the_same_fit_outside() -> None:
     (inside,) = Parallel(n_jobs=2)(delayed(short_fit)(7) for _ in range(1))
 
     assert_the_same_fit(inside, short_fit(7))
+
+
+# --- The linked-blocks guide ---------------------------------------------------
+
+NEIGHBORHOODS = [f"N_{i % 4}" for i in range(N_ROWS)]
+SHARED_PARAMETER_NAMES = ("mean", "neighborhood_scale")
+NEIGHBORHOOD_EFFECTS_NAME = "neighborhood_standardized_effects"
+
+
+class NeighborhoodMean(PyroModule):
+    """``NormalMean`` with a hierarchical neighborhood effect, the steps' own class."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.neighborhood_effect = NeighborhoodEffect(NEIGHBORHOODS)
+
+    def forward(
+        self,
+        neighborhood_indices: torch.Tensor,
+        observations: torch.Tensor | None = None,
+        n_buildings: int | None = None,
+    ) -> None:
+        mean = pyro.sample("mean", dist.Normal(0.0, 1.0))
+        effects = self.neighborhood_effect(neighborhood_indices)[..., 0]
+        with pyro.plate("rows", len(neighborhood_indices)):
+            pyro.sample(
+                "observations", dist.Normal(mean + effects, 1.0), obs=observations
+            )
+
+
+def linked_fit(
+    shared_parameter_names: tuple[str, ...] = SHARED_PARAMETER_NAMES,
+) -> SVIFit:
+    model = NeighborhoodMean()
+    indices = model.neighborhood_effect.create_neighborhood_indices(NEIGHBORHOODS)
+    inputs = {
+        "neighborhood_indices": torch.tensor(indices),
+        "observations": OBSERVATIONS,
+    }
+    guide = LinkedBlocksGuide(model, shared_parameter_names)
+    return fit_svi(Trace_ELBO()(model, guide), inputs, SHORT, rng=0)
+
+
+def test_the_linked_guide_links_every_parameter_and_trains_the_links() -> None:
+    # A missing link would give a weaker guide without an error.
+    guide = linked_fit().guide
+
+    # "mvn": a parameter's own elements are correlated, as the coefficients are.
+    assert guide.conditionals == {
+        "mean": "mvn",
+        "neighborhood_scale": "mvn",
+        NEIGHBORHOOD_EFFECTS_NAME: "normal",
+    }
+    links = {
+        name.removeprefix("deps."): weights
+        for name, weights in guide.named_parameters()
+        if name.startswith("deps.")
+    }
+    assert set(links) == {
+        "neighborhood_scale.mean.weight",
+        f"{NEIGHBORHOOD_EFFECTS_NAME}.mean.weight",
+        f"{NEIGHBORHOOD_EFFECTS_NAME}.neighborhood_scale.weight",
+    }
+    # They start at 0.
+    assert all((weights != 0).all() for weights in links.values())
+
+
+@pytest.mark.parametrize(
+    ("shared_parameter_names", "error"),
+    [(("mean",), KeyError), ((*SHARED_PARAMETER_NAMES, "size"), AssertionError)],
+)
+def test_the_linked_guide_refuses_a_missing_or_an_extra_name(
+    shared_parameter_names: tuple[str, ...], error: type[Exception]
+) -> None:
+    with pytest.raises(error):
+        linked_fit(shared_parameter_names)
+
+
+def test_a_joblib_worker_returns_a_linked_guide() -> None:
+    (inside,) = Parallel(n_jobs=2)(delayed(linked_fit)() for _ in range(1))
+
+    assert_the_same_fit(inside, linked_fit())

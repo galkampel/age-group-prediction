@@ -38,6 +38,7 @@ import torch
 
 from .inference import (
     DEFAULT_SVI_SETTINGS,
+    LinkedBlocksGuide,
     SVIFit,
     SVILightningModule,
     SVISettings,
@@ -67,6 +68,7 @@ __all__ = [
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
     "BayesianTotalTimesProbabilityModel",
+    "LinkedBlocksGuide",
     "NeighborhoodEffect",
     "ProbabilityPriors",
     "SVIFit",

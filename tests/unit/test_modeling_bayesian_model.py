@@ -17,6 +17,7 @@ from age_group_prediction.modeling.bayesian import (
     BayesianCohortProbabilityModel,
     BayesianTotalModel,
     BayesianTotalTimesProbabilityModel,
+    LinkedBlocksGuide,
     NeighborhoodEffect,
     ProbabilityPriors,
     SVISettings,
@@ -27,10 +28,12 @@ from age_group_prediction.modeling.bayesian import (
 )
 
 import torch
-from pyro.infer import Trace_ELBO
+from pyro.infer import Predictive, Trace_ELBO
 from pyro.infer.autoguide import AutoMultivariateNormal, init_to_mean
 from pyro.infer.elbo import ELBOModule
 from pyro.nn import PyroModule
+
+import age_group_prediction.modeling.bayesian.model as model_module
 
 # isort: on
 
@@ -127,6 +130,34 @@ def test_each_draws_cohort_counts_sum_to_that_draws_total() -> None:
     np.testing.assert_array_equal(
         draws.cohort_counts.sum(axis=-1), draws.total_draws["total"].numpy()
     )
+
+
+def test_many_draws_come_in_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Predictive keeps every draw's record until its call ends, so one call
+    # for all the draws can fill the memory.
+    batch_sizes: list[int] = []
+
+    def recording_predictive(
+        model: PyroModule, *, guide: PyroModule | None, num_samples: int
+    ) -> Predictive:
+        batch_sizes.append(num_samples)
+        return Predictive(model, guide=guide, num_samples=num_samples)
+
+    monkeypatch.setattr(model_module, "Predictive", recording_predictive)
+    model = _model(with_effects=True)
+
+    draws = model.sample_draws(NEW_X, n_draws=450, rng=3)
+
+    assert batch_sizes == [200, 200, 50] * 2  # the total's, the probability step's
+    assert draws.cohort_counts.shape == (450, len(NEW_X), 3)
+    np.testing.assert_array_equal(
+        draws.cohort_counts.sum(axis=-1), draws.total_draws["total"].numpy()
+    )
+    for step_draws in (draws.total_draws, draws.probability_draws):
+        assert "unseen_neighborhood_donors" in step_draws
+        assert all(len(values) == 450 for values in step_draws.values())
+        # Every draw its own: a batch that repeated the seed would repeat these.
+        assert len(step_draws["neighborhood_scale"].unique(dim=0)) == 450
 
 
 def test_the_totals_are_split_as_a_dirichlet_multinomial() -> None:
@@ -317,12 +348,22 @@ def _create_loss(step: PyroModule) -> ELBOModule:
 
 
 def test_draws_from_fitted_guides_use_the_guides() -> None:
-    # Two 50-step fits; the probability step's on batches of 16 rows with its
+    # Two 50-step fits: the total's with the linked-blocks guide; the
+    # probability step's with the usual one, on batches of 16 rows with its
     # neighborhood effect, so the indices are sliced with the rows.
     model = _model(with_effects=True)
     settings = SVISettings(max_steps=50)
+    total_guide = LinkedBlocksGuide(
+        model.total_model,
+        shared_parameter_names=(
+            "intercept",
+            "coefficients",
+            "log_inverse_dispersion",
+            "neighborhood_scale",
+        ),
+    )
     total_fit = fit_svi(
-        _create_loss(model.total_model),
+        Trace_ELBO()(model.total_model, total_guide),
         model.create_step_inputs("total", X, Y),
         settings,
         rng=0,
