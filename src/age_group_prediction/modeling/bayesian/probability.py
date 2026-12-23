@@ -9,14 +9,20 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import pyro
 import pyro.distributions as dist
 import torch
+from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
 from .neighborhood_effect import NeighborhoodEffect
 
-__all__ = ["BayesianCohortProbabilityModel", "ProbabilityPriors"]
+__all__ = [
+    "BayesianCohortProbabilityModel",
+    "ProbabilityPriors",
+    "compute_cohort_intercept_centers",
+]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +50,30 @@ class ProbabilityPriors:
 DEFAULT_PROBABILITY_PRIORS = ProbabilityPriors()
 
 
+def compute_cohort_intercept_centers(
+    cohort_counts: ArrayLike, reference_index: int
+) -> tuple[float, ...]:
+    """The probability step's γ0 prior centers: log(n_k / n_ref), each free cohort's children against the reference's.
+
+    ``cohort_counts`` is (n_rows, n_cohorts); the centers come in the
+    columns' order, the reference left out.
+    """
+    children = np.asarray(cohort_counts, dtype=float).sum(axis=0)  # n_k, (K,)
+    # numpy would take -1 as the last column silently.
+    if not 0 <= reference_index < len(children):
+        raise ValueError(
+            f"reference_index must be a position among the {len(children)} "
+            f"columns of cohort_counts; got {reference_index}"
+        )
+    # A cohort without a child would have a center of log 0.
+    if (children == 0).any():
+        raise ValueError(
+            f"every cohort needs a child; children per cohort: {children.tolist()}"
+        )
+    free_children = np.delete(children, reference_index)
+    return tuple(np.log(free_children / children[reference_index]).tolist())
+
+
 class BayesianCohortProbabilityModel(PyroModule):
     """A Dirichlet-multinomial split of each building's children into cohorts.
 
@@ -67,7 +97,7 @@ class BayesianCohortProbabilityModel(PyroModule):
     ``n_features`` is the number of columns of the transformed features;
     ``intercept_prior_centers`` are γ0's prior centers, one per free cohort
     in the count columns' order, from the training rows
-    (``BayesianTotalTimesProbabilityModel.intercept_centers``);
+    (``compute_cohort_intercept_centers``);
     ``reference_index`` is the reference cohort's
     position among the count columns (elementary, M60). The counts go in and
     the shares come out in the columns' own order.

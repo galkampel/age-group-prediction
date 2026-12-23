@@ -9,14 +9,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
 import pyro
 import pyro.distributions as dist
 import torch
+from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
 
 from .neighborhood_effect import NeighborhoodEffect
 
-__all__ = ["BayesianTotalModel", "TotalPriors"]
+__all__ = [
+    "BayesianTotalModel",
+    "TotalPriors",
+    "compute_log_exposure_center",
+    "compute_total_intercept_center",
+]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,6 +51,27 @@ class TotalPriors:
 DEFAULT_TOTAL_PRIORS = TotalPriors()
 
 
+def compute_total_intercept_center(
+    totals: ArrayLike, exposure: ArrayLike | None = None
+) -> float:
+    """The total's β0 prior center: the log of the rows' children per apartment, log(Σ C_b / Σ A_b).
+
+    Without an exposure every building counts as 1 apartment: the log of
+    the mean total per row. −inf, with numpy's divide warning, if every
+    total is 0.
+    """
+    totals = np.asarray(totals, dtype=float)
+    apartments = (
+        len(totals) if exposure is None else np.asarray(exposure, dtype=float).sum()
+    )
+    return float(np.log(totals.sum() / apartments))
+
+
+def compute_log_exposure_center(exposure: ArrayLike) -> float:
+    """θ's center: the training rows' mean log apartments, the mean of log A_b."""
+    return float(np.log(np.asarray(exposure, dtype=float)).mean())
+
+
 class BayesianTotalModel(PyroModule):
     """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ [+ u_j[b]]`` and ``C_b ~ NB2(μ_b, δ)``.
 
@@ -55,8 +83,8 @@ class BayesianTotalModel(PyroModule):
     With ``log_exposure_center``, ``log μ_b`` gains the size term
     ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
     ``1 + θ``, and θ = 0 is children proportional to apartments. The center
-    is the training rows' mean of ``log A_b``, computed by the caller; None
-    means no θ.
+    is the training rows' mean of ``log A_b``
+    (``compute_log_exposure_center``); None means no θ.
 
     With ``neighborhood_effect``, ``log μ_b`` gains the building's
     neighborhood effect ``u_j[b]`` (σ_u z_j[b] at the hierarchical level, s z_j[b]
@@ -66,8 +94,7 @@ class BayesianTotalModel(PyroModule):
 
     ``n_features`` is the number of columns of the transformed features, one
     coefficient each; ``intercept_prior_center`` is β0's prior center, from
-    the training rows
-    (``BayesianTotalTimesProbabilityModel.intercept_center``).
+    the training rows (``compute_total_intercept_center``).
     """
 
     def __init__(

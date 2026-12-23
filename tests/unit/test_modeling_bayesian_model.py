@@ -1,4 +1,4 @@
-"""The Bayesian total-times-probability model, without a fit: each step's tensors from X, the log exposure, the checks, the prior centers, and draws from the priors (each draw's counts summing to its total, split as §3's Dirichlet-multinomial)."""
+"""The Bayesian total-times-probability model, without a fit: each step's tensors from X, the log exposure, the checks, and draws from the priors (each draw's counts summing to its total, split as §3's Dirichlet-multinomial)."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ from age_group_prediction.modeling.bayesian import (
     NeighborhoodEffect,
     ProbabilityPriors,
     TotalPriors,
+    compute_cohort_intercept_centers,
+    compute_total_intercept_center,
 )
 
 import torch
@@ -69,7 +71,7 @@ def _model(
     total_columns: list[str] = TOTAL_COLUMNS,
     probability_columns: list[str] = PROBABILITY_COLUMNS,
 ) -> BayesianTotalTimesProbabilityModel:
-    """The model built from the training rows as a caller builds it, the centers by its static methods.
+    """The model built from the training rows as a caller builds it, the centers by the package's functions.
 
     With effects, the two steps' effects see the training ids in opposite
     orders, so their indices differ and a step reading the other's shows.
@@ -86,7 +88,7 @@ def _model(
         )
     total_model = BayesianTotalModel(
         3,
-        BayesianTotalTimesProbabilityModel.intercept_center(
+        compute_total_intercept_center(
             Y.sum(axis=1), X["n_apartments"] if exposure_column else None
         ),
         log_exposure_center=log_exposure_center,
@@ -94,7 +96,7 @@ def _model(
     )
     probability_model = BayesianCohortProbabilityModel(
         4,
-        BayesianTotalTimesProbabilityModel.intercept_centers(Y, REFERENCE_INDEX),
+        compute_cohort_intercept_centers(Y, REFERENCE_INDEX),
         REFERENCE_INDEX,
         neighborhood_effect=probability_effect,
     )
@@ -174,7 +176,7 @@ def test_each_rows_counts_follow_that_draws_shares_of_that_row() -> None:
     total_model = BayesianTotalModel(3, float(np.log(1e4)), priors=POISSON_TOTAL_PRIORS)
     probability_model = BayesianCohortProbabilityModel(
         4,
-        BayesianTotalTimesProbabilityModel.intercept_centers(Y, REFERENCE_INDEX),
+        compute_cohort_intercept_centers(Y, REFERENCE_INDEX),
         REFERENCE_INDEX,
         priors=ProbabilityPriors(
             log_concentration_center=float(np.log(1e8)),
@@ -383,52 +385,3 @@ def test_a_one_column_transformer_against_its_steps_features_raises(
 def test_the_size_coefficient_without_an_exposure_column_raises() -> None:
     with pytest.raises(ValueError, match="needs an exposure_column"):
         _model(exposure_column=None, log_exposure_center=3.5)
-
-
-# --- Prior centers -------------------------------------------------------------
-
-
-@pytest.mark.parametrize("with_exposure", [True, False], ids=["exposure", "none"])
-def test_the_intercept_center_is_the_log_of_the_rows_children_per_apartment(
-    with_exposure: bool,
-) -> None:
-    totals = Y.sum(axis=1)
-    exposure = X["n_apartments"] if with_exposure else None
-
-    # Without an exposure every building counts as 1 apartment: the log of
-    # the mean total per row.
-    apartments = X["n_apartments"].sum() if with_exposure else N_ROWS
-    assert BayesianTotalTimesProbabilityModel.intercept_center(
-        totals, exposure
-    ) == pytest.approx(np.log(totals.sum() / apartments), rel=1e-12)
-
-
-def test_the_intercept_centers_are_the_log_of_each_cohorts_children_against_the_reference() -> (
-    None
-):
-    children = Y.sum(axis=0).to_numpy()  # kg, el, hs
-
-    centers = BayesianTotalTimesProbabilityModel.intercept_centers(Y, REFERENCE_INDEX)
-
-    # kg and hs against el, in the columns' order.
-    assert centers == pytest.approx(
-        (np.log(children[0] / children[1]), np.log(children[2] / children[1])),
-        rel=1e-12,
-    )
-
-
-def test_a_cohort_without_a_child_has_no_center() -> None:
-    cohort_counts = Y.copy()
-    cohort_counts["n_highschool"] = 0
-
-    with pytest.raises(ValueError, match="every cohort needs a child"):
-        BayesianTotalTimesProbabilityModel.intercept_centers(
-            cohort_counts, REFERENCE_INDEX
-        )
-
-
-@pytest.mark.parametrize("reference_index", [3, -1], ids=["past the end", "negative"])
-def test_a_reference_index_outside_the_cohorts_raises(reference_index: int) -> None:
-    # numpy would take -1 as the last column silently.
-    with pytest.raises(ValueError, match="reference_index must be a position"):
-        BayesianTotalTimesProbabilityModel.intercept_centers(Y, reference_index)

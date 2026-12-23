@@ -13,7 +13,6 @@ import numpy as np
 import pandas as pd
 import pyro.distributions as dist
 import torch
-from numpy.typing import ArrayLike
 from pyro.infer import Predictive
 
 from ...feature_engineering import FeatureTransformer
@@ -47,8 +46,8 @@ class BayesianTotalTimesProbabilityModel:
     them, ``(C_b,k)_k | C_b ~ DM(C_b, ξ p_b)``.
 
     The caller builds the parts from the training rows: the two feature
-    transformers fitted; the prior centers by ``intercept_center`` and
-    ``intercept_centers`` (θ's: ``float(np.log(X["n_apartments"]).mean())``);
+    transformers fitted; the prior centers by ``compute_total_intercept_center``,
+    ``compute_log_exposure_center`` and ``compute_cohort_intercept_centers``;
     the neighborhood effects and the two steps; then this class.
 
     ``exposure_column`` names X's apartments column, the total's offset
@@ -82,44 +81,6 @@ class BayesianTotalTimesProbabilityModel:
         self.probability_feature_transformer = probability_feature_transformer
         self.exposure_column = exposure_column
         self.neighborhood_column = neighborhood_column
-
-    @staticmethod
-    def intercept_center(totals: ArrayLike, exposure: ArrayLike | None = None) -> float:
-        """The total's β0 prior center: the log of the rows' children per apartment, log(Σ C_b / Σ A_b).
-
-        Without an exposure every building counts as 1 apartment: the log of
-        the mean total per row. −inf, with numpy's divide warning, if every
-        total is 0.
-        """
-        totals = np.asarray(totals, dtype=float)
-        apartments = (
-            len(totals) if exposure is None else np.asarray(exposure, dtype=float).sum()
-        )
-        return float(np.log(totals.sum() / apartments))
-
-    @staticmethod
-    def intercept_centers(
-        cohort_counts: ArrayLike, reference_index: int
-    ) -> tuple[float, ...]:
-        """The probability step's γ0 prior centers: log(n_k / n_ref), each free cohort's children against the reference's.
-
-        ``cohort_counts`` is (n_rows, n_cohorts); the centers come in the
-        columns' order, the reference left out.
-        """
-        children = np.asarray(cohort_counts, dtype=float).sum(axis=0)  # n_k, (K,)
-        # numpy would take -1 as the last column silently.
-        if not 0 <= reference_index < len(children):
-            raise ValueError(
-                f"reference_index must be a position among the {len(children)} "
-                f"columns of cohort_counts; got {reference_index}"
-            )
-        # A cohort without a child would have a center of log 0.
-        if (children == 0).any():
-            raise ValueError(
-                f"every cohort needs a child; children per cohort: {children.tolist()}"
-            )
-        free_children = np.delete(children, reference_index)
-        return tuple(np.log(free_children / children[reference_index]).tolist())
 
     def create_step_inputs(
         self, step: Literal["total", "probability"], X: pd.DataFrame

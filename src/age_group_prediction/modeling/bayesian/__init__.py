@@ -24,8 +24,17 @@ import torch
 
 from .model import BayesianTotalTimesProbabilityModel, TotalTimesProbabilityDraws
 from .neighborhood_effect import NeighborhoodEffect
-from .probability import BayesianCohortProbabilityModel, ProbabilityPriors
-from .total import BayesianTotalModel, TotalPriors
+from .probability import (
+    BayesianCohortProbabilityModel,
+    ProbabilityPriors,
+    compute_cohort_intercept_centers,
+)
+from .total import (
+    BayesianTotalModel,
+    TotalPriors,
+    compute_log_exposure_center,
+    compute_total_intercept_center,
+)
 
 torch.set_num_threads(1)
 torch.set_default_dtype(torch.float64)
@@ -38,4 +47,7 @@ __all__ = [
     "ProbabilityPriors",
     "TotalPriors",
     "TotalTimesProbabilityDraws",
+    "compute_cohort_intercept_centers",
+    "compute_log_exposure_center",
+    "compute_total_intercept_center",
 ]

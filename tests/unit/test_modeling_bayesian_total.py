@@ -1,4 +1,4 @@
-"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect at both its levels, and the shapes of its draws."""
+"""The Bayesian total as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect at both its levels, the shapes of its draws, and its prior centers."""
 
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ from age_group_prediction.modeling.bayesian import (
     BayesianTotalModel,
     NeighborhoodEffect,
     TotalPriors,
+    compute_log_exposure_center,
+    compute_total_intercept_center,
 )
 
 import torch
@@ -451,3 +453,27 @@ def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
         assert fed_back["unseen_neighborhood_donors"].shape == (N_DRAWS, n_unseen)
     else:
         assert "unseen_neighborhood_donors" not in fed_back
+
+
+# --- Prior centers -------------------------------------------------------------
+
+
+@pytest.mark.parametrize("with_exposure", [True, False], ids=["exposure", "none"])
+def test_the_intercept_center_is_the_log_of_the_rows_children_per_apartment(
+    with_exposure: bool,
+) -> None:
+    exposure = APARTMENTS if with_exposure else None
+
+    # Without an exposure every building counts as 1 apartment: the log of
+    # the mean total per row.
+    apartments = APARTMENTS.sum() if with_exposure else N_ROWS
+    assert compute_total_intercept_center(TOTALS, exposure) == pytest.approx(
+        np.log(TOTALS.sum() / apartments), rel=1e-12
+    )
+
+
+def test_the_log_exposure_center_is_the_mean_log_apartments() -> None:
+    # log 1, log e, log e²: a mean of 1.
+    assert compute_log_exposure_center([1.0, np.e, np.e**2]) == pytest.approx(
+        1.0, rel=1e-12
+    )

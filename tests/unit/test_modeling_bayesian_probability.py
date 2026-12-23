@@ -1,4 +1,4 @@
-"""The Bayesian probability step as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect at both its levels, its checks, and the shapes of its draws."""
+"""The Bayesian probability step as a Pyro model, without a fit: its log density against the equations written with scipy, with and without the neighborhood effect at both its levels, its checks, the shapes of its draws, and its prior centers."""
 
 from __future__ import annotations
 
@@ -16,6 +16,7 @@ from age_group_prediction.modeling.bayesian import (
     BayesianCohortProbabilityModel,
     NeighborhoodEffect,
     ProbabilityPriors,
+    compute_cohort_intercept_centers,
 )
 
 import torch
@@ -430,3 +431,37 @@ def test_parameter_draws_fed_back_with_the_effect_give_each_rows_shares(
             fed_back["shares"][:, NEW_ROWS_UNSEEN],
             without_effect["shares"][:, NEW_ROWS_UNSEEN],
         )
+
+
+# --- Prior centers -------------------------------------------------------------
+
+
+def test_the_intercept_centers_are_the_log_of_each_cohorts_children_against_the_reference() -> (
+    None
+):
+    children = COHORT_COUNTS.sum(axis=0)  # kg, el, hs
+
+    centers = compute_cohort_intercept_centers(COHORT_COUNTS, REFERENCE_INDEX)
+
+    # kg and hs against el, in the columns' order.
+    assert centers == pytest.approx(
+        (np.log(children[0] / children[1]), np.log(children[2] / children[1])),
+        rel=1e-12,
+    )
+
+
+def test_a_cohort_without_a_child_has_no_center() -> None:
+    cohort_counts = COHORT_COUNTS.copy()
+    cohort_counts[:, 2] = 0  # no high-school child
+
+    with pytest.raises(ValueError, match="every cohort needs a child"):
+        compute_cohort_intercept_centers(cohort_counts, REFERENCE_INDEX)
+
+
+@pytest.mark.parametrize("reference_index", [3, -1], ids=["past the end", "negative"])
+def test_a_reference_index_outside_the_columns_has_no_centers(
+    reference_index: int,
+) -> None:
+    # numpy would take -1 as the last column silently.
+    with pytest.raises(ValueError, match="reference_index must be a position"):
+        compute_cohort_intercept_centers(COHORT_COUNTS, reference_index)
