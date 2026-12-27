@@ -6,6 +6,8 @@ apart. The neighborhood effect is a Pyro sub-module a step may hold.
 ``create_step_inputs`` makes their tensors from X (and y, for a fit), and its
 ``sample_draws`` chains their draws into count draws. ``fit_svi`` trains a
 step's guide, built by the caller, by SVI through Lightning.
+``DirichletMultinomial`` draws splits of totals that differ per row, for the
+composite model to come (docs/MODEL3_PLAN.md §10).
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -36,6 +38,7 @@ import torch
 
 # isort: on
 
+from .distributions import DirichletMultinomial
 from .inference import (
     DEFAULT_SVI_SETTINGS,
     LinkedBlocksGuide,
@@ -68,6 +71,7 @@ __all__ = [
     "BayesianCohortProbabilityModel",
     "BayesianTotalModel",
     "BayesianTotalTimesProbabilityModel",
+    "DirichletMultinomial",
     "LinkedBlocksGuide",
     "NeighborhoodEffect",
     "ProbabilityPriors",
