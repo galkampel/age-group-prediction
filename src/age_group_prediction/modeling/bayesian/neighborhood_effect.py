@@ -1,4 +1,4 @@
-"""The neighborhood effect, a Pyro sub-module that a step of the Bayesian total-times-probability model adds to its linear predictor.
+"""The neighborhood effect, a Pyro sub-module that a step of the Bayesian composite model adds to its linear predictor.
 
 A neighborhood's effect is ``u_j = scale × z_j``, with ``z_j ~ N(0, 1)`` the
 neighborhood's standardized effect, at one of two levels:
@@ -6,7 +6,7 @@ neighborhood's standardized effect, at one of two levels:
 - hierarchical: the scale is σ_u, the spread between neighborhoods, learned;
 - fixed effects: the scale is a set number s (1 by default), not learned.
 
-The total adds one effect per neighborhood; the probability step adds one per
+The total adds one effect per neighborhood; the concentration step adds one per
 free cohort, ``v_j,k = scale_k × z_j,k``, each cohort with its own scale at
 the hierarchical level.
 
@@ -38,7 +38,7 @@ class NeighborhoodEffect(PyroModule):
     ``level`` chooses the scale:
 
     - ``"hierarchical"``: σ_u ~ HalfNormal(``scale_prior_width``), learned
-      (the probability step's σ_v, one per free cohort).
+      (the concentration step's σ_v, one per free cohort).
       Writing ``u_j`` as σ_u times a standard normal ``z_j`` is the same model
       as ``u_j ~ N(0, σ_u²)``, so a neighborhood with few buildings is pulled
       toward 0.
@@ -56,7 +56,7 @@ class NeighborhoodEffect(PyroModule):
     with its own scale at the hierarchical level (σ_u of shape (k,); one s at
     fixed effects): ``forward`` returns a row of k per
     building, (n, k). The total uses 1 and takes its one column; the
-    probability step uses its free cohorts.
+    concentration step uses its free cohorts.
 
     ``training_neighborhood_ids`` are the training rows' neighborhood ids,
     duplicates allowed; the effect keeps them once each, in order of first
@@ -112,7 +112,7 @@ class NeighborhoodEffect(PyroModule):
         self.fixed_effects_scale = fixed_effects_scale
         self.handle_unseen_neighborhoods = handle_unseen_neighborhoods
         # Not checked here: each step checks its effect's count (the total 1,
-        # the probability step its free cohorts).
+        # the concentration step its free cohorts).
         self.effects_per_neighborhood = effects_per_neighborhood
 
     @property

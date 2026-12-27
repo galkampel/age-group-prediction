@@ -23,9 +23,9 @@ def _():
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    # Age Group Prediction: the Bayesian total-times-probability model
+    # Age Group Prediction: the Bayesian composite model
 
-    The Bayesian model of `docs/MODEL3_PLAN.md` §3: each building's children
+    The Bayesian model of `docs/MODEL3_PLAN.md` §10.1: each building's children
     drawn from an NB2 total, then split into the three cohorts by a
     Dirichlet-multinomial. This notebook holds what is specific to it.
 
@@ -45,8 +45,8 @@ def _(mo):
 
     The synthetic population of `02_objective_eda.py`, where it is described;
     the same code as `03_hyperparameter_tuning.py`, except that X keeps
-    `neighborhood_id`: the Bayesian model reads it as the group column, and
-    the feature transformers drop it.
+    `neighborhood_id`: the Bayesian model will read it once neighborhoods
+    return (W6), and the feature transformers drop it.
     """)
     return
 
@@ -165,8 +165,8 @@ def _(ExposureTransformer, df):
     exposure_col = "n_apartments"
     groups_col = "neighborhood_id"
     id_col = "building_id"
-    # X keeps the neighborhood id (the model's group column, never a feature)
-    # and n_apartments (the model's exposure).
+    # X keeps the neighborhood id (never a feature; the model reads it from
+    # W6) and n_apartments (the model's exposure).
     X, Y = df.drop(columns=[id_col, *targets]), df[targets]
     groups, ids = df[groups_col], df[id_col]
     # Checks every exposure is finite and > 0.
@@ -334,27 +334,33 @@ def _(
         ),
     )
     total_feature_transformer = count__log_excess_household.fit(train_age_group.X)
-    probability_feature_transformer = probability__room_share_x_daycare.fit(
+    concentration_feature_transformer = probability__room_share_x_daycare.fit(
         train_age_group.X
     )
-    return probability_feature_transformer, total_feature_transformer
+    return concentration_feature_transformer, total_feature_transformer
 
 
 @app.cell
 def _(train_age_group):
-    # The project's Bayesian classes; the package loads LightGBM before torch.
+    # The project's Bayesian classes first: the package loads LightGBM before
+    # torch and sets float64.
+    # isort: off
     from age_group_prediction.modeling.bayesian import (
-        BayesianCohortProbabilityModel,
+        BayesianCohortConcentrationModel,
+        BayesianCompositeModel,
         BayesianTotalModel,
-        BayesianTotalTimesProbabilityModel,
-        NeighborhoodEffect,
         compute_cohort_intercept_centers,
         compute_log_exposure_center,
         compute_total_intercept_center,
     )
 
+    import torch
+    from pyro.infer import Predictive
+
+    # isort: on
+
     COHORTS = [column.removeprefix("n_") for column in train_age_group.Y.columns]
-    # Elementary, the probability step's reference cohort (M60).
+    # Elementary, the concentration step's reference cohort (M60).
     REFERENCE_INDEX = COHORTS.index("elementary")
     # The prior centers, computed once from the training rows.
     training_totals = train_age_group.Y.sum(axis=1)  # C_b, (913,)
@@ -381,14 +387,15 @@ def _(train_age_group):
         f"γ0 {', '.join(f'{center:.4f}' for center in cohort_intercept_centers)}"
     )
     return (
-        BayesianCohortProbabilityModel,
+        BayesianCohortConcentrationModel,
+        BayesianCompositeModel,
         BayesianTotalModel,
-        BayesianTotalTimesProbabilityModel,
         COHORTS,
-        NeighborhoodEffect,
+        Predictive,
         REFERENCE_INDEX,
         cohort_intercept_centers,
         log_exposure_center,
+        torch,
         total_intercept_center,
         total_intercept_center_without_exposure,
     )
@@ -396,89 +403,83 @@ def _(train_age_group):
 
 @app.cell
 def _(
-    BayesianCohortProbabilityModel,
-    BayesianTotalModel,
-    BayesianTotalTimesProbabilityModel,
-    NeighborhoodEffect,
-    REFERENCE_INDEX,
-    cohort_intercept_centers,
-    log_exposure_center,
-    probability_feature_transformer,
-    seed,
+    concentration_feature_transformer,
+    np,
+    torch,
     total_feature_transformer,
-    total_intercept_center,
-    total_intercept_center_without_exposure,
     train_age_group,
 ):
+    # The training buildings as the model's tensors, float64, one row per
+    # building in X's order. Tensors carry no index: an exposure in another
+    # order would go unnoticed.
+    if not train_age_group.exposure.index.equals(train_age_group.X.index):
+        raise ValueError("the exposure's rows must be X's, in the same order")
+    X_total = torch.tensor(  # (913, the total's features)
+        total_feature_transformer.transform(train_age_group.X).to_numpy(dtype=float)
+    )
+    X_concentration = torch.tensor(  # (913, the concentration step's features)
+        concentration_feature_transformer.transform(train_age_group.X).to_numpy(
+            dtype=float
+        )
+    )
+    # log A_b, (913,); ExposureTransformer already refused a 0 or a NaN.
+    log_exposure = torch.tensor(np.log(train_age_group.exposure.to_numpy(dtype=float)))
+    return X_concentration, X_total, log_exposure
+
+
+@app.cell
+def _(
+    BayesianCohortConcentrationModel,
+    BayesianCompositeModel,
+    BayesianTotalModel,
+    Predictive,
+    REFERENCE_INDEX,
+    X_concentration,
+    X_total,
+    cohort_intercept_centers,
+    log_exposure,
+    log_exposure_center,
+    seed,
+    torch,
+    total_intercept_center,
+    total_intercept_center_without_exposure,
+):
     n_prior_draws = 1_000
-    # (total's neighborhood level, exposure setting, probability step's
-    # neighborhood level). The exposure setting: "none", "exposure" or
-    # "exposure_and_size" (the size coefficient θ on top of the exposure).
-    # The two steps share no parameter, so each neighborhood level is checked
-    # on both steps at once, and θ and "no exposure" with neighborhoods ignored.
+    # Per setting: β0's prior center, θ's center (None: no size coefficient)
+    # and the log exposure (zeros: every building as 1 apartment). θ needs an
+    # exposure, so "no exposure" has none.
     PRIOR_SETTINGS = {
-        "neighborhoods ignored": ("ignored", "exposure", "ignored"),
-        "fixed effects": ("fixed_effects", "exposure", "fixed_effects"),
-        "hierarchical": ("hierarchical", "exposure", "hierarchical"),
-        "size coefficient": ("ignored", "exposure_and_size", "ignored"),
-        "no exposure": ("ignored", "none", "ignored"),
+        "neighborhoods ignored": (total_intercept_center, None, log_exposure),
+        "size coefficient": (total_intercept_center, log_exposure_center, log_exposure),
+        "no exposure": (
+            total_intercept_center_without_exposure,
+            None,
+            torch.zeros_like(log_exposure),
+        ),
     }
-    # Each a TotalTimesProbabilityDraws; its cohort_counts (1000, 913, 3).
+    # Per setting, each variable's 1,000 draws from the priors by name, as
+    # numpy: "cohort_counts" is (1000, 913, 3).
     prior_draws = {}
     for _name, _setting in PRIOR_SETTINGS.items():
-        _total_level, _exposure_setting, _probability_level = _setting
-        _total_effect = (
-            None
-            if _total_level == "ignored"
-            else NeighborhoodEffect(
-                train_age_group.X["neighborhood_id"], level=_total_level
-            )
-        )
-        _total_model = BayesianTotalModel(
-            len(total_feature_transformer.feature_names_),
-            (
-                total_intercept_center_without_exposure
-                if _exposure_setting == "none"
-                else total_intercept_center
+        _intercept_center, _size_center, _log_exposure = _setting
+        _model = BayesianCompositeModel(
+            BayesianTotalModel(
+                X_total.shape[1], _intercept_center, log_exposure_center=_size_center
             ),
-            log_exposure_center=(
-                log_exposure_center
-                if _exposure_setting == "exposure_and_size"
-                else None
+            BayesianCohortConcentrationModel(
+                X_concentration.shape[1], cohort_intercept_centers, REFERENCE_INDEX
             ),
-            neighborhood_effect=_total_effect,
         )
-        _probability_effect = (
-            None
-            if _probability_level == "ignored"
-            else NeighborhoodEffect(
-                train_age_group.X["neighborhood_id"],
-                level=_probability_level,
-                # One effect per free cohort: kindergarten and high school.
-                effects_per_neighborhood=len(cohort_intercept_centers),
-            )
+        torch.manual_seed(seed)
+        _draws = Predictive(_model, num_samples=n_prior_draws)(
+            X_total=X_total, X_concentration=X_concentration, log_exposure=_log_exposure
         )
-        _probability_model = BayesianCohortProbabilityModel(
-            len(probability_feature_transformer.feature_names_),
-            cohort_intercept_centers,
-            REFERENCE_INDEX,
-            neighborhood_effect=_probability_effect,
-        )
-        _model = BayesianTotalTimesProbabilityModel(
-            total_model=_total_model,
-            probability_model=_probability_model,
-            total_feature_transformer=total_feature_transformer,
-            probability_feature_transformer=probability_feature_transformer,
-            exposure_column=None if _exposure_setting == "none" else "n_apartments",
-        )
-        prior_draws[_name] = _model.sample_draws(
-            train_age_group.X, n_draws=n_prior_draws, rng=seed
-        )
+        prior_draws[_name] = {site: values.numpy() for site, values in _draws.items()}
     return (prior_draws,)
 
 
 @app.cell
-def _(COHORTS, REFERENCE_INDEX, np, pd, train_age_group):
+def _(COHORTS, np, pd, train_age_group):
     QUANTILES = (0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99)
     apartments = train_age_group.exposure.to_numpy(dtype=float)  # A_b, (913,)
     # Training's smallest and largest buildings by apartments, about 10% each
@@ -534,35 +535,23 @@ def _(COHORTS, REFERENCE_INDEX, np, pd, train_age_group):
         return values
 
     def parameter_values(draws):
-        """The parameters no outcome row isolates, from the steps' draws: name -> (n_draws,)."""
-        total_draws, probability_draws = draws.total_draws, draws.probability_draws
-        values = {
-            # log(1/δ): (n_draws, 1)
+        """The parameters no outcome row isolates: name -> (n_draws,)."""
+        return {
+            # log(1/δ) and log ξ: (n_draws, 1) each
             "total: δ (building noise)": np.exp(
-                -total_draws["log_inverse_dispersion"].numpy()
-            ).ravel()
+                -draws["total/log_inverse_dispersion"]
+            ).ravel(),
+            "concentration: ξ": np.exp(
+                draws["concentration/log_concentration"]
+            ).ravel(),
         }
-        if "neighborhood_scale" in total_draws:  # σ_u: (n_draws, 1, 1)
-            values["total: σ_u"] = total_draws["neighborhood_scale"].numpy().ravel()
-        # log ξ: (n_draws, 1)
-        values["probability: ξ (concentration)"] = np.exp(
-            probability_draws["log_concentration"].numpy()
-        ).ravel()
-        if "neighborhood_scale" in probability_draws:
-            scales = probability_draws[
-                "neighborhood_scale"
-            ].numpy()  # σ_v: (n_draws, 1, 2)
-            free_cohorts = [c for i, c in enumerate(COHORTS) if i != REFERENCE_INDEX]
-            for j, cohort in enumerate(free_cohorts):
-                values[f"probability: σ_v, {cohort}"] = scales[..., j].ravel()
-        return values
 
     def quantile_table(draws):
         """Per-building quantities' quantiles, training beside the priors, then the parameters' (priors only)."""
         quantile_columns = [f"{q:.0%}" for q in QUANTILES]
         training = building_values(training_counts)
         rows = {}
-        for name, values in building_values(draws.cohort_counts).items():
+        for name, values in building_values(draws["cohort_counts"]).items():
             rows[(name, "training")] = np.quantile(training[name], QUANTILES)
             rows[(name, "priors")] = np.quantile(values, QUANTILES)
         for name, values in parameter_values(draws).items():
@@ -582,7 +571,7 @@ def _(COHORTS, REFERENCE_INDEX, np, pd, train_age_group):
                 values.mean(),
                 *np.quantile(values, (0.05, 0.5, 0.95)),
             ]
-            for name, values in dataset_values(draws.cohort_counts).items()
+            for name, values in dataset_values(draws["cohort_counts"]).items()
         }
         return pd.DataFrame.from_dict(
             rows,
@@ -640,7 +629,8 @@ def _(COHORTS, building_values, np, prior_draws, training_counts):
     import plotly.graph_objects as go
     from plotly.subplots import make_subplots
 
-    FIGURE_SETTINGS = ["neighborhoods ignored", "fixed effects", "hierarchical"]
+    # The neighborhood settings return at W6, where the figure is decided.
+    FIGURE_SETTINGS = ["neighborhoods ignored"]
     # (quantity, row title, bin width, upper end of the x axis): each cohort's
     # share, then the rate cut at 4, so training's 0.2-1.8 is not flattened by
     # the tail.
@@ -675,7 +665,7 @@ def _(COHORTS, building_values, np, prior_draws, training_counts):
         vertical_spacing=0.06,
     )
     for _column, _setting in enumerate(FIGURE_SETTINGS, start=1):
-        _priors = building_values(prior_draws[_setting].cohort_counts)
+        _priors = building_values(prior_draws[_setting]["cohort_counts"])
         for _row, (_quantity, _, _width, _upper) in enumerate(FIGURE_ROWS, start=1):
             for _label, _values, _color in (
                 ("priors", _priors[_quantity], "#9aa5b1"),

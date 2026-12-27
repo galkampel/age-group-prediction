@@ -1,13 +1,11 @@
-"""The Bayesian total-times-probability model's parts in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §9).
+"""The Bayesian models in Pyro and PyTorch (design: docs/MODEL3_PLAN.md §10).
 
-The total and the probability step are Pyro models (``PyroModule``), trained
-apart. The neighborhood effect is a Pyro sub-module a step may hold.
-``BayesianTotalTimesProbabilityModel`` holds both steps: its
-``create_step_inputs`` makes their tensors from X (and y, for a fit), and its
-``sample_draws`` chains their draws into count draws. ``fit_svi`` trains a
-step's guide, built by the caller, by SVI through Lightning.
-``DirichletMultinomial`` draws splits of totals that differ per row, for the
-composite model to come (docs/MODEL3_PLAN.md §10).
+The total and the concentration step are Pyro models (``PyroModule``).
+``BayesianCompositeModel`` joins them: its one ``forward`` trains on a
+building's cohort counts and draws them for a new building, each total split
+by a ``DirichletMultinomial``. ``fit_svi`` trains a model's guide, built by the
+caller, by SVI through Lightning; draws come from Pyro's ``Predictive``. The
+neighborhood effect is a Pyro sub-module a step may hold.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the
@@ -38,22 +36,21 @@ import torch
 
 # isort: on
 
+from .concentration import (
+    BayesianCohortConcentrationModel,
+    ConcentrationPriors,
+    compute_cohort_intercept_centers,
+)
 from .distributions import DirichletMultinomial
 from .inference import (
     DEFAULT_SVI_SETTINGS,
-    LinkedBlocksGuide,
     SVIFit,
     SVILightningModule,
     SVISettings,
     fit_svi,
 )
-from .model import BayesianTotalTimesProbabilityModel, TotalTimesProbabilityDraws
+from .model import BayesianCompositeModel
 from .neighborhood_effect import NeighborhoodEffect
-from .probability import (
-    BayesianCohortProbabilityModel,
-    ProbabilityPriors,
-    compute_cohort_intercept_centers,
-)
 from .total import (
     BayesianTotalModel,
     TotalPriors,
@@ -68,18 +65,16 @@ logging.getLogger("lightning.pytorch.utilities.rank_zero").setLevel(logging.WARN
 
 __all__ = [
     "DEFAULT_SVI_SETTINGS",
-    "BayesianCohortProbabilityModel",
+    "BayesianCohortConcentrationModel",
+    "BayesianCompositeModel",
     "BayesianTotalModel",
-    "BayesianTotalTimesProbabilityModel",
+    "ConcentrationPriors",
     "DirichletMultinomial",
-    "LinkedBlocksGuide",
     "NeighborhoodEffect",
-    "ProbabilityPriors",
     "SVIFit",
     "SVILightningModule",
     "SVISettings",
     "TotalPriors",
-    "TotalTimesProbabilityDraws",
     "compute_cohort_intercept_centers",
     "compute_log_exposure_center",
     "compute_total_intercept_center",

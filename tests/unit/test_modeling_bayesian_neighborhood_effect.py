@@ -26,7 +26,7 @@ SCALE = np.array([0.3])  # σ_u: (1,)
 STANDARDIZED_EFFECTS = np.array([[0.5], [-1.2], [0.8], [2.0]])  # z: (J, 1)
 EFFECTS = SCALE * STANDARDIZED_EFFECTS  # u_j: (J, 1)
 J = len(STANDARDIZED_EFFECTS)
-# Two effects per neighborhood (the probability step's free cohorts): a scale
+# Two effects per neighborhood (the concentration step's free cohorts): a scale
 # per cohort and z different per cohort and per neighborhood, so cohorts
 # swapped or a donor per cohort change the result.
 COHORT_SCALES = np.array([0.3, 0.7])  # σ_v: (2,)

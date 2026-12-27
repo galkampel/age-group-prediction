@@ -1,8 +1,7 @@
 """The total: how many children a building has, an NB2 count, as a Pyro model.
 
 The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
-``BayesianTotalTimesProbabilityModel``'s ``create_step_inputs`` and
-``create_log_exposure`` make the tensors; the model takes them ready.
+The caller makes the tensors; the model takes them ready.
 """
 
 from __future__ import annotations
@@ -76,9 +75,8 @@ class BayesianTotalModel(PyroModule):
     """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ [+ u_j[b]]`` and ``C_b ~ NB2(μ_b, δ)``.
 
     ``Var(C_b) = μ_b (1 + δ μ_b)``: δ is what a whole building shares beyond
-    counting noise. Without an exposure ``log A_b = 0`` (the complete
-    model's ``exposure_column=None``): every building counts as 1 apartment, so the
-    offset drops out.
+    counting noise. Without an exposure the caller passes zeros for
+    ``log A_b``: every building counts as 1 apartment, so the offset drops out.
 
     With ``log_exposure_center``, ``log μ_b`` gains the size term
     ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
@@ -140,8 +138,8 @@ class BayesianTotalModel(PyroModule):
         row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
         when the model has a neighborhood effect.
 
-        No input is checked here (M101): ``create_step_inputs`` checks X's
-        width, where it makes the tensors.
+        No input is checked here (M101): the composite's ``forward`` checks
+        X's width; a caller of the total alone checks it itself.
 
         Every parameter is sampled here, outside the buildings' plate, and may
         carry a leading draw dimension (Predictive gives β as (1, n_features)):

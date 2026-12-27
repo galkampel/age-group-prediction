@@ -11,15 +11,14 @@ rebuilt here.
 
 from .base import BaseAgeGroupModel
 from .bayesian import (
-    BayesianCohortProbabilityModel,
+    BayesianCohortConcentrationModel,
+    BayesianCompositeModel,
     BayesianTotalModel,
-    BayesianTotalTimesProbabilityModel,
+    ConcentrationPriors,
     NeighborhoodEffect,
-    ProbabilityPriors,
     SVIFit,
     SVISettings,
     TotalPriors,
-    TotalTimesProbabilityDraws,
 )
 from .cohort_probability import (
     CalibrationMethod,
@@ -34,24 +33,23 @@ from .total_times_probability import TotalTimesProbabilityModel
 
 __all__ = [
     "BaseAgeGroupModel",
-    "BayesianCohortProbabilityModel",
+    "BayesianCohortConcentrationModel",
+    "BayesianCompositeModel",
     "BayesianTotalModel",
-    "BayesianTotalTimesProbabilityModel",
     "CalibrationMethod",
     "Classifier",
     "CohortModels",
     "CohortProbabilityModel",
+    "ConcentrationPriors",
     "CountModel",
     "ExposureRegressor",
     "IndependentCohortModels",
     "NegativeBinomialRegressor",
     "NeighborhoodEffect",
-    "ProbabilityPriors",
     "Regressor",
     "ReplicationMethod",
     "SVIFit",
     "SVISettings",
     "TotalPriors",
-    "TotalTimesProbabilityDraws",
     "TotalTimesProbabilityModel",
 ]
