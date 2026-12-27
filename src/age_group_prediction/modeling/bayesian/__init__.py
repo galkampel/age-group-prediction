@@ -3,9 +3,10 @@
 The total and the concentration step are Pyro models (``PyroModule``).
 ``BayesianCompositeModel`` joins them: its one ``forward`` trains on a
 building's cohort counts and draws them for a new building, each total split
-by a ``DirichletMultinomial``. ``fit_svi`` trains a model's guide, built by the
-caller, by SVI through Lightning; draws come from Pyro's ``Predictive``. The
-neighborhood effect is a Pyro sub-module a step may hold.
+by a ``DirichletMultinomial`` or multiplied by drawn cohort shares.
+``fit_svi`` trains a model's guide, built by the caller, by SVI through
+Lightning; draws come from Pyro's ``Predictive``. The neighborhood effect is a
+Pyro sub-module a step may hold.
 
 LightGBM is imported first, before any module here imports torch. On macOS a
 process that loads torch before LightGBM crashes in a later LightGBM fit. Python runs this file before any module of the subpackage, so the

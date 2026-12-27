@@ -1,6 +1,8 @@
-"""The Bayesian composite model: its log density against the equations written with scipy, its width check, draws whose cohorts sum to the drawn total, and a short fit followed by predictions on new rows."""
+"""The Bayesian composite model, in its two forms: its log density against the equations written with scipy, its checks, draws whose cohorts sum to the drawn total, and a short fit followed by predictions on new rows."""
 
 from __future__ import annotations
+
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -27,14 +29,21 @@ from pyro.infer.autoguide import AutoMultivariateNormal, init_to_mean
 
 # isort: on
 
+Form = Literal["dirichlet_multinomial", "total_times_probability"]
+both_forms = pytest.mark.parametrize(
+    "form", ["dirichlet_multinomial", "total_times_probability"]
+)
+
 RNG = np.random.default_rng(0)
 N_ROWS = 60
 N_NEW_ROWS = 7
 N_DRAWS = 20
 APARTMENTS = RNG.integers(4, 60, size=N_ROWS).astype(float)
-# kg, el, hs: unequal means, one building without children.
+# kg, el, hs: unequal means, one building without children and one with a
+# single child.
 COHORT_COUNTS = RNG.poisson([2.0, 4.0, 3.0], size=(N_ROWS, 3)).astype(float)
 COHORT_COUNTS[0] = 0.0
+COHORT_COUNTS[1] = [0.0, 1.0, 0.0]
 TOTALS = COHORT_COUNTS.sum(axis=1)
 # Elementary, the reference (M60).
 REFERENCE_INDEX = 1
@@ -74,22 +83,24 @@ PARAMETERS = {
 }
 
 
-def _model() -> BayesianCompositeModel:
+def _model(form: Form, smoothing_pseudocount: float = 0.5) -> BayesianCompositeModel:
     """The composite with the size coefficient θ, its prior centers from the rows."""
     return BayesianCompositeModel(
         BayesianTotalModel(
             3, INTERCEPT_PRIOR_CENTER, log_exposure_center=LOG_EXPOSURE_CENTER
         ),
         BayesianCohortConcentrationModel(4, INTERCEPT_PRIOR_CENTERS, REFERENCE_INDEX),
+        cohort_counts_form=form,
+        smoothing_pseudocount=smoothing_pseudocount,
     )
 
 
 def _draws(
-    seed: int, inputs: dict[str, torch.Tensor] = INPUTS
+    form: Form, seed: int, inputs: dict[str, torch.Tensor] = INPUTS
 ) -> dict[str, torch.Tensor]:
     """``N_DRAWS`` draws from the priors."""
     torch.manual_seed(seed)
-    return Predictive(_model(), num_samples=N_DRAWS)(**inputs)
+    return Predictive(_model(form), num_samples=N_DRAWS)(**inputs)
 
 
 # --- The log density -------------------------------------------------------------
@@ -116,8 +127,8 @@ def _scipy_log_priors() -> float:
     )
 
 
-def _scipy_log_likelihood() -> float:
-    """§10.1's NB2 total plus the Dirichlet-multinomial split, summed over the rows."""
+def _scipy_log_likelihood(form: Form) -> float:
+    """§10.1's NB2 total plus the form's own last step, summed over the rows."""
     values = {name: value.numpy() for name, value in PARAMETERS.items()}
     log_apartments = np.log(APARTMENTS)
     mean = np.exp(  # μ_b
@@ -133,42 +144,60 @@ def _scipy_log_likelihood() -> float:
     )
     shares = softmax(np.insert(free_logits, REFERENCE_INDEX, 0.0, axis=1), axis=1)
     concentration = np.exp(values["concentration/log_concentration"]) * shares
-    return float(
-        stats.nbinom.logpmf(
-            TOTALS, inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
-        ).sum()
-        + stats.dirichlet_multinomial.logpmf(
+    log_total = stats.nbinom.logpmf(
+        TOTALS, inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
+    ).sum()
+    if form == "dirichlet_multinomial":
+        log_cohorts = stats.dirichlet_multinomial.logpmf(
             COHORT_COUNTS, concentration, TOTALS.astype(int)
         ).sum()
-    )
+    else:
+        # The shares of the buildings with children; scipy takes one α a call.
+        log_cohorts = sum(
+            stats.dirichlet.logpdf((counts + 0.5) / (counts.sum() + 1.5), alpha)
+            for counts, alpha in zip(COHORT_COUNTS, concentration, strict=True)
+            if counts.sum() > 0
+        )
+    return float(log_total + log_cohorts)
 
 
+@both_forms
 @pytest.mark.parametrize(
     "n_buildings, likelihood_scale",
     [(None, 1), (4 * N_ROWS, 4)],
     ids=["all rows", "a minibatch"],
 )
 def test_the_log_density_equals_the_equations_written_with_scipy(
-    n_buildings: int | None, likelihood_scale: int
+    form: Form, n_buildings: int | None, likelihood_scale: int
 ) -> None:
     # As a batch of 4 times as many buildings, both likelihoods (the total's
-    # and the split's) count 4 times and every prior once.
-    conditioned = poutine.condition(_model(), data=PARAMETERS)
+    # and the cohorts') count 4 times and every prior once.
+    conditioned = poutine.condition(_model(form), data=PARAMETERS)
 
     trace = poutine.trace(conditioned).get_trace(
         **TRAIN_INPUTS, n_buildings=n_buildings
     )
 
     assert float(trace.log_prob_sum()) == pytest.approx(
-        _scipy_log_priors() + likelihood_scale * _scipy_log_likelihood(), rel=1e-10
+        _scipy_log_priors() + likelihood_scale * _scipy_log_likelihood(form),
+        rel=1e-10,
     )
 
 
 # --- Training and prediction by one forward ----------------------------------------
 
 
-def test_with_counts_forward_observes_them_and_without_them_it_draws() -> None:
-    model = poutine.condition(_model(), data=PARAMETERS)
+@both_forms
+def test_with_counts_forward_observes_them_and_without_them_it_draws(
+    form: Form,
+) -> None:
+    model = poutine.condition(_model(form), data=PARAMETERS)
+    # The site that carries the cohorts' likelihood, and what it observes.
+    if form == "dirichlet_multinomial":
+        cohort_site, observed_cohorts = "cohort_counts", torch.tensor(COHORT_COUNTS)
+    else:
+        cohort_site = "probabilities"
+        observed_cohorts = torch.tensor((COHORT_COUNTS + 0.5) / (TOTALS[:, None] + 1.5))
     torch.manual_seed(0)
 
     trained = poutine.trace(model).get_trace(**TRAIN_INPUTS)
@@ -176,40 +205,58 @@ def test_with_counts_forward_observes_them_and_without_them_it_draws() -> None:
 
     for name, observed in (
         ("total/total", torch.tensor(TOTALS)),
-        ("cohort_counts", TRAIN_INPUTS["cohort_counts"]),
+        (cohort_site, observed_cohorts),
     ):
         assert trained.nodes[name]["is_observed"]
         torch.testing.assert_close(trained.nodes[name]["value"], observed)
         assert not predicted.nodes[name]["is_observed"]
     # At the same parameters, both draw or score by the same total's mean and
     # the same concentrations.
-    for name, attribute in (
-        ("total/total", "mean"),
-        ("cohort_counts", "concentration"),
+    trained_cohorts: Any = trained.nodes[cohort_site]["fn"]
+    if form == "total_times_probability":
+        trained_cohorts = trained_cohorts.base_dist  # inside the childless mask
+    for trained_fn, predicted_fn, attribute in (
+        (
+            trained.nodes["total/total"]["fn"],
+            predicted.nodes["total/total"]["fn"],
+            "mean",
+        ),
+        (trained_cohorts, predicted.nodes[cohort_site]["fn"], "concentration"),
     ):
         torch.testing.assert_close(
-            getattr(trained.nodes[name]["fn"], attribute),
-            getattr(predicted.nodes[name]["fn"], attribute),
+            getattr(trained_fn, attribute), getattr(predicted_fn, attribute)
         )
+    # In training the counts are the real ones, in both forms.
+    torch.testing.assert_close(
+        trained.nodes["cohort_counts"]["value"], TRAIN_INPUTS["cohort_counts"]
+    )
     # forward returns the counts, observed or drawn.
     for trace in (trained, predicted):
         assert trace.nodes["_RETURN"]["value"] is trace.nodes["cohort_counts"]["value"]
 
 
-def test_every_draws_cohorts_sum_to_its_drawn_total() -> None:
-    draws = _draws(seed=0)
+@both_forms
+def test_every_draws_cohorts_sum_to_its_drawn_total(form: Form) -> None:
+    draws = _draws(form, seed=0)
 
-    assert draws.keys() == {*PARAMETERS, "total/total", "cohort_counts"}
-    counts = draws["cohort_counts"]
+    counts, totals = draws["cohort_counts"], draws["total/total"]
+    sites = {*PARAMETERS, "total/total", "cohort_counts"}
+    if form == "dirichlet_multinomial":
+        assert draws.keys() == sites
+        assert torch.equal(counts, counts.round())
+        assert torch.equal(counts.sum(-1), totals)
+    else:
+        assert draws.keys() == {*sites, "probabilities"}
+        assert torch.equal(counts, totals[..., None] * draws["probabilities"])
+        torch.testing.assert_close(counts.sum(-1), totals)
     assert counts.shape == (N_DRAWS, N_ROWS, 3)
     assert (counts >= 0).all()
-    assert torch.equal(counts, counts.round())
-    assert torch.equal(counts.sum(-1), draws["total/total"])
     assert len(counts.unique(dim=0)) == N_DRAWS
 
 
-def test_the_same_torch_seed_gives_the_same_draws() -> None:
-    first, again, other = _draws(seed=3), _draws(seed=3), _draws(seed=4)
+@both_forms
+def test_the_same_torch_seed_gives_the_same_draws(form: Form) -> None:
+    first, again, other = (_draws(form, seed=seed) for seed in (3, 3, 4))
 
     assert first.keys() == again.keys()
     for name, values in first.items():
@@ -217,9 +264,12 @@ def test_the_same_torch_seed_gives_the_same_draws() -> None:
         assert not torch.equal(values, other[name]), name
 
 
+@both_forms
 @pytest.mark.parametrize("batch_size", [None, 16], ids=["full batch", "minibatches"])
-def test_a_short_fit_then_draws_for_new_rows(batch_size: int | None) -> None:
-    model = _model()
+def test_a_short_fit_then_draws_for_new_rows(
+    form: Form, batch_size: int | None
+) -> None:
+    model = _model(form)
     guide = AutoMultivariateNormal(model, init_loc_fn=init_to_mean, init_scale=0.1)
 
     fit = fit_svi(
@@ -235,7 +285,7 @@ def test_a_short_fit_then_draws_for_new_rows(batch_size: int | None) -> None:
     assert losses[-10:].mean() < losses[:10].mean()
     counts = draws["cohort_counts"]
     assert counts.shape == (N_DRAWS, N_NEW_ROWS, 3)
-    assert torch.equal(counts.sum(-1), draws["total/total"])
+    torch.testing.assert_close(counts.sum(-1), draws["total/total"])
     # The parameters come from the guide, which starts with an SD of 0.1, not
     # from the priors, whose SD is 1.5.
     for name in ("total/log_inverse_dispersion", "concentration/log_concentration"):
@@ -251,4 +301,35 @@ def test_a_feature_tensor_of_the_wrong_width_raises(name: str) -> None:
     one_column = {**INPUTS, name: INPUTS[name][:, :1]}
 
     with pytest.raises(ValueError, match=f"{name} has 1 columns"):
-        _model()(**one_column)
+        _model("dirichlet_multinomial")(**one_column)
+
+
+def test_an_unknown_form_raises() -> None:
+    with pytest.raises(ValueError, match="cohort_counts_form must be"):
+        _model("dirichlet")  # type: ignore[arg-type]
+
+
+def test_the_default_form_is_the_dirichlet_multinomial() -> None:
+    model = BayesianCompositeModel(
+        BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER),
+        BayesianCohortConcentrationModel(4, INTERCEPT_PRIOR_CENTERS, REFERENCE_INDEX),
+    )
+
+    assert model.cohort_counts_form == "dirichlet_multinomial"
+
+
+def test_a_pseudocount_of_0_raises() -> None:
+    # A share of 0 would give an infinite log density.
+    with pytest.raises(ValueError, match="smoothing_pseudocount must be above 0"):
+        _model("total_times_probability", smoothing_pseudocount=0.0)
+
+
+def test_the_pseudocount_reaches_the_shares_it_trains_on() -> None:
+    model = _model("total_times_probability", smoothing_pseudocount=1.0)
+
+    trace = poutine.trace(model).get_trace(**TRAIN_INPUTS)
+
+    torch.testing.assert_close(
+        trace.nodes["probabilities"]["value"],
+        torch.tensor((COHORT_COUNTS + 1.0) / (TOTALS[:, None] + 3.0)),
+    )

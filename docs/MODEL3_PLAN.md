@@ -8,7 +8,7 @@ On 2026-12-18 the user moved Model 3 from NUTS to SVI (PyroModule + LightningMod
 §9 holds the new design and the sub-tasks V0–V15, and where they differ §9 supersedes §8 and §5's
 sub-tasks C11–C15, D, E and F.
 On 2026-12-27 the user made the composite a Pyro model trained and used through its `forward`, in two
-forms: §10 holds the design and the sub-tasks T0–T5 (the total alone) and W0–W6, in M143's order, and where they
+forms: §10 holds the design and the sub-tasks T0–T5 (the total alone) and W0–W6, in M151's order, and where they
 differ §10 supersedes §9.
 
 ## 0. Context
@@ -112,7 +112,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M53 | *Replaced by M75.* **The neighborhood effect is a component, `NeighborhoodEffect`, passed to a half as `neighborhood_effect=`**, as the sampler and the feature transformer are; `None` means neighborhoods are ignored. It has its own `fit` (the neighborhoods seen) and `predict_draws` (each building's effect per draw, draws first), `get_neighborhood_indices` (each building's neighborhood index) and one Pyro method for both steps, `pyro_effects`, which returns each building's effect; the step's model adds it (C6's fourth pass, the user's choice). Its `step` setting (`"total"` or `"probability"`, in the constructor, the user's choice) names the parameters; the model checks that it matches its own step. The halves take the id column from X and drop it (M14); the component sees only the ids. Fable 5.2 verified the design and its Pyro form in Pyro 1.9.1. Not chosen: C6's first version, a frozen record with a level field and static per-level methods (§6, C6). | user, 2026-12-15, C6 |
 | M54 | *Re-decided at V7 by M99.* **A neighborhood not seen at fit is handled by the component's setting `unseen_neighborhoods`**: `"error"` (the default) raises and names the ids, so a mistyped or recoded id cannot silently get an effect; `"zero"` gives no effect; `"drawn"` gives, per posterior draw, the effect of one seen neighborhood picked at random, each equally likely (brms's `"uncertainty"`), shared by the buildings of one unseen neighborhood. Each unseen neighborhood has its own random stream, keyed by its id from the component's `random_state` (`int \| None = None`, sklearn's convention; an integer makes `predict_draws` reproducible), so a building's effect does not depend on the buildings predicted with it. No validation or test building is in an unseen neighborhood (§2.2). Not chosen: a new neighborhood drawn from $\mathcal N(0, \sigma^2)$ (brms's `"gaussian"`; nearly the same here); $e^{\sigma^2/2}$ in `predict_draws` (exact for the total only, about +0.7% at $\sigma \approx 0.12$). | user, 2026-12-16, C6 |
 | M55 | *Refined at V9 by M104: σ_v one event of shape (2,) in `NeighborhoodEffect(..., effects_per_neighborhood=2)`.* **The split's spread is one per free cohort for now**: $\sigma_v$ of shape (2,), as brms gives a categorical model and as A2 ran. One shared spread is in M10's list, to be compared at D3. | user, 2026-12-15, C6 |
-| M56 | **Model 3's second step is named "probability", as in Model 2** (`TotalTimesProbabilityModel`, `probability_model`, `CohortProbabilityModel`): `BayesianCohortProbabilityModel` in `probability.py` with `ProbabilityInputs`, `BayesianTotalTimesProbabilityModel` with the setting `probability_model`, parameters and plates `probability_*`. "Split" stays in prose and in the method `split_totals` (a verb); A2's scripts keep their old names. The neighborhood module is named after its class, `neighborhood_effect.py`. | user, 2026-12-16, C6 |
+| M56 | *Since M146 the Bayesian step is named "concentration".* **Model 3's second step is named "probability", as in Model 2** (`TotalTimesProbabilityModel`, `probability_model`, `CohortProbabilityModel`): `BayesianCohortProbabilityModel` in `probability.py` with `ProbabilityInputs`, `BayesianTotalTimesProbabilityModel` with the setting `probability_model`, parameters and plates `probability_*`. "Split" stays in prose and in the method `split_totals` (a verb); A2's scripts keep their old names. The neighborhood module is named after its class, `neighborhood_effect.py`. | user, 2026-12-16, C6 |
 | M57 | *Refined at V8 by M103: the level setting kept; s a constructor setting, not a module constant.* **The fixed-effects level is the setting `level` of `NeighborhoodEffect`**: `"hierarchical"` (the default, σ learned) or `"fixed_effects"` (σ the module constant `FIXED_EFFECTS_SCALE = 1.0`, M17; no σ site, $u_j = z_j \sim \mathcal N(0, 1^2)$). The two levels share every other line; the total needs no change. At 6 buildings a neighborhood keeps about 0.985 of what its buildings show, against about 0.49 under a learned σ ≈ 0.12. Not chosen: `level` without a default; a switch `learn_scale`. | user, 2026-12-16, C8 |
 | M58 | *Refined at V8 by M103: raised when the effect is built (no fit), the setting now `handle_unseen_neighborhoods`.* **At the fixed-effects level `unseen_neighborhoods="drawn"` raises at fit**; `"error"` (the default) and `"zero"` (M11's "no adjustment") are allowed. Unpooled effects carry their estimation noise: one draw's values spread about $\sqrt{0.12^2 + 0.12^2 + 0.12^2} \approx 0.21$ across neighborhoods, against the real 0.12, so a borrowed effect would give an unseen neighborhood too wide an interval. Not chosen: "drawn" at both levels, documented. | user, 2026-12-16, C8 |
 | M59 | *Replaced by M62.* **`NutsSampler` gains `full_mass: bool = False` (Pyro's name), and every fixed-effects fit passes `full_mass=True`**, with the usual 500 + 500 (M20 unchanged). At the fixed-effects level the intercept and the six neighborhood-level coefficients trade off against the free effects, along directions only the priors pin. Pyro's default diagonal mass matrix then barely moves along them: in C8's recovery case the worst R-hat was 1.108 and the smallest ESS 31. Probe C8 (`c8_dense_mass_probe.py`, one run): a dense mass matrix met every limit (worst R-hat 1.0067 on the dispersion, ESS 1,550, 0 divergences, 162 s against 101 s) with the same recovery results; with 1500 warmup steps, 1.0006 and 2,503 in 189 s. On the hierarchical fit it was 5 times slower (575 s against 111 s) and missed R-hat (σ_u 1.0116), since a fixed matrix cannot follow the funnel of a learned spread: so a setting, not the default. Not chosen: the model switching the sampler by itself; 1500 warmup steps for fixed effects. The user keeps the fixed-effects level in any case. | user, 2026-12-16, C8 |
@@ -187,9 +187,9 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M128 | *Removed by M135 (in git, `cbb8387`).* **`LinkedBlocksGuide(model, shared_parameter_names, init_scale=0.1)`, a subclass of Pyro's `AutoStructured` in `inference.py`**: it fills in the conditionals, the links and the start, and is used through its constructor like Pyro's guides (M115 holds: no builder). `shared_parameter_names`: the parameters shared by all buildings, so all but the neighborhood effects (named `main_sites` until the user's review). A missing or an extra name raises at the first call. Not chosen: the 10 lines in each caller (the tuner, the notebook, the recovery tests), where a forgotten link gives a weaker guide without an error. | user, 2026-12-23, V11b.1 |
 | M129 | **`SVISettings.max_steps` is 20,000.** The full covariance on the probability step was cut at 10,000 in 5 of 5 seeds and stopped by itself at 10,500–12,300; a cut fit cannot win a study (M73). Replaces M123's 10,000. Not chosen: 15,000; 10,000. | user, 2026-12-23, V11b.1 |
 | M130 | *Reversed by M135: no batches.* **`sample_draws` makes its draws 200 at a time** (`draw_in_batches` in `model.py`, one per step). Pyro's `Predictive` keeps every draw's record until its call ends: 1,000 draws of the 305 validation buildings with full covariance added 1.7 GB, in batches 0.6 GB. A seed gives other numbers than before when `n_draws` is above 200. Not chosen: later, with the tuning code. | user, 2026-12-23, V11b.1 |
-| M131 | **The composite is a `PyroModule` whose one `forward` trains and predicts: it calls the total and the probability step and draws the cohort counts in torch; one guide, one fit.** `BayesianCompositeModel` holds the shared `forward`; each form adds only its last step, `sample_cohort_counts`. Predictions are `Predictive(model, guide=guide)`. Both steps have a site `coefficients`, which Pyro refuses in one trace, so each runs under `pyro.contrib.autoname.scope` (`total/…`, `probability/…`). The probability step returns ξ p_b. The composite's `forward` raises when a feature tensor's width is not its step's `n_features` (else one column spreads over every coefficient silently, M101). Reverses M51 and, in part, M63; replaces M98, M105, M113. Not chosen: two fits chained outside Pyro (until now). | user, 2026-12-27 |
+| M131 | *Refined by M146: one class, no `sample_cohort_counts`; the probability step is the concentration step.* **The composite is a `PyroModule` whose one `forward` trains and predicts: it calls the total and the probability step and draws the cohort counts in torch; one guide, one fit.** `BayesianCompositeModel` holds the shared `forward`; each form adds only its last step, `sample_cohort_counts`. Predictions are `Predictive(model, guide=guide)`. Both steps have a site `coefficients`, which Pyro refuses in one trace, so each runs under `pyro.contrib.autoname.scope` (`total/…`, `probability/…`). The probability step returns ξ p_b. The composite's `forward` raises when a feature tensor's width is not its step's `n_features` (else one column spreads over every coefficient silently, M101). Reverses M51 and, in part, M63; replaces M98, M105, M113. Not chosen: two fits chained outside Pyro (until now). | user, 2026-12-27 |
 | M132 | **The total is observed in training and drawn at prediction, by `obs=` on its site.** The user asked for the predicted total in training too, so that training is not more accurate than prediction. A Dirichlet-multinomial given another total than the counts' sum has probability 0; and P(total) × P(counts given the total) already learns the total's noise in its first factor and returns it by drawing (V11b.1's 95% intervals, with drawn totals: 0.959–0.966 of the validation counts). The expected shares never read the total. Not chosen: one NB2 per cohort around predicted total × share, whose draws do not sum to the total. | user, 2026-12-27 |
-| M133 | **Two forms, built and compared: hierarchical, `counts ~ DM(total, ξ p)`, and total times probability, `shares ~ Dirichlet(ξ p)`, `counts = total × shares`.** The Dirichlet refuses a share of 0 (6% of the training buildings have a cohort without a child), so it trains on (count + 0.5) / (total + 1.5); 0.5 is a constructor argument. The constant matters (§10.3): 0.000001 moves the kindergarten share from 27% to 21%. The one childless training building is masked out of the Dirichlet. *Hierarchical* here names the total-then-cohorts form, not the neighborhood level of the same name. Not chosen: the hierarchical form alone (recommended: the best scores, no constant). | user, 2026-12-27 |
+| M133 | *Refined by M146–M150: one class, a field chooses the form.* **Two forms, built and compared: hierarchical, `counts ~ DM(total, ξ p)`, and total times probability, `shares ~ Dirichlet(ξ p)`, `counts = total × shares`.** At a share of 0 the Dirichlet's log density is infinite (6% of the training buildings have a cohort without a child), so it trains on (count + 0.5) / (total + 1.5); 0.5 is a constructor argument. The constant matters (§10.3): 0.000001 moves the kindergarten share from 27% to 21%. The one childless training building is masked out of the Dirichlet. *Hierarchical* here names the total-then-cohorts form, not the neighborhood level of the same name. Not chosen: the hierarchical form alone (recommended: the best scores, no constant). | user, 2026-12-27 |
 | M134 | **One ξ first; ξ growing with the building's apartments is its own sub-task (W5), kept only if it improves the validation scores.** The user's idea: a share of 6 children is noisier than one of 85, which one ξ cannot say in the Dirichlet form. Growing with the children fits better given the true total, but with the total drawn no slope clearly beats one ξ (§10.3). Apartments are known at prediction and keep the two steps independent. | user (asked for the best practice), 2026-12-27 |
 | M135 | **`draw_in_batches` and `LinkedBlocksGuide` go; neighborhoods return at W6.** `Predictive` keeps each draw's whole record, with the guide's covariance matrix in it: large with 150 neighborhoods, small without (1,000 draws of 913 rows add about 0.14 GB). At W6 the draws use Pyro's `parallel=True`, one record for all draws (about 0.3 GB with 495 parameters). `LinkedBlocksGuide` names one step's sites, so it cannot guide the composite. The user: simplify the model and the guide first, then add complexity. Reverses M130, M128. | user, 2026-12-27 |
 | M136 | **`reference_index` stays required.** The prior centers are computed against the same reference, so a default in one place and another value in the other would give wrong centers without an error. The notebook sets it once. Keeps M60, M96. | user, with the plan, 2026-12-27 |
@@ -199,8 +199,15 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M140 | **Three studies of 100 trials, one per exposure setting (on, off, on + θ); a trial draws the feature set and β's prior width (0.05–1, log).** The exposure is a run's setting, as in Models 1 and 2, no longer a trial's choice (refines M67 for the total). 24–28 s per trial, about 40 minutes per study. The other prior widths stay fixed: the 913 buildings decide those parameters. Exposure off is kept, though it should lose clearly. Not chosen: 30 trials (recommended: the prior width moves the score about as much as a seed does, M84); on and off only; one fit without tuning. | user, 2026-12-27 |
 | M141 | **CRPS of the total is the studies' objective and picks the best run (M68); RMSE, MAE, WMAPE, bias and the Poisson deviance of the draws' mean, and the intervals' coverage and width, are recorded.** Models 1 and 2 were tuned on the composite's RMSE, so their total's scores are shown beside this one's, not ranked; the paired comparison comes at W4b. | user, with the plan, 2026-12-27 |
 | M142 | **Calibration comes from the model first: checked after training, corrected only if a rule fixed in advance asks for it (§10.6).** δ (and ξ, σ later) is learned by the likelihood, which penalizes intervals too narrow and too wide. The check: the randomized PIT and the 50%, 80% and 95% coverage on out-of-fold draws, also by size group. Not chosen: a coverage penalty in the loss (the result is no longer a posterior); conformal intervals from the start (they need held-out data, and one correction per cohort breaks the cohorts' sum). | user, 2026-12-27 |
-| M143 | **The composite models are built before any run.** Order: W1, W2, W4a (code and tests), then the runs, T1–T5 (the total alone), W3 and W4b (the composites), then W5 and W6. W4 is split into its class (W4a) and the comparison (W4b). (*Replaced by M144:* W1 writes `create_total_inputs` too, so T1 is the notebook only.) The runs still start with the total alone, the smaller model, whose evaluation and calibration check the composites reuse. The cost: real data comes later, so W2 and W4a each test a short fit on a small table and predictions for new buildings. Replaces the order of M139 (T1–T5 before W1). | user, 2026-12-27 |
+| M143 | *The order replaced by M151.* **The composite models are built before any run.** Order: W1, W2, W4a (code and tests), then the runs, T1–T5 (the total alone), W3 and W4b (the composites), then W5 and W6. W4 is split into its class (W4a) and the comparison (W4b). (*Replaced by M144:* W1 writes `create_total_inputs` too, so T1 is the notebook only.) The runs still start with the total alone, the smaller model, whose evaluation and calibration check the composites reuse. The cost: real data comes later, so W2 and W4a each test a short fit on a small table and predictions for new buildings. Replaces the order of M139 (T1–T5 before W1). | user, 2026-12-27 |
 | M144 | **A model's data is prepared outside the package, first in the notebook, as one prepares a dataloader for each model; the code moves into `src` once it has settled.** At W1's review the user rejected `inputs.py`. *When:* W2 makes the composite's tensors in `03b` for the prior check, and W3 adds the targets; T1 makes the total's in `03c`. *Into `src`:* the total's by T3, whose tuner prepares every fold, with a stop on where; the composite's after W3, by W4b. *What `fit_svi` receives*, a dictionary of tensors (as now) or a ready dataloader, is decided at T1, the first fit in the notebook; a dataloader would change `fit_svi` and the short-fit tests of W2 and W4a. *The code must keep:* the targets' index equal to X's (another order trains silently); an exposure column when θ is on; the exposure read through `ExposureTransformer`, which refuses 0 and NaN; float64 tensors. Replaces M138, and M143's `create_total_inputs`. | user; the timing and the kept checks with the plan, 2026-12-27 |
+| M145 | **In W2 the notebook makes the training tensors in one cell of plain lines; what the prior check's figure shows is decided at W6.** W2 prepares one table, the 913 training buildings, and its three settings differ only in the log exposure; W3 needs the same steps for the validation buildings and turns the lines into a function. The figure loses the two columns of the neighborhood settings and keeps its remaining one unchanged; the user postponed the choice. Open at W6: one column, one per setting, or tables only. Not chosen: a notebook function now. | user, 2026-12-27, W2 |
+| M146 | **At W2's review: the step that returns ξ p_b is named "concentration", and the composite is one class, `BayesianCompositeModel`, whose `forward` ends with `return pyro.sample(...)`.** The step returns the Dirichlet's concentrations, not probabilities; those will come from the Dirichlet draw of W4a. Renamed: the module `concentration.py`, `BayesianCohortConcentrationModel`, `ConcentrationPriors`, `X_concentration`, the draws `concentration/…`. The base class with an unimplemented `sample_cohort_counts` served a second form that did not exist yet; W4a adds a field that chooses the last step, `if / elif / raise`. Decided at W4a: where the Dirichlet draw lives, in `forward` or in a module of its own that returns the probabilities. Not chosen: keeping "probability" (recommended: the coefficients move the shares); returning p and ξ apart; a base with two subclasses (`ABC` raises a metaclass conflict with `PyroModule`); the field already now, with one value. | user, 2026-12-27, W2 |
+| M147 | **The Dirichlet draw is inside the composite's `forward`; the concentration step stays a module.** The concentration step holds the parameters and both forms use it. The draw has no parameter, one caller and about ten lines. It was first built as a module, `BayesianCohortProbabilityModel` (concentrations in, probabilities out), and removed at W4a's review, when the user asked whether it overcomplicated the code: a file, a test file and a passed-through argument for one `pyro.sample`. Not chosen: that module, always created or only for its form; a module from features to shares (repeats the plate); one class returning α or the shares by a setting. | user, 2026-12-27, W4a |
+| M148 | **The field is `cohort_counts_form`: `"dirichlet_multinomial"` (the default) or `"total_times_probability"`.** Both values answer how the counts are made from the total. The default is the form with the better evidence so far (CRPS 3.918 against 3.928, within noise, §10.3) and leaves the callers unchanged. Not chosen: `"hierarchical"`, already a value of the neighborhood effect's `level`; no default. | user, 2026-12-27, W4a |
+| M149 | **0.5 is added to every count before the shares are formed: the composite's argument `smoothing_pseudocount=0.5`, ignored by the first form, as `NeighborhoodEffect` ignores `fixed_effects_scale` at the hierarchical level.** The Jeffreys prior's constant, the best of the three measured on the kindergarten share, and better than 0.1 on the CRPS (0.000001 has no CRPS, §10.3); its weak spot is the coverage of buildings with at most 15 children (0.73). 1 was not measured: W4b may compare it. The constructor raises at 0 or below. The number added in additive (Laplace, Lidstone) smoothing is a pseudocount, hence the name; it was `added_count` until W4a's review. Not chosen: 0.1; 1; no default; the names `pseudocount` (recommended, shorter), `additive_smoothing`, and scikit-learn's `alpha` (α is the concentrations here). | user, 2026-12-27, W4a |
+| M150 | **In training the site `cohort_counts` holds the real counts, in both forms.** The smoothed shares the new form trains on are at the site `probabilities`. The fit is the same either way: a deterministic site adds 0 to the log density. Not chosen: total × smoothed shares (0.4 / 2.5 / 1.1 for a building with 0 / 3 / 1). | user, 2026-12-27, W4a |
+| M151 | **The order after W4a: T1, T2, W3, W4b, W5, W6, then T3, T4, T5.** The whole model is seen on real data, and its form and neighborhoods are settled, before the tuner is written and the 2-hour studies run, so the settings are chosen with the neighborhood effect in place. What moves with it: W4b compares the two forms at default settings and moves both steps' data preparation into `src` (with T3's stop on where), so T3 only uses it; the comparison with Models 1 and 2, which are tuned, moves from W4b to T5. §10.6 was written for the total without neighborhoods: T3 starts with a stop on what is tuned, the total alone or the composite, and on the guide's cost with neighborhoods. The cost: larger, slower fits in the studies, so T4's 2 hours will grow. Replaces M143's order. Not chosen: M143's order; tuning before the neighborhoods (recommended). | user, 2026-12-27, W4a |
 
 ## 2. Probes
 
@@ -2997,6 +3004,64 @@ Later prompts are printed by the session before them.
   - **Review of the first build (Opus 5.6):** no must-fix; its 14 deliberate mistakes, 7 of them in the sampler,
     were all caught by the tests. Applied: the timing's source. **After the removal:** no must-fix; applied: W2's
     list of removals names `create_step_inputs` and `create_log_exposure`, and M144's checks are tested at T3 and W4b.
+- **W2 (2026-12-27, Opus 5.6).** The hierarchical composite as one Pyro model; the old chain removed.
+  - **`model.py`, first round (replaced below, M146):** `BayesianCompositeModel`, the shared `forward` (the width check, the total and the probability
+    step under their scopes, then the form's last step in the buildings' plate), and
+    `BayesianHierarchicalCountModel`, whose last step is one `DirichletMultinomial`. Only the second is
+    exported: nobody builds the base. It replaces the user's draft `forward`.
+  - **`probability.py` (now `concentration.py`):** `forward(X, neighborhood_indices=None)` returns ξ p; no counts, plate or `shares` site.
+  - **Removed, with their tests and exports:** `sample_draws`, `draw_in_batches`, `TotalTimesProbabilityDraws`,
+    `create_step_inputs`, `create_log_exposure`, `BayesianTotalTimesProbabilityModel` (its form comes at W4a, chosen by a field),
+    `LinkedBlocksGuide` with its constant and imports. `inference.py` and `total.py` otherwise change in
+    docstrings only.
+  - **Pyro 1.9.1:** `scope` also renames a plate's own site, so the trace holds `total/buildings` and
+    `buildings`. The probability step alone, without a plate, no longer gets the size-1 draw dimension from
+    `Predictive`; its test gives that dimension explicitly.
+  - **The notebook (M145):** the tensors in one cell; the prior check by `Predictive(model)`, three settings.
+  - **The prior check** (`w2_prior_check.out`, 10 s, peak 0.87 GB) against `v11b1_prior_check.out`, by the rule fixed
+    before the run (a cohort's median citywide share within 0.02, the median citywide children per apartment
+    within 15%): passes in the three settings; the largest shifts are 0.010 and 3.4%.
+  - **Checks** (`w2_*.out`): ruff, the format check, the `-W error` import and `marimo check` pass (its one
+    warning, the empty last cell, was there before); mypy found 6 type errors in the tests, fixed, and passes; 133 tests
+    passed (the seven Bayesian files and the contract test), and the two files changed after that pass again (32).
+    `w2_example.py`, one building through `forward`, checked by a subagent before its run, gives its hand-computed values.
+  - **Review (Opus 5.6):** no must-fix. Of 17 deliberate mistakes the tests caught 15. One survivor, the exposure
+    dropped at prediction only, is now tested (prediction uses the same mean and concentrations as training).
+    The other, ξ's `[..., None]`, matters only for several draws at once: to test at W6. Also applied: three
+    docstrings; the two changed test files pass again (`w2_after_review.out`).
+  - **The user's review (M146):** the step is named "concentration"; one class, `BayesianCompositeModel`, in place of
+    the base and `BayesianHierarchicalCountModel` named above. Names and structure only: the same 133 tests, and the
+    prior check's tables equal the first round's line by line but for ξ's label (`w2b_*.out`). `w2_example.py` is
+    kept as it ran; it imports the old names, so it no longer runs.
+    An independent Opus 5.6 review: no must-fix in the code; two wrong lines of this file and some wording corrected.
+  - **Known for T1 and W3:** a log exposure given as (n, 1) instead of (n,) raises nothing and gives a wrong
+    density, so the notebook's tensor code must keep it (n,).
+- **W4a (2026-12-27, Opus 5.6).** The composite's second form, total times probability (M147–M150).
+  - **First round (replaced below). `probability.py`:** `BayesianCohortProbabilityModel(added_count)`: given α, it returns the
+    probabilities, observed at the smoothed shares in training, drawn at prediction; a childless building
+    is masked out. **`model.py`:** `cohort_counts_form` and `added_count` (renamed below); only `forward`'s last step
+    changes. The total step, the concentration step, `fit_svi` and the notebook are unchanged.
+  - **Pyro 1.9.1:** `pyro.deterministic` is a masked `Delta` with `obs`: it adds 0 to the log density, and
+    `Predictive` returns it with the other sites. torch's Dirichlet accepts a share of 0 and gives an infinite
+    log density, so M133's "refuses" is corrected.
+  - **One building through both forms** (`w4a_example.py`, checked by a subagent before its run): 9 / 13 / 12
+    children, α = 6.5 / 7.5 / 6.1. Training: the total's log density is −3.24 in both; the cohorts' is −4.85 for the
+    counts, 2.62 for the shares 26.8 / 38.0 / 35.2% (a density, so the two do not compare). Prediction, first draw,
+    total 62: 14 / 35 / 13 against 15.6 / 23.6 / 22.8. All equal the subagent's own scipy numbers, and
+    the first form's draws equal W2's.
+  - **Checks** (`w4a_*.out`, `w4a_tests/`): ruff, the format check, the `-W error` import and mypy (6 type errors in the new
+    tests, fixed) pass; the full suite, 1,740 passed, 1 skipped, 1 expected failure, in 7:18 with 4
+    processes taking files from one queue, against about 11 minutes.
+  - **Review (Opus 5.6):** no must-fix. The first form is bit-identical to the last commit's (trace, draws,
+    random state, one seed). Of 17 deliberate mistakes the tests caught 15; the two survivors, the default form changed and
+    a building with one child masked, are now tested. Also applied: two docstrings and a comment. The
+    two test files pass again (`w4a_after_review.out`).
+  - **The user's review (M147):** the draw moves into `forward`; `probability.py` and its test file are removed,
+    their cases (a building with one child, an added count of 0) moved to the composite's tests. The full suite above ran on
+    the first round; after the move, the Bayesian files and the contract test pass (144), as do the static checks, and
+    `w4a_example.py` prints the same lines (`w4a2_*.out`). A second independent review: no must-fix in the code, all 13
+    deliberate mistakes caught; applied: a wrong sentence in M149, W4b's row, two shorter tests (20 pass again).
+    Then `added_count` was renamed `smoothing_pseudocount` (M149); the composite's tests pass again (`w4a3_*.out`).
 
 ## 7. Where the plan stands
 
@@ -3009,7 +3074,7 @@ On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
 move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V11b after a structured-guide probe (M89), the trial count at V14). V3 is done: the training code was built, then set aside at the user's review (M89, M90): Model 3's classes come first (V4–V11, tested without a fit), training at V11a, the recovery cases and the guide probe at V11b. V4 is done: the total is a `PyroModule` with neighborhoods ignored, the exposure on or off, full batch or minibatches, tested without a fit (M91–M94). V5 is done: the size coefficient θ, on when the total is given the training mean of log(apartments) (M95). V6 is done: the probability step is a `PyroModule` with neighborhoods ignored, the reference by position, the shares a deterministic site, tested without a fit (M96–M98); the NUTS code is deleted. V7 is done: the hierarchical neighborhood effect, a `PyroModule` sub-module of the total, with the unseen rules error and drawn (M99) and ids turned into indices by the effect's method on its stored seen ids (M100). V8 is done: the fixed-effects level (`level="fixed_effects"`, s the setting `fixed_effects_scale=1.0`, no σ site) and the unseen rule "zero" at both levels, "drawn" refused at the fixed level (M103). V9 is done: the neighborhood effect in the probability step, one per free cohort, by the effect's setting `effects_per_neighborhood`, an unseen neighborhood under "drawn" borrowing one donor's whole row (M104). V10 is done: Model 3, `BayesianTotalTimesProbabilityModel`, with `create_step_inputs(step, X)` (one step's tensors, X's width checked), `create_log_exposure` (the `n_apartments` column, or zeros), the prior centers' helpers, and `sample_draws` (one `Predictive` per step on the rows, Pyro's Dirichlet, numpy's multinomial; the counts and both steps' draws returned) (M105, M106 at the user's review). V11 is done: the prior predictive check on the src classes, as the prior-check section of `notebooks/03b_bayesian_model.py` (after the data and the split) (M107); the src priors reproduce A1's confirmed table, and "no exposure" was checked for the first time. V11a is done (approved 2026-12-23): training by `fit_svi` through Lightning (M109–M113, M71 re-decided), `sample_draws` from trained guides, no builder functions (M115), no check of the settings' values (M117); at the user's review the guide and the loss come from the caller, the learning rates are settings, one dataloader path, `rng` optional in place of `random_state`, `max_steps` and the trainer kept (M118–M124). From now on Opus 5.6 does the complex work and the reviews (M116). V11b.1 is done: of three guides beside A2's NUTS draws, the full covariance stays the default and `LinkedBlocksGuide` is a second option, a study's setting (M125–M128); at most 20,000 steps (M129); draws in batches (M130). Next: V11b.2, the recovery cases, their pass rule first (no guide gets σ's SD right: 0.62–0.80 of NUTS's in the two kept).
-On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). Next: W2. V11b.2 waits until W6 is done.
+On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). W2 is done: `BayesianCompositeModel`, one `forward` that trains and predicts; the step that returns ξ p is the concentration step; the old chain and `LinkedBlocksGuide` are removed (M145, M146). W4a is done: the composite's second form, total times probability, its shares drawn inside `forward` (M147–M150). The order changed again (M151): T1, T2, W3, W4b, W5, W6, then T3–T5. Next: T1. V11b.2 waits until T5 is done.
 
 ## 8. The code design (B0)
 
@@ -3536,8 +3601,8 @@ Opening (every session; joined with the sub-task text into one block; since 2026
 message and the next prompt come only after the user's final approval):
 
 ```
-Read docs/MODEL3_PLAN.md (§1 decisions, M62–M76 for the move to SVI and M131–M144; §3 the model; §6
-record; §10 the composite and sub-tasks W0–W6 and T0–T5, in M143's order, which supersedes §9 where
+Read docs/MODEL3_PLAN.md (§1 decisions, M62–M76 for the move to SVI and M131–M151; §3 the model; §6
+record; §10 the composite and sub-tasks W0–W6 and T0–T5, in M151's order, which supersedes §9 where
 they differ; §9 the SVI design, not §8) and the files your sub-task names.
 First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f -flags +dataless
 | wc -l ; if not 0, download them with brctl download and recount before going on.
@@ -3577,7 +3642,7 @@ Later prompts are printed by the session before them.
 
 ## 10. The composite as one Pyro model, in two forms (2026-12-27)
 
-Decided with the user on 2026-12-27 (M131–M144). Where this section and §9 differ, this section holds.
+Decided with the user on 2026-12-27 (M131–M151). Where this section and §9 differ, this section holds.
 Neighborhoods are left out until W6; the components keep their support for them.
 
 ### 10.1 The two models
@@ -3585,14 +3650,14 @@ Neighborhoods are left out until W6; the components keep their support for them.
 Shared, for building b (features x_b, w_b; apartments A_b):
 
 - total: `log μ_b = log A_b + β0 + x_bᵀβ`, `C_b ~ NB2(μ_b, δ)` (`total.py`, unchanged)
-- probability: `p_b = softmax(γ0 + w_bᵀγ)` (reference logit 0), `log ξ ~ N(3, 1.5²)`, `α_b = ξ p_b`
+- concentration: `p_b = softmax(γ0 + w_bᵀγ)` (reference logit 0), `log ξ ~ N(3, 1.5²)`, `α_b = ξ p_b`
 
 They differ only in the last step:
 
 | Form | Training | Prediction |
 |---|---|---|
-| Hierarchical | `counts_b ~ DM(C_b, α_b)`, C_b observed | C_b drawn, then `DM(C_b, α_b)`: whole numbers summing to C_b |
-| Total times probability | `s_b ~ Dirichlet(α_b)`, `s_b = (counts_b + 0.5) / (C_b + 1.5)` | C_b and s_b drawn; `counts_b = C_b · s_b` |
+| Hierarchical, `"dirichlet_multinomial"` | `counts_b ~ DM(C_b, α_b)`, C_b observed | C_b drawn, then `DM(C_b, α_b)`: whole numbers summing to C_b |
+| `"total_times_probability"` | `s_b ~ Dirichlet(α_b)`, `s_b = (counts_b + 0.5) / (C_b + 1.5)`; no term when C_b = 0 | C_b and s_b drawn; `counts_b = C_b · s_b` |
 
 The total step returns the observed total in training and a drawn one at prediction (`obs=`, Pyro's
 standard). The expected shares never read the total, so training cannot come to rely on the true one.
@@ -3600,28 +3665,32 @@ standard). The expected shares never read the total, so training cannot come to 
 ### 10.2 The code (`src/age_group_prediction/modeling/bayesian/`)
 
 ```python
-class BayesianCompositeModel(PyroModule):          # model.py: the shared forward
-    def __init__(self, total_model, probability_model): super().__init__(); ...
+class BayesianCompositeModel(PyroModule):          # model.py
+    def __init__(self, total_model, concentration_model,
+                 cohort_counts_form="dirichlet_multinomial", smoothing_pseudocount=0.5): ...
 
-    def forward(self, X_total, X_probability, log_exposure, cohort_counts=None, n_buildings=None):
-        # raise if X_total or X_probability has another width than its step's n_features
+    def forward(self, X_total, X_concentration, log_exposure, cohort_counts=None, n_buildings=None):
+        # raise if X_total or X_concentration has another width than its step's n_features
         totals = None if cohort_counts is None else cohort_counts.sum(-1)
         with scope(prefix="total"):                # pyro.contrib.autoname; both have "coefficients"
             totals = self.total_model(X_total, log_exposure, totals, n_buildings)
-        with scope(prefix="probability"):
-            concentration = self.probability_model(X_probability)          # α, (n_rows, K)
+        with scope(prefix="concentration"):
+            concentration = self.concentration_model(X_concentration)      # α, (n_rows, K)
         with pyro.plate("buildings", size=n_buildings or len(X_total), subsample_size=len(X_total)):
-            return self.sample_cohort_counts(totals, concentration, cohort_counts)
-
-    def sample_cohort_counts(...): raise NotImplementedError      # each form's own last step
-
-class BayesianHierarchicalCountModel(BayesianCompositeModel):
-    def sample_cohort_counts(...):                 # one pyro.sample, the DM, obs=cohort_counts
-class BayesianTotalTimesProbabilityModel(BayesianCompositeModel):
-    def sample_cohort_counts(...):                 # Dirichlet "shares", then deterministic "cohort_counts"
+            if self.cohort_counts_form == "dirichlet_multinomial":
+                return pyro.sample("cohort_counts", DirichletMultinomial(concentration, totals), obs=cohort_counts)
+            # "total_times_probability": Dirichlet(α), observed at the smoothed shares in training
+            shares = dist.Dirichlet(concentration)
+            if cohort_counts is None:
+                cohort_counts = totals[..., None] * pyro.sample("probabilities", shares)
+            else:
+                smoothed_counts = cohort_counts + self.smoothing_pseudocount
+                pyro.sample("probabilities", shares.mask(cohort_counts.sum(-1) > 0),
+                            obs=smoothed_counts / smoothed_counts.sum(-1, keepdim=True))
+            return pyro.deterministic("cohort_counts", cohort_counts, event_dim=1)
 ```
 
-Use, the same for both models:
+Use, the same for both forms:
 
 ```python
 # train_inputs, new_inputs: dictionaries of forward's tensors, made in the notebook (M144)
@@ -3635,11 +3704,11 @@ draws["cohort_counts"]                             # (1000, n_rows, 3)
 | File | Change |
 |---|---|
 | `distributions.py` (new) | `DirichletMultinomial(dist.DirichletMultinomial)` overriding only `sample`: Pyro's refuses totals that differ per row. One Pyro `BetaBinomial` per cohort from the children left, the last cohort the rest: the exact DM, no division. Why Pyro's own class cannot serve `forward`: training calls only `log_prob`, which takes a total per row; prediction calls `sample`, which raises unless every row has the same total. Calling it one building at a time takes about 47 s for 1,000 draws of 305 buildings, against 0.3 s |
-| `probability.py` | `forward(X, neighborhood_indices=None)` returns α_b; its counts, plate, `n_buildings` and `shares` site go |
-| `model.py` | The classes above. Removed: `create_step_inputs` and `create_log_exposure` (the notebook makes the tensors, M144), `sample_draws`, `draw_in_batches`, `TotalTimesProbabilityDraws`, the transformers and column names in the constructor, and the uncommitted draft `forward` |
+| `concentration.py` (was `probability.py`, M146) | `forward(X, neighborhood_indices=None)` returns α_b; its counts, plate, `n_buildings` and `shares` site go |
+| `model.py` | The class above. Removed: `create_step_inputs` and `create_log_exposure` (the notebook makes the tensors, M144), `sample_draws`, `draw_in_batches`, `TotalTimesProbabilityDraws`, `BayesianTotalTimesProbabilityModel` with its transformers and column names in the constructor, and the uncommitted draft `forward` |
 | `inference.py` | `fit_svi`, `SVISettings`, `SVILightningModule` unchanged but for docstrings, until T1 decides what `fit_svi` receives (M144). `LinkedBlocksGuide` removed: it names one step's sites, so it cannot guide the composite (kept in git, `cbb8387`) |
-| `total.py` | Two docstrings that name the removed methods |
-| `neighborhood_effect.py` | Unchanged until W6 |
+| `total.py` | Docstrings only |
+| `neighborhood_effect.py` | Docstrings and a comment only, until W6 |
 | `__init__.py` (and `modeling/__init__.py`), `03b_bayesian_model.py`, tests | Follow the changes |
 
 ### 10.3 What the choices rest on
@@ -3664,20 +3733,20 @@ exactly 0, so its intervals miss the real zeros of small buildings whatever ξ i
 
 ### 10.4 Sub-tasks (one stop each: the user reviews, then commits)
 
-The order (M143): build W1, W2, W4a; run T1–T5 (§10.6), W3, W4b; then add W5, W6.
+The order (M151): W1, W2, W4a (done); T1, T2 (§10.6); W3, W4b, W5, W6; then T3, T4, T5.
 
 | Id | What | Model |
 |---|---|---|
 | W0 | *Done.* This section, M131–M138, the replaced decisions marked, §7 | Opus 5.6 |
 | W1 | *Done.* `distributions.py`, with tests; nothing removed yet | Opus 5.5 |
-| W2 | The probability step returns α; the base and hierarchical composite; the removals (also from both `__init__.py`; `BayesianTotalTimesProbabilityModel` returns at W4a), with their tests, which build their tensors directly; the notebook's prior check on `Predictive(model)`, its tensors made in the notebook (M144): site names `total/…` and `probability/…`, its two neighborhood settings out until W6 | Opus 5.6 |
+| W2 | *Done (M145, M146).* The concentration step returns α; the composite, one class; the removals (also from both `__init__.py`), with their tests, which build their tensors directly; the notebook's prior check on `Predictive(model)`, its tensors made in the notebook (M144): site names `total/…` and `concentration/…`, its two neighborhood settings out until W6 | Opus 5.6 |
 | W3 | The targets added to the notebook's tensors (M144); the hierarchical model's first real fit and validation scores in the notebook, per cohort first, beside A2's no-neighborhood RMSE (`a2.out`: composite 4.99, total 10.96); T2's calibration check per cohort | Opus 5.5 |
-| W4a | `BayesianTotalTimesProbabilityModel`, with tests | Opus 5.5 |
-| W4b | The composite's data preparation moved into `src` (M144); the two forms compared on validation: CRPS, RMSE, T2's calibration check per cohort and by building size; paired differences, also with Models 1 and 2 | Opus 5.6 |
+| W4a | *Done (M147–M150).* The field `cohort_counts_form` and the total-times-probability form, its Dirichlet draw inside `forward`, with tests | Opus 5.6 |
+| W4b | Both steps' data preparation moved into `src` (M144; **stop:** where, M151); the two forms compared on validation: CRPS, RMSE, T2's calibration check per cohort and by building size; paired differences (Models 1 and 2 at T5, M151); a smoothing pseudocount of 1 beside 0.5 (M149) | Opus 5.6 |
 | W5 | The ξ slope on centered log apartments, slope `~ N(0, 0.5²)`, off by default; kept only if W4b's comparison improves, on CRPS or on calibration by building size | Opus 5.5 |
-| W6 | Neighborhoods in both forms: `neighborhood_indices` in `forward` and in the data preparation (M144); predictions with `parallel=True`. **Stop first:** the guide (495 parameters with full covariance) | Opus 5.6 |
+| W6 | Neighborhoods in both forms: `neighborhood_indices` in `forward` and in the data preparation (M144); predictions with `parallel=True`. **Stop first:** the guide (495 parameters with full covariance). The prior check's two neighborhood settings return, and what its figure shows is decided (M145) | Opus 5.6 |
 
-Then §9.3 resumes at V11b.2 (recovery), adapted to the composites.
+After T5, §9.3 resumes at V11b.2 (recovery), adapted to the composites.
 
 Known for W6: without a neighborhood effect `parallel=True` raises, or gives silently wrong draws when
 the draws equal the rows in number, so it is used only with an effect and tested against sequential
@@ -3694,7 +3763,8 @@ draws; and the `"drawn"` rule's donor lookup must be made safe for many draws at
 - W3, W4b: one process, peak memory printed, with a stop above 4 GB.
 - Each code sub-task, once: ruff, mypy, the Bayesian test files and the contract test (independent
   files run at the same time), `marimo check` when the notebook changes, an independent Opus 5.6 review.
-- W4b: the moved data preparation keeps M144's checks, each with a test, as at T3.
+- W4b: the moved data preparation keeps M144's checks, each with a test: targets in another order raise, θ without an
+  exposure column raises, an exposure of 0 or NaN raises, float64 tensors.
 - W4a and W6: the full suite once.
 
 ### 10.6 The total alone, the first run (T0–T5)
@@ -3733,7 +3803,7 @@ Exposure off is expected to lose clearly (RMSE about 21 against 12 in the review
 6. **The best run**: sections 3 and 4 on it, bootstrapped, beside Models 1 and 2's saved validation
    scores for the total (RMSE 10.70 and 10.62, MAE 7.65 and 7.62; intervals in the "best runs" run). Shown side by
    side, not ranked: those models were tuned on the composite's RMSE, this one on the total's CRPS, and
-   separate intervals (about ±1.4) cannot separate them. The paired comparison comes at W4b.
+   separate intervals (about ±1.4) cannot separate them. The composite's paired comparison with them comes here too (M151).
 
 **Calibration**
 
@@ -3773,14 +3843,14 @@ Exposure off is expected to lose clearly (RMSE about 21 against 12 in the review
 
 | Id | What | Model |
 |---|---|---|
-| T0 | *Done.* This section, M139–M142, the T rows before W1 (the order since changed by M143), calibration in W3–W5 | Opus 5.6 |
+| T0 | *Done.* This section, M139–M142, the T rows before W1 (the order since changed by M143, M151), calibration in W3–W5 | Opus 5.6 |
 | T1 | The notebook's sections 1–3 on one fit, the total's tensors made in the notebook. **Stop:** whether `fit_svi` receives the tensors or a dataloader (M144) | Opus 5.6 |
 | T2 | `randomized_pit`; section 4 on that fit | Opus 5.5 |
-| T3 | The total's data preparation moved into `src` (**stop:** where, M144); the component, the search space and the tuner, with tests; the prior check (M18) at β's prior widths 0.05 and 1 | Opus 5.6 |
+| T3 | **Stop first:** what is tuned, the total alone or the composite, now with neighborhoods, and the cost of a fit (M151). The component, the search space and the tuner, with tests; the prior check (M18) at β's prior widths 0.05 and 1 | Opus 5.6 |
 | T4 | Section 5 with MLflow logging; a 3-trial study on a scratch store. Then the user clicks the run: about 40 minutes per study (24–28 s per trial, measured), 2 hours in all | Opus 5.5; the user clicks |
-| T5 | Section 6: the best run, the comparison, the calibration decision. **Stop:** the correction, if the rule asks for one | Opus 5.6 |
+| T5 | Section 6: the best run, the comparison, also the composite's with Models 1 and 2 (M151), the calibration decision. **Stop:** the correction, if the rule asks for one | Opus 5.6 |
 
-The user's draft `forward` in `model.py` stays uncommitted until W2 replaces it, before these runs (M143).
+W2 replaced the user's draft `forward` in `model.py` before these runs (M143).
 
 **Verification**
 
@@ -3788,8 +3858,6 @@ The user's draft `forward` in `model.py` stays uncommitted until W2 replaces it,
 - T2: draws from the true distribution give a flat PIT; too narrow ones a U shape; a hand-computed tie.
 - T3, on about 100 rows with short fits: the same seed gives the same study; a stored study loads
   without fitting; validation rows never reach the transformer or the centers; a cut fit is a failed trial.
-  The moved data preparation (M144): targets in another order raise, θ without an exposure column raises,
-  an exposure of 0 or NaN raises, float64 tensors.
 - T4: a script run without clicks fits nothing and opens no MLflow run; a logged run is skipped the
   second time; the logged objective is `crps`, and notebook 04's filter
   still finds only its 24 runs.

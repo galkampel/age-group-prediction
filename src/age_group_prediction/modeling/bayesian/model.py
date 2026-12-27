@@ -7,7 +7,10 @@ trains and predicts: ``fit_svi`` trains a guide on it, and Pyro's
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pyro
+import pyro.distributions as dist
 import torch
 from pyro.contrib.autoname import scope
 from pyro.nn import PyroModule
@@ -20,11 +23,21 @@ __all__ = ["BayesianCompositeModel"]
 
 
 class BayesianCompositeModel(PyroModule):
-    """Each building's total, split into cohorts by a Dirichlet-multinomial.
+    """Each building's total ``C_b ~ NB2(μ_b, δ)``, then its cohort counts.
 
-    ``C_b ~ NB2(μ_b, δ)`` from the total step, then
-    ``counts_b ~ DM(C_b, α_b)`` with ``α_b = ξ p_b`` from the concentration
-    step. Drawn counts are whole numbers that sum to the building's drawn total.
+    Both forms use the total step and the concentration step's
+    ``α_b = ξ p_b``; ``cohort_counts_form`` chooses how the counts are made:
+
+    - ``"dirichlet_multinomial"``: the total is split, ``counts_b ~ DM(C_b, α_b)``.
+      Drawn counts are whole numbers that sum to the building's drawn total.
+    - ``"total_times_probability"``: ``counts_b = C_b s_b`` with
+      ``s_b ~ Dirichlet(α_b)``. Drawn counts sum to the drawn total, up to
+      rounding, but are not whole numbers.
+
+    The ``"total_times_probability"`` form trains on each building's shares. At a
+    share of 0 the Dirichlet's log density is infinite, so ``smoothing_pseudocount`` is
+    added to every count first: with 0.5, the counts 0 / 3 / 1 give the shares
+    0.5 / 5.5, 3.5 / 5.5 and 1.5 / 5.5. The other form does not use it.
 
     Both steps are built without a neighborhood effect: ``forward`` does not
     take neighborhoods yet (docs/MODEL3_PLAN.md §10.4, W6).
@@ -34,10 +47,29 @@ class BayesianCompositeModel(PyroModule):
         self,
         total_model: BayesianTotalModel,
         concentration_model: BayesianCohortConcentrationModel,
+        cohort_counts_form: Literal[
+            "dirichlet_multinomial", "total_times_probability"
+        ] = "dirichlet_multinomial",
+        smoothing_pseudocount: float = 0.5,
     ) -> None:
         super().__init__()
+        # forward would take any other form as "total_times_probability".
+        if cohort_counts_form not in (
+            "dirichlet_multinomial",
+            "total_times_probability",
+        ):
+            raise ValueError(
+                "cohort_counts_form must be 'dirichlet_multinomial' or "
+                f"'total_times_probability'; got {cohort_counts_form!r}"
+            )
+        if smoothing_pseudocount <= 0:
+            raise ValueError(
+                f"smoothing_pseudocount must be above 0; got {smoothing_pseudocount}"
+            )
         self.total_model = total_model
         self.concentration_model = concentration_model
+        self.cohort_counts_form = cohort_counts_form
+        self.smoothing_pseudocount = smoothing_pseudocount
 
     def forward(
         self,
@@ -54,7 +86,9 @@ class BayesianCompositeModel(PyroModule):
         without an exposure. ``n_buildings``: the number of training buildings
         when the rows are a minibatch of them; None when they are all the rows.
 
-        The sites are ``total/...``, ``concentration/...`` and ``cohort_counts``.
+        The sites are ``total/...``, ``concentration/...`` and
+        ``cohort_counts``, and ``probabilities`` in the
+        ``"total_times_probability"`` form.
         """
         # One column would spread over every coefficient silently.
         for name, X, n_features in (
@@ -81,8 +115,25 @@ class BayesianCompositeModel(PyroModule):
         # A minibatch's likelihood counts n_buildings / n_rows times, as in
         # the total's own plate.
         with pyro.plate("buildings", size=n_buildings, subsample_size=n_rows):
-            return pyro.sample(
-                "cohort_counts",
-                DirichletMultinomial(concentration, totals),
-                obs=cohort_counts,
-            )
+            if self.cohort_counts_form == "dirichlet_multinomial":
+                return pyro.sample(
+                    "cohort_counts",
+                    DirichletMultinomial(concentration, totals),
+                    obs=cohort_counts,
+                )
+            # "total_times_probability"
+            shares = dist.Dirichlet(concentration)
+            if cohort_counts is None:
+                probabilities = pyro.sample("probabilities", shares)
+                cohort_counts = totals[..., None] * probabilities
+            else:
+                smoothed_counts = cohort_counts + self.smoothing_pseudocount
+                # A building without children has no shares: its term is masked out.
+                has_children = cohort_counts.sum(-1) > 0
+                pyro.sample(
+                    "probabilities",
+                    shares.mask(has_children),
+                    obs=smoothed_counts / smoothed_counts.sum(-1, keepdim=True),
+                )
+            # Recorded for Predictive; it adds nothing to the log density.
+            return pyro.deterministic("cohort_counts", cohort_counts, event_dim=1)
