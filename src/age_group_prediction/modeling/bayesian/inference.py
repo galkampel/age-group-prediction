@@ -6,7 +6,7 @@ guide and the loss::
 
     guide = AutoMultivariateNormal(model, init_loc_fn=init_to_mean, init_scale=0.1)
     loss_fn = Trace_ELBO()(model, guide)
-    fit = fit_svi(loss_fn, inputs, rng=0)
+    fit = fit_svi(loss_fn, train_dataset, rng=0)
 
 This guide, one Normal with a full covariance over every parameter, is the
 usual one. It starts at the prior mean, the same point for every seed, with a
@@ -15,15 +15,15 @@ parameter is a ``pyro.sample`` site of the model), so draws come from
 ``Predictive(model, guide=fit.guide)``, seeded by the caller with
 ``torch.manual_seed``.
 
-``inputs`` are the model's ``forward`` arguments by name, each tensor with one
-entry per training row, made by the caller. The fit adds ``n_buildings``, the
-training rows' count, so ``forward`` must take it.
+``train_dataset`` is a ``StackDataset`` of tensors, each named as the
+``forward`` argument it feeds (``StackDataset(X=..., totals=...)``), with one
+entry per training building. The fit makes the batches from it and adds
+``n_buildings``, the training buildings' count, so ``forward`` must take it.
 """
 
 from __future__ import annotations
 
 import warnings
-from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import NamedTuple, cast
 
@@ -40,13 +40,13 @@ from torch.utils.data import BatchSampler, DataLoader, RandomSampler, StackDatas
 __all__ = [
     "DEFAULT_SVI_SETTINGS",
     "SVIFit",
-    "SVILightningModule",
     "SVISettings",
+    "SVITrainingPlan",
     "fit_svi",
 ]
 
 # The epoch mean the rate's halving and the early stop watch (M90).
-MONITOR = "negative_elbo_per_building"
+MONITORED_METRIC = "negative_elbo_per_building"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -63,13 +63,13 @@ class SVISettings:
     ``min_learning_rate``. Neither is searched: starts from 0.003 to 0.03 ended
     at the same loss (M80).
 
-    ``batch_size``: None, or any size at or above the training rows, gives
-    every step all the rows. A smaller size gives each step a random batch of
-    that many rows; an epoch is still ``steps_per_epoch`` batches. The rows
-    shuffle in rounds of all the rows, so a batch across two rounds may hold
-    a row twice (harmless). ``min_improvement`` was chosen above the noise of
-    the full batch's epoch mean (V2): a minibatch's mean is noisier, so the
-    halving and the stop may react to chance.
+    ``batch_size``: None, or any size at or above the number of training
+    buildings, gives every step all of them. A smaller size gives each step a
+    random batch of that many; an epoch is still ``steps_per_epoch`` batches.
+    The buildings are reshuffled after each full pass, so a batch across two
+    passes may hold a building twice (harmless). ``min_improvement`` was chosen
+    above the noise of the full batch's epoch mean (V2): a minibatch's mean is
+    noisier, so the halving and the stop may react to chance.
     """
 
     max_steps: int = 20_000
@@ -99,7 +99,7 @@ class SVIFit(NamedTuple):
     stopped_early: bool
 
 
-class SVILightningModule(LightningModule):
+class SVITrainingPlan(LightningModule):
     """Pyro's Lightning example: each training step is one Adam step on the negative ELBO."""
 
     def __init__(
@@ -109,17 +109,23 @@ class SVILightningModule(LightningModule):
         self.loss_fn = loss_fn
         self.n_buildings = n_buildings
         self.settings = settings
-        self.losses: list[float] = []  # each training step's negative ELBO per building
+        self.negative_elbo_per_building: list[float] = []  # one per training step
 
     def training_step(
         self, batch: dict[str, torch.Tensor], batch_idx: int
     ) -> torch.Tensor:
-        # The plate counts a batch's likelihood n_buildings / batch rows times,
+        # The plate counts a batch's likelihood n_buildings / batch size times,
         # so the loss estimates the full data's at any batch size.
         loss = self.loss_fn(**batch, n_buildings=self.n_buildings)
         loss_per_building = loss.detach() / self.n_buildings
-        self.losses.append(loss_per_building.item())
-        self.log(MONITOR, loss_per_building, on_step=False, on_epoch=True, batch_size=1)
+        self.negative_elbo_per_building.append(loss_per_building.item())
+        self.log(
+            MONITORED_METRIC,
+            loss_per_building,
+            on_step=False,
+            on_epoch=True,
+            batch_size=1,
+        )
         return loss
 
     def configure_optimizers(self) -> OptimizerLRSchedulerConfig:
@@ -140,20 +146,44 @@ class SVILightningModule(LightningModule):
             "optimizer": optimizer,
             "lr_scheduler": {
                 "scheduler": scheduler,
-                "monitor": MONITOR,
+                "monitor": MONITORED_METRIC,
                 "interval": "epoch",
             },
         }
 
 
+def create_train_dataloader(
+    train_dataset: StackDataset, settings: SVISettings
+) -> DataLoader:
+    """Shuffled batches of the training buildings, ``steps_per_epoch`` of them an epoch.
+
+    The early stop counts epochs, so an epoch must hold many batches, also when
+    one batch is all the buildings: the sampler goes through them again and again.
+    """
+    n_buildings = len(train_dataset)
+    batch_size = (
+        n_buildings
+        if settings.batch_size is None
+        else min(settings.batch_size, n_buildings)
+    )
+    building_sampler = RandomSampler(
+        train_dataset, num_samples=settings.steps_per_epoch * batch_size
+    )
+    return DataLoader(
+        train_dataset,
+        sampler=BatchSampler(building_sampler, batch_size, drop_last=False),
+        batch_size=None,  # the sampler already gives whole batches
+    )
+
+
 def fit_svi(
     loss_fn: ELBOModule,
-    inputs: Mapping[str, torch.Tensor],
+    train_dataset: StackDataset,
     settings: SVISettings = DEFAULT_SVI_SETTINGS,
     *,
     rng: int | np.random.Generator | None = None,
 ) -> SVIFit:
-    """Trains ``loss_fn``'s guide on the training rows' ``inputs``.
+    """Trains ``loss_fn``'s guide on the training buildings of ``train_dataset``.
 
     ``loss_fn`` binds a model, a guide and a loss: ``Trace_ELBO()(model, guide)``.
     The guide is trained in place, so an already trained one continues. A
@@ -169,7 +199,14 @@ def fit_svi(
     processes, give each task its own number or a child of ``rng.spawn``, since
     copies of one generator repeat. The global random states are left as they were.
     """
-    n_rows = len(next(iter(inputs.values())))  # every tensor has one entry per row
+    n_buildings = len(train_dataset)
+    train_dataloader = create_train_dataloader(train_dataset, settings)
+    early_stopping = EarlyStopping(
+        monitor=MONITORED_METRIC,
+        min_delta=settings.min_improvement,
+        patience=settings.patience,
+        check_on_train_epoch_end=True,
+    )
     rng = np.random.default_rng(rng)
     # Pyro draws only from torch's global state, so it is seeded here from rng;
     # fork_rng puts the caller's state back on exit (M86).
@@ -186,28 +223,8 @@ def fit_svi(
         warnings.filterwarnings("ignore", message=".*does not have many workers")
 
         # The first call creates an autoguide's parameters, which the optimizer needs.
-        loss_fn(**inputs, n_buildings=n_rows)
-        module = SVILightningModule(loss_fn, n_rows, settings)
-
-        n_batch_rows = (
-            n_rows if settings.batch_size is None else min(settings.batch_size, n_rows)
-        )
-        # An epoch's row numbers, enough for steps_per_epoch batches.
-        row_sampler = RandomSampler(
-            range(n_rows), num_samples=settings.steps_per_epoch * n_batch_rows
-        )
-        batches = DataLoader(
-            # Takes a batch's rows from every tensor; its types expect Datasets.
-            StackDataset(**inputs),  # type: ignore[arg-type]
-            sampler=BatchSampler(row_sampler, n_batch_rows, drop_last=False),
-            batch_size=None,  # the sampler already gives whole batches
-        )
-        early_stopping = EarlyStopping(
-            monitor=MONITOR,
-            min_delta=settings.min_improvement,
-            patience=settings.patience,
-            check_on_train_epoch_end=True,
-        )
+        loss_fn(**train_dataset[:], n_buildings=n_buildings)
+        training_plan = SVITrainingPlan(loss_fn, n_buildings, settings)
         trainer = Trainer(
             accelerator="cpu",  # "auto" would pick a Mac's GPU, which has no float64
             devices=1,
@@ -218,11 +235,11 @@ def fit_svi(
             max_steps=settings.max_steps,
             callbacks=[early_stopping],
         )
-        trainer.fit(module, train_dataloaders=batches)
+        trainer.fit(training_plan, train_dataloaders=train_dataloader)
 
     return SVIFit(
         guide=cast(PyroModule, loss_fn.guide),  # Pyro types it as a plain Module
-        negative_elbo_per_building=np.array(module.losses),
+        negative_elbo_per_building=np.array(training_plan.negative_elbo_per_building),
         # 0 unless the callback stopped the fit; a flat loss never stops the first epoch.
         stopped_early=early_stopping.stopped_epoch > 0,
     )

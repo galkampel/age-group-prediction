@@ -26,6 +26,7 @@ import torch
 from pyro import poutine
 from pyro.infer import Predictive, Trace_ELBO
 from pyro.infer.autoguide import AutoMultivariateNormal, init_to_mean
+from torch.utils.data import StackDataset
 
 # isort: on
 
@@ -274,7 +275,7 @@ def test_a_short_fit_then_draws_for_new_rows(
 
     fit = fit_svi(
         Trace_ELBO()(model, guide),
-        TRAIN_INPUTS,
+        StackDataset(**TRAIN_INPUTS),  # type: ignore[arg-type]
         SVISettings(max_steps=100, batch_size=batch_size),
         rng=0,
     )

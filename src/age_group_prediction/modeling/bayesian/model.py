@@ -115,6 +115,7 @@ class BayesianCompositeModel(PyroModule):
         # A minibatch's likelihood counts n_buildings / n_rows times, as in
         # the total's own plate.
         with pyro.plate("buildings", size=n_buildings, subsample_size=n_rows):
+            # "dirichlet_multinomial"
             if self.cohort_counts_form == "dirichlet_multinomial":
                 return pyro.sample(
                     "cohort_counts",
@@ -122,17 +123,20 @@ class BayesianCompositeModel(PyroModule):
                     obs=cohort_counts,
                 )
             # "total_times_probability"
-            shares = dist.Dirichlet(concentration)
             if cohort_counts is None:
-                probabilities = pyro.sample("probabilities", shares)
+                # Prediction: the probabilities are drawn from the Dirichlet.
+                probabilities = pyro.sample(
+                    "probabilities", dist.Dirichlet(concentration)
+                )
                 cohort_counts = totals[..., None] * probabilities
             else:
+                # Training: the smoothed observed shares are observed.
                 smoothed_counts = cohort_counts + self.smoothing_pseudocount
                 # A building without children has no shares: its term is masked out.
                 has_children = cohort_counts.sum(-1) > 0
                 pyro.sample(
                     "probabilities",
-                    shares.mask(has_children),
+                    dist.Dirichlet(concentration).mask(has_children),
                     obs=smoothed_counts / smoothed_counts.sum(-1, keepdim=True),
                 )
             # Recorded for Predictive; it adds nothing to the log density.

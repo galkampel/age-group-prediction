@@ -46,8 +46,8 @@ from .distributions import DirichletMultinomial
 from .inference import (
     DEFAULT_SVI_SETTINGS,
     SVIFit,
-    SVILightningModule,
     SVISettings,
+    SVITrainingPlan,
     fit_svi,
 )
 from .model import BayesianCompositeModel
@@ -57,6 +57,7 @@ from .total import (
     TotalPriors,
     compute_log_exposure_center,
     compute_total_intercept_center,
+    create_total_children_dataset,
 )
 
 torch.set_num_threads(1)
@@ -73,11 +74,12 @@ __all__ = [
     "DirichletMultinomial",
     "NeighborhoodEffect",
     "SVIFit",
-    "SVILightningModule",
     "SVISettings",
+    "SVITrainingPlan",
     "TotalPriors",
     "compute_cohort_intercept_centers",
     "compute_log_exposure_center",
     "compute_total_intercept_center",
+    "create_total_children_dataset",
     "fit_svi",
 ]

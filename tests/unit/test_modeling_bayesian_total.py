@@ -17,6 +17,7 @@ from age_group_prediction.modeling.bayesian import (
     TotalPriors,
     compute_log_exposure_center,
     compute_total_intercept_center,
+    create_total_children_dataset,
 )
 
 import torch
@@ -24,6 +25,9 @@ from pyro import poutine
 from pyro.infer import Predictive
 
 # isort: on
+
+from age_group_prediction.feature_engineering import FeatureTransformer, Plan
+from age_group_prediction.utils import AgeGroupDataset
 
 RNG = np.random.default_rng(0)
 N_ROWS = 100
@@ -477,3 +481,35 @@ def test_the_log_exposure_center_is_the_mean_log_apartments() -> None:
     assert compute_log_exposure_center([1.0, np.e, np.e**2]) == pytest.approx(
         1.0, rel=1e-12
     )
+
+
+# --- The dataset ---------------------------------------------------------------
+
+
+def test_the_dataset_holds_the_models_inputs_row_by_row() -> None:
+    buildings = AgeGroupDataset(
+        X=pd.DataFrame({"ses": [0.5, -1.0, 2.0], "median_age": [30.0, 35.0, 40.0]}),
+        Y=pd.DataFrame({"kindergarten": [1, 0, 4], "elementary": [2, 3, 5]}),
+        exposure=pd.Series([4, 10, 25]),
+        groups=pd.Series(["N_1", "N_1", "N_2"]),
+        ids=pd.Series(["B_1", "B_2", "B_3"]),
+    )
+    # One plan without a transform: the columns pass through.
+    transformer = FeatureTransformer(
+        column_plans=((Plan(name="passthrough"), ["ses", "median_age"]),)
+    ).fit(buildings.X)
+
+    tensors = create_total_children_dataset(buildings, transformer)[:]
+
+    assert tensors.keys() == {"X", "log_exposure", "totals"}
+    expected_X = torch.tensor([[0.5, 30.0], [-1.0, 35.0], [2.0, 40.0]])
+    assert torch.equal(tensors["X"], expected_X)
+    # One-dimensional: a column would give a wrong density without an error.
+    expected_log_exposure = torch.tensor(np.log([4.0, 10.0, 25.0]))
+    assert torch.equal(tensors["log_exposure"], expected_log_exposure)
+    assert torch.equal(tensors["totals"], torch.tensor([3.0, 3.0, 9.0]))
+    # The names are the arguments of the model's forward.
+    trace = poutine.trace(BayesianTotalModel(2, INTERCEPT_PRIOR_CENTER)).get_trace(
+        **tensors
+    )
+    torch.testing.assert_close(trace.nodes["total"]["value"], tensors["totals"])

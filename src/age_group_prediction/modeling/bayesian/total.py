@@ -1,7 +1,7 @@
 """The total: how many children a building has, an NB2 count, as a Pyro model.
 
 The equations and the priors are written out in docs/MODEL3_PLAN.md §3.
-The caller makes the tensors; the model takes them ready.
+``create_total_children_dataset`` makes the tensors the model takes.
 """
 
 from __future__ import annotations
@@ -14,7 +14,10 @@ import pyro.distributions as dist
 import torch
 from numpy.typing import ArrayLike
 from pyro.nn import PyroModule
+from torch.utils.data import StackDataset
 
+from ...feature_engineering import FeatureTransformer
+from ...utils import AgeGroupDataset
 from .neighborhood_effect import NeighborhoodEffect
 
 __all__ = [
@@ -22,6 +25,7 @@ __all__ = [
     "TotalPriors",
     "compute_log_exposure_center",
     "compute_total_intercept_center",
+    "create_total_children_dataset",
 ]
 
 
@@ -69,6 +73,28 @@ def compute_total_intercept_center(
 def compute_log_exposure_center(exposure: ArrayLike) -> float:
     """θ's center: the training rows' mean log apartments, the mean of log A_b."""
     return float(np.log(np.asarray(exposure, dtype=float)).mean())
+
+
+def create_total_children_dataset(
+    age_group_dataset: AgeGroupDataset, feature_transformer: FeatureTransformer
+) -> StackDataset:
+    """The total model's tensors, a row per building: features, log apartments, observed total.
+
+    ``feature_transformer`` is already fitted, on the training buildings; the
+    exposure is already checked, by ``ExposureTransformer`` (a 0 has no log).
+    """
+    X = feature_transformer.transform(age_group_dataset.X).to_numpy(dtype=float)
+    log_exposure = np.log(age_group_dataset.exposure.to_numpy(dtype=float))
+    totals = age_group_dataset.Y.sum(axis=1).to_numpy(dtype=float)
+    # Named as BayesianTotalModel.forward's arguments.
+    tensors = {
+        "X": torch.tensor(X),  # (n_buildings, n_features)
+        # (n_buildings,): as (n_buildings, 1) the density would be wrong,
+        # without an error.
+        "log_exposure": torch.tensor(log_exposure),
+        "totals": torch.tensor(totals),  # (n_buildings,)
+    }
+    return StackDataset(**tensors)  # type: ignore[arg-type]  # typed for Datasets
 
 
 class BayesianTotalModel(PyroModule):

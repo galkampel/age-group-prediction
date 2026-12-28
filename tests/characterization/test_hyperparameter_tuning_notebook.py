@@ -35,6 +35,7 @@ from student_simulator import load_simulation_config
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 NOTEBOOK_PATH = PROJECT_ROOT / "notebooks" / "03_hyperparameter_tuning.py"
 OBJECTIVE_EDA_PATH = PROJECT_ROOT / "notebooks" / "02_objective_eda.py"
+BAYESIAN_TOTAL_PATH = PROJECT_ROOT / "notebooks" / "03c_bayesian_total_model.py"
 
 
 def _mlflow_environment(scratch: Path) -> dict[str, str]:
@@ -1095,3 +1096,56 @@ def test_the_two_notebooks_share_one_setup(
             component
         )
     assert "calibration_method" in tuning["read_hyperparameters"](components[1])
+
+
+@pytest.fixture(scope="module")
+def bayesian_total_defs(tmp_path_factory: pytest.TempPathFactory) -> dict:
+    """The names a script run of the Bayesian total's notebook defines; its one fit runs."""
+    spec = importlib.util.spec_from_file_location(
+        "bayesian_total_notebook", BAYESIAN_TOTAL_PATH
+    )
+    assert spec is not None and spec.loader is not None
+    notebook = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(notebook)
+    store = tmp_path_factory.mktemp("bayesian_total_store")
+    with pytest.MonkeyPatch.context() as patch:
+        for name, value in _mlflow_environment(store).items():
+            patch.setenv(name, value)
+        _, defs = notebook.app.run()
+    return dict(defs)
+
+
+def test_the_bayesian_total_notebook_shares_the_setup(
+    notebook_defs: dict, bayesian_total_defs: dict
+) -> None:
+    # T1 (MODEL3_PLAN.md §10.6): the Bayesian total is compared with Models 1
+    # and 2, so it must see the same buildings, folds and feature sets.
+    tuning, bayesian = notebook_defs, bayesian_total_defs
+    for name in (
+        "DATA_SETTINGS",
+        "config_hash",
+        "seed",
+        "split_method",
+        "test_size",
+        "val_size",
+        "n_splits",
+        "cv_groups",
+    ):
+        assert tuning[name] == bayesian[name], name
+    for dataset_name in ("train_age_group", "val_age_group"):
+        for field, tuning_values, bayesian_values in zip(
+            tuning[dataset_name]._fields,
+            tuning[dataset_name],
+            bayesian[dataset_name],
+            strict=True,
+        ):
+            assert tuning_values.equals(bayesian_values), (dataset_name, field)
+    assert repr(tuning["cv"]) == repr(bayesian["cv"])
+    # The names in order too: a trial draws them by position.
+    assert [
+        (name, transformer.to_dict())
+        for name, transformer in tuning["COUNT_FEATURE_TRANSFORMERS"]["nb2"].items()
+    ] == [
+        (name, transformer.to_dict())
+        for name, transformer in bayesian["COUNT_FEATURE_TRANSFORMERS"].items()
+    ]

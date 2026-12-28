@@ -22,7 +22,7 @@ from joblib import Parallel, delayed
 # isort: off
 from age_group_prediction.modeling.bayesian import (
     SVIFit,
-    SVILightningModule,
+    SVITrainingPlan,
     SVISettings,
     fit_svi,
 )
@@ -35,6 +35,7 @@ from pyro.infer.autoguide import AutoMultivariateNormal, AutoNormal, init_to_mea
 from pyro.infer.elbo import ELBOModule
 from pyro.nn import PyroModule
 from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.utils.data import StackDataset
 
 # isort: on
 
@@ -42,7 +43,7 @@ N_ROWS = 20
 _rng = np.random.default_rng(0)
 OFFSETS = torch.as_tensor(_rng.normal(size=N_ROWS))
 OBSERVATIONS = OFFSETS + 2.0 + torch.as_tensor(_rng.normal(size=N_ROWS))
-INPUTS = {"offsets": OFFSETS, "observations": OBSERVATIONS}
+TRAIN_DATASET = StackDataset(offsets=OFFSETS, observations=OBSERVATIONS)  # type: ignore[arg-type]
 POSTERIOR_MEAN = float((OBSERVATIONS - OFFSETS).sum()) / (N_ROWS + 1)
 POSTERIOR_SD = (1 / (N_ROWS + 1)) ** 0.5
 SHORT = SVISettings(max_steps=50)
@@ -74,7 +75,7 @@ def create_loss(model: NormalMean) -> ELBOModule:
 def short_fit(
     rng: int | np.random.Generator | None = 0, settings: SVISettings = SHORT
 ) -> SVIFit:
-    return fit_svi(create_loss(NormalMean()), INPUTS, settings, rng=rng)
+    return fit_svi(create_loss(NormalMean()), TRAIN_DATASET, settings, rng=rng)
 
 
 def mean_draws(fit: SVIFit, model: NormalMean) -> torch.Tensor:
@@ -96,7 +97,7 @@ def assert_the_posterior(fit: SVIFit, model: NormalMean) -> None:
 def default_fit() -> tuple[SVIFit, NormalMean]:
     """The defaults: the full batch, 100-step epochs, patience 10, at most 20,000 steps."""
     model = NormalMean()
-    return fit_svi(create_loss(model), INPUTS, rng=0), model
+    return fit_svi(create_loss(model), TRAIN_DATASET, rng=0), model
 
 
 def test_the_guide_matches_the_known_posterior(
@@ -141,10 +142,10 @@ def test_the_settings_decide_when_a_fit_stops(max_steps: int) -> None:
 
 def test_the_learning_rates_reach_the_optimizer() -> None:
     loss_fn = create_loss(NormalMean())
-    loss_fn(**INPUTS, n_buildings=N_ROWS)  # creates the guide's parameters
+    loss_fn(**TRAIN_DATASET[:], n_buildings=N_ROWS)  # creates the guide's parameters
     settings = SVISettings(learning_rate=0.02, min_learning_rate=0.015)
 
-    config = SVILightningModule(loss_fn, N_ROWS, settings).configure_optimizers()
+    config = SVITrainingPlan(loss_fn, N_ROWS, settings).configure_optimizers()
 
     assert config["optimizer"].param_groups[0]["lr"] == 0.02
     assert isinstance(config["lr_scheduler"], dict)
@@ -157,7 +158,9 @@ def test_another_guide_and_two_draws_per_step_train() -> None:
     model = NormalMean()
     guide = AutoNormal(model, init_loc_fn=init_to_mean, init_scale=0.1)
 
-    fit = fit_svi(Trace_ELBO(num_particles=2)(model, guide), INPUTS, SHORT, rng=0)
+    fit = fit_svi(
+        Trace_ELBO(num_particles=2)(model, guide), TRAIN_DATASET, SHORT, rng=0
+    )
 
     assert fit.guide is guide
     losses = fit.negative_elbo_per_building
@@ -170,7 +173,7 @@ def test_minibatches_reach_the_same_posterior(
     # Batches of 5 of the 20 rows: the plate counts each batch 4 times.
     model = NormalMean()
 
-    fit = fit_svi(create_loss(model), INPUTS, SVISettings(batch_size=5), rng=0)
+    fit = fit_svi(create_loss(model), TRAIN_DATASET, SVISettings(batch_size=5), rng=0)
 
     assert fit.stopped_early
     assert_the_posterior(fit, model)
