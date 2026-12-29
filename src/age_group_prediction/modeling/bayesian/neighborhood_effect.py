@@ -145,20 +145,26 @@ class NeighborhoodEffect(PyroModule):
         neighborhood_indices[is_unseen] = self.n_neighborhoods + unseen_codes
         return neighborhood_indices
 
-    def forward(self, neighborhood_indices: torch.Tensor) -> torch.Tensor:
+    def forward(self, neighborhood_indices: torch.Tensor | None) -> torch.Tensor:
         """σ_u (hierarchical only) and z sampled; returns each building's row of effects ``u_j[b]``, (..., n, k).
 
         ``neighborhood_indices``, (n,), from ``create_neighborhood_indices``:
         0 … J - 1 for a seen neighborhood, J and above for an unseen one. Call
         it outside the buildings' plate: the effects are shared by buildings,
-        so on a minibatch their priors count once.
+        so on a minibatch their priors count once. None raises: a step whose
+        caller left the indices out passes it on.
 
         Under ``"drawn"`` each unseen neighborhood gets the site
         ``unseen_neighborhood_donors``, the seen neighborhood whose effects it
-        takes, (U,), one for all its k effects. The site exists only for rows
+        takes, (..., U), one for all its k effects. The site exists only for rows
         with an unseen neighborhood, so never in training; the guide does not
         have it, so ``Predictive`` draws a fresh pick per draw.
         """
+        if neighborhood_indices is None:
+            raise ValueError(
+                "the model has a neighborhood effect, so forward needs "
+                "neighborhood_indices (NeighborhoodEffect.create_neighborhood_indices)"
+            )
         # torch would read -1 as the last neighborhood, silently.
         if (neighborhood_indices < 0).any():
             raise ValueError(
@@ -197,7 +203,8 @@ class NeighborhoodEffect(PyroModule):
         if n_unseen > 0:
             if self.handle_unseen_neighborhoods == "zero":
                 # The "..." of u's (..., J, k): () in training and in the
-                # sequential Predictive, (D,) when D draws come at once.
+                # sequential Predictive, (D,) when D draws come at once
+                # (parallel=True).
                 draw_shape = neighborhood_effects.shape[:-2]
                 # No effect: zeros, (..., U, k), with u's dtype.
                 unseen_effects = neighborhood_effects.new_zeros(
@@ -205,7 +212,7 @@ class NeighborhoodEffect(PyroModule):
                 )
             else:  # "drawn" (the constructor checked the rule)
                 # Per unseen neighborhood, the seen neighborhood whose effects
-                # it takes, each equally likely: (U,), values 0 … J - 1.
+                # it takes, each equally likely: (..., U), values 0 … J - 1.
                 with pyro.plate("unseen_neighborhoods", n_unseen):
                     donor_indices = pyro.sample(
                         "unseen_neighborhood_donors",
@@ -214,8 +221,12 @@ class NeighborhoodEffect(PyroModule):
                             / self.n_neighborhoods
                         ),
                     )
-                # The donor's whole row of k effects: (..., U, k)
-                unseen_effects = neighborhood_effects[..., donor_indices, :]
+                # The donor's whole row of k effects, (..., U, k), each draw
+                # its own donors: neighborhood_effects[..., donor_indices, :]
+                # would read every draw's donors in every draw.
+                unseen_effects = torch.take_along_dim(
+                    neighborhood_effects, donor_indices[..., None], dim=-2
+                )
             # The table of effects grows to (..., J + U, k): the seen rows,
             # then the unseen ones, so row J + i reads unseen neighborhood
             # i's. With J = 4: "drawn" with donors [3, 0] gives the rows

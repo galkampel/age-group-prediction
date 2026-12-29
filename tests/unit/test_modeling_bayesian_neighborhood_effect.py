@@ -327,20 +327,20 @@ def test_each_draw_reads_its_own_effects(
     handle_unseen_neighborhoods: Literal["drawn", "zero"],
     effects_per_neighborhood: int,
 ) -> None:
-    # Two draws of σ_u and z, as a vectorized flow would pass them: (2, 1, k)
-    # and (2, J, k). Indexing the neighborhoods' dimension (effects[...,
-    # index, :]) gives each draw its own effects; effects[index] would pick
-    # draws, not neighborhoods. Under "drawn" the donor line is indexed the
-    # same way; under "zero" the zeros keep the draws' dimension.
+    # Three draws of σ_u, z and the donors, as Predictive(parallel=True) passes
+    # them: (3, 1, k), (3, J, k) and (3, U), with U = 2 unseen neighborhoods and
+    # other donors in each draw. Reading one draw's effects or donors in
+    # another changes the result.
     if effects_per_neighborhood == 1:
-        scales = np.array([[[0.3]], [[0.5]]])  # (2, 1, 1)
+        scales = np.array([[[0.3]], [[0.5]], [[0.9]]])  # (3, 1, 1)
         first_draw_effects = STANDARDIZED_EFFECTS  # (J, 1)
     else:
-        scales = np.array([[[0.3, 0.6]], [[0.5, 0.2]]])  # (2, 1, 2)
+        scales = np.array([[[0.3, 0.6]], [[0.5, 0.2]], [[0.9, 0.4]]])  # (3, 1, 2)
         first_draw_effects = COHORT_STANDARDIZED_EFFECTS  # (J, 2)
     standardized_effects = np.stack(
-        (first_draw_effects, -2 * first_draw_effects)
-    )  # (2, J, k)
+        (first_draw_effects, -2 * first_draw_effects, first_draw_effects + 1)
+    )  # (3, J, k)
+    donors = np.array([[2, 0], [1, 3], [3, 2]])  # (3, U)
     effect = NeighborhoodEffect(
         TRAINING_NEIGHBORHOOD_IDS,
         handle_unseen_neighborhoods=handle_unseen_neighborhoods,
@@ -351,24 +351,25 @@ def test_each_draw_reads_its_own_effects(
         data={
             "neighborhood_scale": torch.tensor(scales),
             "neighborhood_standardized_effects": torch.tensor(standardized_effects),
-            "unseen_neighborhood_donors": torch.tensor([2]),
+            "unseen_neighborhood_donors": torch.tensor(donors),
         },
     )
 
-    # Rows in neighborhoods 3, J (unseen; donor 2 under "drawn"), 0, J.
-    trace = poutine.trace(conditioned).get_trace(torch.tensor([3, J, 0, J]))
+    # Rows in neighborhoods 3, J, 0, J + 1, J; J and J + 1 are unseen.
+    indices = [3, J, 0, J + 1, J]
+    trace = poutine.trace(conditioned).get_trace(torch.tensor(indices))
 
-    effects = scales * standardized_effects  # (2, J, k)
-    # The unseen neighborhood's effects per draw: its donor's, or 0. (2, 1, k)
-    unseen_effects = (
-        effects[:, [2]]
-        if handle_unseen_neighborhoods == "drawn"
-        else np.zeros_like(effects[:, [2]])
-    )
-    expected = np.concatenate(
-        (effects[:, [3]], unseen_effects, effects[:, [0]], unseen_effects), axis=1
-    )  # (2, 4, k)
-    assert _returned_effects(trace) == pytest.approx(expected, rel=1e-12)
+    expected = []
+    for draw_effects, draw_donors in zip(
+        scales * standardized_effects, donors, strict=True
+    ):
+        unseen_effects = (
+            draw_effects[draw_donors]
+            if handle_unseen_neighborhoods == "drawn"
+            else np.zeros_like(draw_effects[draw_donors])
+        )  # (U, k)
+        expected.append(np.vstack((draw_effects, unseen_effects))[indices])
+    assert _returned_effects(trace) == pytest.approx(np.stack(expected), rel=1e-12)
 
 
 def test_drawn_adds_no_donor_site_when_every_neighborhood_is_seen() -> None:

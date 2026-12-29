@@ -10,8 +10,10 @@ guide and the loss::
 
 This guide, one Normal with a full covariance over every parameter, is the
 usual one. It starts at the prior mean, the same point for every seed, with a
-small spread (M83). The trained guide holds every trained number (each
-parameter is a ``pyro.sample`` site of the model), so draws come from
+small spread (M83). With neighborhood effects the composite has about 500
+parameters and takes one such Normal per step (``BayesianCompositeModel``).
+The trained guide holds every trained number (each parameter is a
+``pyro.sample`` site of the model), so draws come from
 ``Predictive(model, guide=fit.guide)``, seeded by the caller with
 ``torch.manual_seed``.
 
@@ -221,6 +223,12 @@ def fit_svi(
         )
         warnings.filterwarnings("ignore", message="GPU available but not used")
         warnings.filterwarnings("ignore", message=".*does not have many workers")
+        # The composite's scopes rename the neighborhoods' plate in the model's
+        # trace (total/neighborhoods); the effects' own plate still matches.
+        warnings.filterwarnings(
+            "ignore",
+            message=r"Found plate statements in guide but not model: \{'neighborhoods'\}",
+        )
 
         # The first call creates an autoguide's parameters, which the optimizer needs.
         loss_fn(**train_dataset[:], n_buildings=n_buildings)

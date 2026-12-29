@@ -39,8 +39,27 @@ class BayesianCompositeModel(PyroModule):
     added to every count first: with 0.5, the counts 0 / 3 / 1 give the shares
     0.5 / 5.5, 3.5 / 5.5 and 1.5 / 5.5. The other form does not use it.
 
-    Both steps are built without a neighborhood effect: ``forward`` does not
-    take neighborhoods yet (docs/MODEL3_PLAN.md §10.4, W6).
+    Each step may have a ``NeighborhoodEffect``, both built from the same
+    training ids; ``forward`` then takes each building's
+    ``neighborhood_indices``. The caller gives the guide one full covariance
+    per step: with the total observed, no parameter is in both steps'
+    likelihoods, so the posterior has no correlation between them::
+
+        guide = AutoGuideList(model)
+        for other_step in ("concentration/", "total/"):
+            one_step = poutine.block(
+                model,
+                # str: Pyro's scope messages have the name None.
+                hide_fn=lambda site, other=other_step: str(site["name"]).startswith(other),
+            )
+            guide.append(
+                AutoMultivariateNormal(one_step, init_loc_fn=init_to_mean, init_scale=0.1)
+            )
+
+    The model's draws are then made all at once, ``Predictive(model,
+    guide=guide, num_samples=1_000, parallel=True)``. Without a neighborhood
+    effect leave ``parallel=True`` out: with a guide it raises, or, when the
+    draws equal the rows in number, gives wrong draws silently.
     """
 
     def __init__(
@@ -66,6 +85,22 @@ class BayesianCompositeModel(PyroModule):
             raise ValueError(
                 f"smoothing_pseudocount must be above 0; got {smoothing_pseudocount}"
             )
+        # One neighborhood_indices serves both steps: with other ids, or the
+        # same in another order, a building would read another neighborhood's
+        # effect, silently.
+        total_effect = total_model.neighborhood_effect
+        concentration_effect = concentration_model.neighborhood_effect
+        if (
+            total_effect is not None
+            and concentration_effect is not None
+            and not total_effect.seen_neighborhood_ids.equals(
+                concentration_effect.seen_neighborhood_ids
+            )
+        ):
+            raise ValueError(
+                "both steps' neighborhood effects must be built from the same "
+                "training_neighborhood_ids, in the same order"
+            )
         self.total_model = total_model
         self.concentration_model = concentration_model
         self.cohort_counts_form = cohort_counts_form
@@ -78,6 +113,7 @@ class BayesianCompositeModel(PyroModule):
         log_exposure: torch.Tensor | None = None,
         cohort_counts: torch.Tensor | None = None,
         n_buildings: int | None = None,
+        neighborhood_indices: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """The cohort counts, (n_rows, n_cohorts): observed when given (training), drawn when None (prediction).
 
@@ -87,6 +123,9 @@ class BayesianCompositeModel(PyroModule):
         θ, the concentration step for its size slope. A step with a size term
         raises when it is None. ``n_buildings``: the number of training buildings
         when the rows are a minibatch of them; None when they are all the rows.
+        ``neighborhood_indices``: each row's neighborhood, (n_rows,), from
+        either effect's ``create_neighborhood_indices``; a step with a
+        neighborhood effect raises when it is None, one without does not read it.
 
         The sites are ``total/...``, ``concentration/...`` and
         ``cohort_counts``, and ``probabilities`` in the
@@ -110,11 +149,17 @@ class BayesianCompositeModel(PyroModule):
         with scope(prefix="total"):
             # C_b, (n_rows,): the observed totals, or drawn ones.
             totals = self.total_model(
-                X_total, log_exposure, observed_totals, n_buildings
+                X_total,
+                log_exposure,
+                observed_totals,
+                n_buildings,
+                neighborhood_indices,
             )
         with scope(prefix="concentration"):
             # α_b = ξ_b p_b, (n_rows, n_cohorts); it never reads the total.
-            concentration = self.concentration_model(X_concentration, log_exposure)
+            concentration = self.concentration_model(
+                X_concentration, log_exposure, neighborhood_indices
+            )
         # A minibatch's likelihood counts n_buildings / n_rows times, as in
         # the total's own plate.
         with pyro.plate("buildings", size=n_buildings, subsample_size=n_rows):

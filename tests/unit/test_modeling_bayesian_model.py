@@ -1,4 +1,4 @@
-"""The Bayesian composite model, in its two forms: its log density against the equations written with scipy, its checks, draws whose cohorts sum to the drawn total, a short fit followed by predictions on new rows, the concentration step's size slope, and no exposure."""
+"""The Bayesian composite model, in its two forms: its log density against the equations written with scipy, its checks, draws whose cohorts sum to the drawn total, a short fit followed by predictions on new rows, the concentration step's size slope, no exposure, and neighborhood effects in either step or both."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from age_group_prediction.modeling.bayesian import (
     BayesianCohortConcentrationModel,
     BayesianCompositeModel,
     BayesianTotalModel,
+    NeighborhoodEffect,
     SVISettings,
     compute_cohort_intercept_centers,
     compute_log_exposure_center,
@@ -25,12 +26,14 @@ from age_group_prediction.modeling.bayesian import (
 import torch
 from pyro import poutine
 from pyro.infer import Predictive, Trace_ELBO
-from pyro.infer.autoguide import AutoMultivariateNormal, init_to_mean
+from pyro.infer.autoguide import AutoGuideList, AutoMultivariateNormal, init_to_mean
 from torch.utils.data import StackDataset
 
 # isort: on
 
 Form = Literal["dirichlet_multinomial", "total_times_probability"]
+Level = Literal["hierarchical", "fixed_effects"]
+UnseenRule = Literal["error", "zero", "drawn"]
 both_forms = pytest.mark.parametrize(
     "form", ["dirichlet_multinomial", "total_times_probability"]
 )
@@ -84,22 +87,71 @@ PARAMETERS = {
 }
 
 
+# Each row's neighborhood, J = 4, the ids not in the order of their indices.
+SEEN_NEIGHBORHOOD_IDS = ["N_40", "N_10", "N_30", "N_20"]
+J = len(SEEN_NEIGHBORHOOD_IDS)
+NEIGHBORHOOD_INDICES = np.concatenate(([0, 1, 2, 3], RNG.integers(J, size=N_ROWS - 4)))
+NEIGHBORHOOD_IDS = np.array(SEEN_NEIGHBORHOOD_IDS)[NEIGHBORHOOD_INDICES]
+NEIGHBORHOODS = {"neighborhood_indices": torch.tensor(NEIGHBORHOOD_INDICES)}
+# Two unseen neighborhoods, J and J + 1, the first on two rows.
+NEW_NEIGHBORHOODS = {"neighborhood_indices": torch.tensor([J, 1, 3, J + 1, 0, J, 1])}
+# σ and z of each step, all different, so another neighborhood's, step's or
+# cohort's effect changes the result; (1,) and (J, 1), (2,) and (J, 2).
+NEIGHBORHOOD_PARAMETERS = {
+    "total/neighborhood_scale": torch.tensor([0.3]),
+    "total/neighborhood_standardized_effects": torch.tensor(
+        [[0.5], [-1.2], [0.8], [2.0]]
+    ),
+    "concentration/neighborhood_scale": torch.tensor([0.6, 0.4]),
+    "concentration/neighborhood_standardized_effects": torch.tensor(
+        [[0.4, -0.7], [-0.9, 0.5], [1.3, 0.2], [-0.2, -1.1]]
+    ),
+}
+EFFECTS_PER_NEIGHBORHOOD = {"total": 1, "concentration": 2}
+
+
+def _effects(
+    steps: tuple[str, ...] = ("total", "concentration"),
+    level: Level = "hierarchical",
+    handle_unseen_neighborhoods: UnseenRule = "error",
+) -> dict[str, NeighborhoodEffect]:
+    """A neighborhood effect for each of ``steps``."""
+    return {
+        step: NeighborhoodEffect(
+            NEIGHBORHOOD_IDS,
+            level=level,
+            handle_unseen_neighborhoods=handle_unseen_neighborhoods,
+            effects_per_neighborhood=EFFECTS_PER_NEIGHBORHOOD[step],
+        )
+        for step in steps
+    }
+
+
 def _model(
-    form: Form, smoothing_pseudocount: float = 0.5, size_slope: bool = False
+    form: Form,
+    smoothing_pseudocount: float = 0.5,
+    size_slope: bool = False,
+    effects: dict[str, NeighborhoodEffect] | None = None,
 ) -> BayesianCompositeModel:
     """The composite with the size coefficient θ, its prior centers from the rows.
 
     ``size_slope``: the concentration step's ξ varies with size too.
+    ``effects``: the steps' neighborhood effects by step, none by default.
     """
+    effects = effects or {}
     return BayesianCompositeModel(
         BayesianTotalModel(
-            3, INTERCEPT_PRIOR_CENTER, log_exposure_center=LOG_EXPOSURE_CENTER
+            3,
+            INTERCEPT_PRIOR_CENTER,
+            log_exposure_center=LOG_EXPOSURE_CENTER,
+            neighborhood_effect=effects.get("total"),
         ),
         BayesianCohortConcentrationModel(
             4,
             INTERCEPT_PRIOR_CENTERS,
             REFERENCE_INDEX,
             log_exposure_center=LOG_EXPOSURE_CENTER if size_slope else None,
+            neighborhood_effect=effects.get("concentration"),
         ),
         cohort_counts_form=form,
         smoothing_pseudocount=smoothing_pseudocount,
@@ -147,11 +199,16 @@ def _scipy_log_priors() -> float:
     )
 
 
-def _scipy_log_likelihood(form: Form, size_slope: float = 0.0) -> float:
-    """§10.1's NB2 total plus the form's own last step, summed over the rows.
+def _scipy_mean_and_concentration(
+    size_slope: float = 0.0,
+    total_effects: np.ndarray | float = 0.0,
+    cohort_effects: np.ndarray | float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Each row's μ_b, (n_rows,), and α_b, (n_rows, 3), at ``PARAMETERS``.
 
     ``size_slope``: the concentration step's slope on log ξ, on the training
-    center of log A_b; 0 is one ξ for every building.
+    center of log A_b; 0 is one ξ for every building. ``total_effects`` are
+    the rows' u_j[b], (n_rows,), ``cohort_effects`` their v_j[b],k, (n_rows, 2).
     """
     values = {name: value.numpy() for name, value in PARAMETERS.items()}
     log_apartments = np.log(APARTMENTS)
@@ -160,17 +217,33 @@ def _scipy_log_likelihood(form: Form, size_slope: float = 0.0) -> float:
         + values["total/size_coefficient"] * (log_apartments - LOG_EXPOSURE_CENTER)
         + values["total/intercept"]
         + INPUTS["X_total"].numpy() @ values["total/coefficients"]
+        + total_effects
     )
-    inverse_dispersion = np.exp(values["total/log_inverse_dispersion"])  # 1/δ
     free_logits = (
         values["concentration/intercepts"]
         + INPUTS["X_concentration"].numpy() @ values["concentration/coefficients"]
+        + cohort_effects
     )
     shares = softmax(np.insert(free_logits, REFERENCE_INDEX, 0.0, axis=1), axis=1)
     log_concentration = values["concentration/log_concentration"] + size_slope * (
         log_apartments - LOG_EXPOSURE_CENTER
     )  # log ξ_b, (n_rows,)
-    concentration = np.exp(log_concentration)[:, None] * shares
+    return mean, np.exp(log_concentration)[:, None] * shares
+
+
+def _scipy_log_likelihood(
+    form: Form,
+    size_slope: float = 0.0,
+    total_effects: np.ndarray | float = 0.0,
+    cohort_effects: np.ndarray | float = 0.0,
+) -> float:
+    """§10.1's NB2 total plus the form's own last step, summed over the rows."""
+    mean, concentration = _scipy_mean_and_concentration(
+        size_slope, total_effects, cohort_effects
+    )
+    inverse_dispersion = np.exp(
+        PARAMETERS["total/log_inverse_dispersion"].item()
+    )  # 1/δ
     log_total = stats.nbinom.logpmf(
         TOTALS, inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
     ).sum()
@@ -423,7 +496,279 @@ def test_with_the_size_slope_a_short_fit_then_draws_for_new_rows(form: Form) -> 
     torch.testing.assert_close(counts.sum(-1), draws["total/total"])
 
 
+# --- Neighborhood effects --------------------------------------------------------
+
+
+def _scipy_effects(step: str, level: Level = "hierarchical") -> np.ndarray:
+    """§3's effects of ``step`` per seen neighborhood, (J, k): σ z, or z at fixed effects (s = 1)."""
+    z = NEIGHBORHOOD_PARAMETERS[f"{step}/neighborhood_standardized_effects"].numpy()
+    if level == "fixed_effects":
+        return z
+    return NEIGHBORHOOD_PARAMETERS[f"{step}/neighborhood_scale"].numpy() * z
+
+
+def _scipy_effects_log_prior(step: str, level: Level = "hierarchical") -> float:
+    """z ~ N(0, 1) and, hierarchical only, σ ~ HalfNormal(0.5), at the hand-set values."""
+    z = NEIGHBORHOOD_PARAMETERS[f"{step}/neighborhood_standardized_effects"].numpy()
+    log_prior = stats.norm.logpdf(z).sum()
+    if level == "hierarchical":
+        scale = NEIGHBORHOOD_PARAMETERS[f"{step}/neighborhood_scale"].numpy()
+        log_prior += stats.halfnorm.logpdf(scale, scale=0.5).sum()
+    return float(log_prior)
+
+
+def _mean_and_concentration(
+    form: Form, trace: poutine.Trace
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """The μ_b and α_b a prediction trace draws from."""
+    cohort_site = (
+        "cohort_counts" if form == "dirichlet_multinomial" else "probabilities"
+    )
+    total_distribution: Any = trace.nodes["total/total"]["fn"]
+    cohort_distribution: Any = trace.nodes[cohort_site]["fn"]
+    return total_distribution.mean, cohort_distribution.concentration
+
+
+def _guide_per_step(model: BayesianCompositeModel) -> AutoGuideList:
+    """One full covariance per step, as the composite's docstring writes it."""
+    guide = AutoGuideList(model)
+    for other_step in ("concentration/", "total/"):
+        one_step = poutine.block(
+            model,
+            hide_fn=lambda site, other=other_step: str(site["name"]).startswith(other),
+        )
+        guide.append(
+            AutoMultivariateNormal(one_step, init_loc_fn=init_to_mean, init_scale=0.1)
+        )
+    return guide
+
+
+@both_forms
+@pytest.mark.parametrize("level", ["hierarchical", "fixed_effects"])
+@pytest.mark.parametrize(
+    "n_buildings, likelihood_scale",
+    [(None, 1), (4 * N_ROWS, 4)],
+    ids=["all rows", "a minibatch"],
+)
+def test_with_both_effects_the_log_density_equals_the_equations_written_with_scipy(
+    form: Form, level: Level, n_buildings: int | None, likelihood_scale: int
+) -> None:
+    # On a minibatch the effects' priors count once, as the other priors.
+    conditioned = poutine.condition(
+        _model(form, effects=_effects(level=level)),
+        data={**PARAMETERS, **NEIGHBORHOOD_PARAMETERS},
+    )
+
+    trace = poutine.trace(conditioned).get_trace(
+        **TRAIN_INPUTS, **NEIGHBORHOODS, n_buildings=n_buildings
+    )
+
+    log_likelihood = _scipy_log_likelihood(
+        form,
+        total_effects=_scipy_effects("total", level)[NEIGHBORHOOD_INDICES, 0],
+        cohort_effects=_scipy_effects("concentration", level)[NEIGHBORHOOD_INDICES],
+    )
+    assert float(trace.log_prob_sum()) == pytest.approx(
+        _scipy_log_priors()
+        + _scipy_effects_log_prior("total", level)
+        + _scipy_effects_log_prior("concentration", level)
+        + likelihood_scale * log_likelihood,
+        rel=1e-10,
+    )
+
+
+@both_forms
+@pytest.mark.parametrize("step", ["total", "concentration"])
+def test_an_effect_in_one_step_leaves_the_other_step_unchanged(
+    form: Form, step: str
+) -> None:
+    conditioned = poutine.condition(
+        _model(form, effects=_effects(steps=(step,))),
+        data={**PARAMETERS, **NEIGHBORHOOD_PARAMETERS},
+    )
+
+    trace = poutine.trace(conditioned).get_trace(**INPUTS, **NEIGHBORHOODS)
+
+    row_effects = _scipy_effects(step)[NEIGHBORHOOD_INDICES]  # (n_rows, k)
+    expected = (
+        _scipy_mean_and_concentration(total_effects=row_effects[:, 0])
+        if step == "total"
+        else _scipy_mean_and_concentration(cohort_effects=row_effects)
+    )
+    for value, expected_value in zip(
+        _mean_and_concentration(form, trace), expected, strict=True
+    ):
+        assert value.numpy() == pytest.approx(expected_value, rel=1e-10)
+
+
+@both_forms
+@pytest.mark.parametrize("rule", ["zero", "drawn"])
+def test_unseen_neighborhoods_get_no_effect_or_their_donors_in_both_steps(
+    form: Form, rule: UnseenRule
+) -> None:
+    # Rows 0 and 2 are in one unseen neighborhood, row 1 in another; under
+    # "drawn" each step has its own donors.
+    indices = NEIGHBORHOOD_INDICES.copy()
+    indices[:3] = [J, J + 1, J]
+    donors = {"total": [3, 0], "concentration": [1, 2]}
+    conditioned = poutine.condition(
+        _model(form, effects=_effects(handle_unseen_neighborhoods=rule)),
+        data={
+            **PARAMETERS,
+            **NEIGHBORHOOD_PARAMETERS,
+            **{
+                f"{step}/unseen_neighborhood_donors": torch.tensor(step_donors)
+                for step, step_donors in donors.items()
+            },
+        },
+    )
+
+    trace = poutine.trace(conditioned).get_trace(
+        **INPUTS, neighborhood_indices=torch.tensor(indices)
+    )
+
+    row_effects = {}
+    for step, step_donors in donors.items():
+        effects = _scipy_effects(step)
+        unseen = effects[step_donors] if rule == "drawn" else 0 * effects[:2]
+        row_effects[step] = np.vstack((effects, unseen))[indices]
+    expected = _scipy_mean_and_concentration(
+        total_effects=row_effects["total"][:, 0],
+        cohort_effects=row_effects["concentration"],
+    )
+    for value, expected_value in zip(
+        _mean_and_concentration(form, trace), expected, strict=True
+    ):
+        assert value.numpy() == pytest.approx(expected_value, rel=1e-10)
+
+
+@both_forms
+def test_parallel_draws_use_each_draws_own_parameters_as_sequential_ones(
+    form: Form,
+) -> None:
+    # Everything on: both effects, unseen neighborhoods drawn, θ and the size
+    # slope. As many draws as rows, so draws read as rows would not raise.
+    model = _model(
+        form, size_slope=True, effects=_effects(handle_unseen_neighborhoods="drawn")
+    )
+    inputs = {**NEW_INPUTS, **NEW_NEIGHBORHOODS}
+    torch.manual_seed(0)
+    draws = Predictive(model, num_samples=N_NEW_ROWS)(**inputs)
+    parameter_draws = {
+        name: values
+        for name, values in draws.items()
+        if name not in ("total/total", "probabilities", "cohort_counts")
+    }
+    assert "total/unseen_neighborhood_donors" in parameter_draws
+
+    parallel_trace = Predictive(
+        model, posterior_samples=parameter_draws
+    ).get_vectorized_trace(**inputs)
+    sequential = [
+        _mean_and_concentration(
+            form,
+            poutine.trace(
+                poutine.condition(
+                    model, data={name: v[draw] for name, v in parameter_draws.items()}
+                )
+            ).get_trace(**inputs),
+        )
+        for draw in range(N_NEW_ROWS)
+    ]
+
+    means, concentrations = _mean_and_concentration(form, parallel_trace)
+    assert means.shape == (N_NEW_ROWS, N_NEW_ROWS)
+    torch.testing.assert_close(means, torch.stack([mean for mean, _ in sequential]))
+    torch.testing.assert_close(
+        concentrations, torch.stack([alpha for _, alpha in sequential])
+    )
+
+
+@both_forms
+def test_after_a_short_fit_parallel_and_sequential_draws_have_one_distribution(
+    form: Form, recwarn: pytest.WarningsRecorder
+) -> None:
+    n_draws = 2_000
+    model = _model(form, effects=_effects(handle_unseen_neighborhoods="drawn"))
+    guide = _guide_per_step(model)
+
+    fit = fit_svi(
+        Trace_ELBO()(model, guide),
+        StackDataset(**TRAIN_INPUTS, **NEIGHBORHOODS),  # type: ignore[arg-type]
+        SVISettings(max_steps=100),
+        rng=0,
+    )
+    inputs = {**NEW_INPUTS, **NEW_NEIGHBORHOODS}
+    torch.manual_seed(0)
+    parallel, sequential = (
+        Predictive(model, guide=fit.guide, num_samples=n_draws, parallel=is_parallel)(
+            **inputs
+        )
+        for is_parallel in (True, False)
+    )
+
+    losses = fit.negative_elbo_per_building
+    assert losses[-10:].mean() < losses[:10].mean()
+    # The guide holds every parameter; a missing one would come from its prior.
+    assert fit.guide(**inputs).keys() == {*PARAMETERS, *NEIGHBORHOOD_PARAMETERS}
+    # The plate's renamed site is no problem, and fit_svi keeps it quiet.
+    assert not [w for w in recwarn if "plate statements" in str(w.message)]
+    assert parallel.keys() == sequential.keys()
+    for name, values in parallel.items():
+        if not name.startswith("_"):
+            assert values.shape == sequential[name].shape, name
+    for draws in (parallel, sequential):
+        counts = draws["cohort_counts"]
+        assert counts.shape == (n_draws, N_NEW_ROWS, 3)
+        torch.testing.assert_close(counts.sum(-1), draws["total/total"])
+    # Each row's and cohort's mean, then variance (the mean squared deviation).
+    counts = [draws["cohort_counts"] for draws in (parallel, sequential)]
+    squared_deviations = [(c - c.mean(0)) ** 2 for c in counts]
+    for first, second in (counts, squared_deviations):
+        standard_error = ((first.var(0) + second.var(0)) / n_draws).sqrt()
+        assert ((first.mean(0) - second.mean(0)).abs() < 5 * standard_error).all()
+
+
+@both_forms
+def test_the_same_torch_seed_gives_the_same_parallel_draws(form: Form) -> None:
+    model = _model(form, effects=_effects(handle_unseen_neighborhoods="drawn"))
+    predictive = Predictive(model, num_samples=N_DRAWS, parallel=True)
+
+    draws = []
+    for seed in (3, 3, 4):
+        torch.manual_seed(seed)
+        draws.append(predictive(**NEW_INPUTS, **NEW_NEIGHBORHOODS))
+
+    first, again, other = draws
+    assert first.keys() == again.keys()
+    for name, values in first.items():
+        assert torch.equal(values, again[name]), name
+        assert not torch.equal(values, other[name]), name
+
+
 # --- Checks ----------------------------------------------------------------------
+
+
+def test_effects_built_from_other_ids_raise() -> None:
+    # The same ids in another order: index 0 would be N_40 in one step and
+    # N_20 in the other.
+    effects = {
+        **_effects(steps=("total",)),
+        "concentration": NeighborhoodEffect(
+            SEEN_NEIGHBORHOOD_IDS[::-1], effects_per_neighborhood=2
+        ),
+    }
+
+    with pytest.raises(ValueError, match="same training_neighborhood_ids"):
+        _model("dirichlet_multinomial", effects=effects)
+
+
+@pytest.mark.parametrize("step", ["total", "concentration"])
+def test_an_effect_without_neighborhood_indices_raises(step: str) -> None:
+    model = _model("dirichlet_multinomial", effects=_effects(steps=(step,)))
+
+    with pytest.raises(ValueError, match="forward needs neighborhood_indices"):
+        model(**INPUTS)
 
 
 @pytest.mark.parametrize("name", ["X_total", "X_concentration"])
