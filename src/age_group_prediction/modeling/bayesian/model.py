@@ -75,15 +75,17 @@ class BayesianCompositeModel(PyroModule):
         self,
         X_total: torch.Tensor,
         X_concentration: torch.Tensor,
-        log_exposure: torch.Tensor,
+        log_exposure: torch.Tensor | None = None,
         cohort_counts: torch.Tensor | None = None,
         n_buildings: int | None = None,
     ) -> torch.Tensor:
         """The cohort counts, (n_rows, n_cohorts): observed when given (training), drawn when None (prediction).
 
         ``X_total`` and ``X_concentration`` are each step's features, (n_rows,
-        its ``n_features``); ``log_exposure`` is log A_b, (n_rows,), zeros
-        without an exposure. ``n_buildings``: the number of training buildings
+        its ``n_features``); ``log_exposure`` is log A_b, (n_rows,), None
+        without an exposure; both steps read it, the total for its offset and
+        θ, the concentration step for its size slope. A step with a size term
+        raises when it is None. ``n_buildings``: the number of training buildings
         when the rows are a minibatch of them; None when they are all the rows.
 
         The sites are ``total/...``, ``concentration/...`` and
@@ -103,15 +105,16 @@ class BayesianCompositeModel(PyroModule):
         n_rows = len(X_total)
         n_buildings = n_rows if n_buildings is None else n_buildings
         observed_totals = None if cohort_counts is None else cohort_counts.sum(-1)
-        # Both steps have a site "coefficients": the scopes keep them apart.
+        # Both steps have a site "coefficients" (and "size_coefficient" with
+        # their size terms): the scopes keep them apart.
         with scope(prefix="total"):
             # C_b, (n_rows,): the observed totals, or drawn ones.
             totals = self.total_model(
                 X_total, log_exposure, observed_totals, n_buildings
             )
         with scope(prefix="concentration"):
-            # α_b = ξ p_b, (n_rows, n_cohorts); it never reads the total.
-            concentration = self.concentration_model(X_concentration)
+            # α_b = ξ_b p_b, (n_rows, n_cohorts); it never reads the total.
+            concentration = self.concentration_model(X_concentration, log_exposure)
         # A minibatch's likelihood counts n_buildings / n_rows times, as in
         # the total's own plate.
         with pyro.plate("buildings", size=n_buildings, subsample_size=n_rows):

@@ -44,6 +44,9 @@ class ConcentrationPriors:
     log_concentration_center: float = 3.0
     # ... and a ξ of about 1.7–240 (5%–95%), from shares that vary freely to a plain multinomial.
     log_concentration_width: float = 1.5
+    # The size slope ~ N(0, 0.5²): weak, centered on one ξ for every size;
+    # doubling the apartments multiplies ξ by 0.57–1.77 (5%–95%).
+    size_coefficient_width: float = 0.5
 
 
 # The default priors: §3's numbers. One frozen record, shared by every model
@@ -89,6 +92,15 @@ class BayesianCohortConcentrationModel(PyroModule):
     closely a building follows its expected shares; a large ξ is a plain
     multinomial.
 
+    With ``log_exposure_center``, ξ varies with the building's size:
+    ``log ξ_b = log ξ + slope (log A_b - log_exposure_center)``, and
+    ``α_b = ξ_b p_b``; the expected shares p_b do not change. The center is
+    the training rows' mean of ``log A_b`` (``compute_log_exposure_center``);
+    None means one ξ for every building. ``forward`` then needs
+    ``log_exposure``; an all-zero one (every building 1 apartment) would make
+    the slope multiply a constant and trade off with log ξ, without an error
+    (the composite's dataset function will guard it, docs/MODEL3_PLAN.md §10.4, W7).
+
     With ``neighborhood_effect``, each free cohort's logit gains the
     building's neighborhood effect for that cohort, ``v_j[b],k`` (σ_v,k z_j[b],k
     at the hierarchical level, s z_j[b],k at fixed effects), and ``forward``
@@ -110,6 +122,7 @@ class BayesianCohortConcentrationModel(PyroModule):
         intercept_prior_centers: tuple[float, ...],
         reference_index: int,
         priors: ConcentrationPriors = DEFAULT_CONCENTRATION_PRIORS,
+        log_exposure_center: float | None = None,
         neighborhood_effect: NeighborhoodEffect | None = None,
     ) -> None:
         super().__init__()
@@ -135,24 +148,32 @@ class BayesianCohortConcentrationModel(PyroModule):
         self.intercept_prior_centers = intercept_prior_centers
         self.reference_index = reference_index
         self.priors = priors
+        self.log_exposure_center = log_exposure_center
         self.neighborhood_effect = neighborhood_effect
 
     def forward(
         self,
         X: torch.Tensor,
+        log_exposure: torch.Tensor | None = None,
         neighborhood_indices: torch.Tensor | None = None,
     ) -> torch.Tensor:
-        """Samples the priors and returns each building's concentrations α_b = ξ p_b, (n_rows, n_cohorts).
+        """Samples the priors and returns each building's concentrations α_b = ξ_b p_b, (n_rows, n_cohorts).
 
-        ``X`` is (n_rows, n_features). ``neighborhood_indices``, (n_rows,):
-        each row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
-        when the model has a neighborhood effect. No input is checked here
-        (M101): the composite's ``forward`` checks X's width.
+        ``X`` is (n_rows, n_features). ``log_exposure`` is log A_b, (n_rows,),
+        read only with ``log_exposure_center``; None without an exposure.
+        ``neighborhood_indices``, (n_rows,): each row's neighborhood
+        (``NeighborhoodEffect.create_neighborhood_indices``), when the model
+        has a neighborhood effect. The composite's ``forward`` checks X's
+        width (M101); here only a missing exposure the size slope needs raises.
 
         Every parameter may carry a leading draw dimension (``Predictive`` on
         the composite gives γ as (1, n_features, n_cohorts - 1)): hence
         ``(X[:, :, None] * coefficients).sum(-2)`` (M85), as the total's.
         """
+        if self.log_exposure_center is not None and log_exposure is None:
+            raise ValueError(
+                "log_exposure_center is set, so forward needs log_exposure"
+            )
         n_free_cohorts = len(self.intercept_prior_centers)
         intercepts = pyro.sample(
             "intercepts",  # (n_cohorts - 1,): γ0_k
@@ -178,6 +199,16 @@ class BayesianCohortConcentrationModel(PyroModule):
                 self.priors.log_concentration_width,
             ),
         )
+        if self.log_exposure_center is not None and log_exposure is not None:
+            size_coefficient = pyro.sample(
+                "size_coefficient",
+                dist.Normal(0.0, self.priors.size_coefficient_width),
+            )
+            # log ξ_b, (n_rows,), centered on the training mean, not the rows'
+            # own; a draw's (1,) values broadcast over the rows.
+            log_concentration = log_concentration + size_coefficient * (
+                log_exposure - self.log_exposure_center
+            )
         # Each free cohort's log-odds against the reference: X[:, :, None] is
         # (n_rows, n_features, 1); times the coefficients, (n_features,
         # n_cohorts - 1), it is (n_rows, n_features, n_cohorts - 1); summed over
@@ -203,5 +234,6 @@ class BayesianCohortConcentrationModel(PyroModule):
             dim=-1,
         )
         shares = torch.softmax(cohort_logits, dim=-1)  # p_b
-        # α_b = ξ p_b; [..., None] keeps ξ's draw dimension off the rows'.
+        # α_b = ξ_b p_b; [..., None] puts ξ's draw or row dimension before the
+        # cohorts': (1, 1) or (n_rows, 1) against the shares' (n_rows, n_cohorts).
         return torch.exp(log_concentration)[..., None] * shares

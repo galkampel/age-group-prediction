@@ -1,4 +1,4 @@
-"""The Bayesian composite model, in its two forms: its log density against the equations written with scipy, its checks, draws whose cohorts sum to the drawn total, and a short fit followed by predictions on new rows."""
+"""The Bayesian composite model, in its two forms: its log density against the equations written with scipy, its checks, draws whose cohorts sum to the drawn total, a short fit followed by predictions on new rows, the concentration step's size slope, and no exposure."""
 
 from __future__ import annotations
 
@@ -84,15 +84,34 @@ PARAMETERS = {
 }
 
 
-def _model(form: Form, smoothing_pseudocount: float = 0.5) -> BayesianCompositeModel:
-    """The composite with the size coefficient θ, its prior centers from the rows."""
+def _model(
+    form: Form, smoothing_pseudocount: float = 0.5, size_slope: bool = False
+) -> BayesianCompositeModel:
+    """The composite with the size coefficient θ, its prior centers from the rows.
+
+    ``size_slope``: the concentration step's ξ varies with size too.
+    """
     return BayesianCompositeModel(
         BayesianTotalModel(
             3, INTERCEPT_PRIOR_CENTER, log_exposure_center=LOG_EXPOSURE_CENTER
         ),
-        BayesianCohortConcentrationModel(4, INTERCEPT_PRIOR_CENTERS, REFERENCE_INDEX),
+        BayesianCohortConcentrationModel(
+            4,
+            INTERCEPT_PRIOR_CENTERS,
+            REFERENCE_INDEX,
+            log_exposure_center=LOG_EXPOSURE_CENTER if size_slope else None,
+        ),
         cohort_counts_form=form,
         smoothing_pseudocount=smoothing_pseudocount,
+    )
+
+
+def _model_without_size_terms(form: Form) -> BayesianCompositeModel:
+    """The composite without θ and without the size slope: it may go without an exposure."""
+    return BayesianCompositeModel(
+        BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER),
+        BayesianCohortConcentrationModel(4, INTERCEPT_PRIOR_CENTERS, REFERENCE_INDEX),
+        cohort_counts_form=form,
     )
 
 
@@ -128,8 +147,12 @@ def _scipy_log_priors() -> float:
     )
 
 
-def _scipy_log_likelihood(form: Form) -> float:
-    """§10.1's NB2 total plus the form's own last step, summed over the rows."""
+def _scipy_log_likelihood(form: Form, size_slope: float = 0.0) -> float:
+    """§10.1's NB2 total plus the form's own last step, summed over the rows.
+
+    ``size_slope``: the concentration step's slope on log ξ, on the training
+    center of log A_b; 0 is one ξ for every building.
+    """
     values = {name: value.numpy() for name, value in PARAMETERS.items()}
     log_apartments = np.log(APARTMENTS)
     mean = np.exp(  # μ_b
@@ -144,7 +167,10 @@ def _scipy_log_likelihood(form: Form) -> float:
         + INPUTS["X_concentration"].numpy() @ values["concentration/coefficients"]
     )
     shares = softmax(np.insert(free_logits, REFERENCE_INDEX, 0.0, axis=1), axis=1)
-    concentration = np.exp(values["concentration/log_concentration"]) * shares
+    log_concentration = values["concentration/log_concentration"] + size_slope * (
+        log_apartments - LOG_EXPOSURE_CENTER
+    )  # log ξ_b, (n_rows,)
+    concentration = np.exp(log_concentration)[:, None] * shares
     log_total = stats.nbinom.logpmf(
         TOTALS, inverse_dispersion, inverse_dispersion / (inverse_dispersion + mean)
     ).sum()
@@ -183,6 +209,63 @@ def test_the_log_density_equals_the_equations_written_with_scipy(
         _scipy_log_priors() + likelihood_scale * _scipy_log_likelihood(form),
         rel=1e-10,
     )
+
+
+@both_forms
+def test_at_a_slope_of_0_the_log_density_is_todays_and_the_slopes_prior(
+    form: Form,
+) -> None:
+    # ξ_b = ξ for every building: only the slope's own prior term is added.
+    conditioned = poutine.condition(
+        _model(form, size_slope=True),
+        data={**PARAMETERS, "concentration/size_coefficient": torch.tensor(0.0)},
+    )
+
+    trace = poutine.trace(conditioned).get_trace(**TRAIN_INPUTS)
+
+    assert "concentration/size_coefficient" in trace.nodes
+    assert float(trace.log_prob_sum()) == pytest.approx(
+        _scipy_log_priors()
+        + _scipy_log_likelihood(form)
+        + stats.norm.logpdf(0.0, 0.0, 0.5),
+        rel=1e-10,
+    )
+
+
+@both_forms
+def test_the_size_slope_reaches_the_cohorts_likelihood(form: Form) -> None:
+    # Each building's ξ_b from its own log apartments, on the training center.
+    conditioned = poutine.condition(
+        _model(form, size_slope=True),
+        data={**PARAMETERS, "concentration/size_coefficient": torch.tensor(0.4)},
+    )
+
+    trace = poutine.trace(conditioned).get_trace(**TRAIN_INPUTS)
+
+    assert float(trace.log_prob_sum()) == pytest.approx(
+        _scipy_log_priors()
+        + _scipy_log_likelihood(form, size_slope=0.4)
+        + stats.norm.logpdf(0.4, 0.0, 0.5),
+        rel=1e-10,
+    )
+
+
+@both_forms
+def test_without_an_exposure_the_log_density_is_that_of_one_apartment_each(
+    form: Form,
+) -> None:
+    conditioned = poutine.condition(_model_without_size_terms(form), data=PARAMETERS)
+    without_exposure = {
+        name: value for name, value in TRAIN_INPUTS.items() if name != "log_exposure"
+    }
+    zeros = {**TRAIN_INPUTS, "log_exposure": torch.zeros(N_ROWS)}
+
+    log_densities = [
+        float(poutine.trace(conditioned).get_trace(**inputs).log_prob_sum())
+        for inputs in (without_exposure, zeros)
+    ]
+
+    assert log_densities[0] == log_densities[1]
 
 
 # --- Training and prediction by one forward ----------------------------------------
@@ -256,6 +339,28 @@ def test_every_draws_cohorts_sum_to_its_drawn_total(form: Form) -> None:
 
 
 @both_forms
+def test_without_an_exposure_the_draws_are_those_of_one_apartment_each(
+    form: Form,
+) -> None:
+    # Without θ and the size slope, no exposure (None) and zeros give the
+    # same draws under the same seed: the slope off adds no site and reads
+    # nothing.
+    without_exposure = {k: v for k, v in INPUTS.items() if k != "log_exposure"}
+    zeros = {**INPUTS, "log_exposure": torch.zeros(N_ROWS)}
+    model = _model_without_size_terms(form)
+
+    torch.manual_seed(0)
+    first = Predictive(model, num_samples=N_DRAWS)(**without_exposure)
+    torch.manual_seed(0)
+    again = Predictive(model, num_samples=N_DRAWS)(**zeros)
+
+    assert first.keys() == again.keys()
+    assert "concentration/size_coefficient" not in first
+    for name, values in first.items():
+        assert torch.equal(values, again[name]), name
+
+
+@both_forms
 def test_the_same_torch_seed_gives_the_same_draws(form: Form) -> None:
     first, again, other = (_draws(form, seed=seed) for seed in (3, 3, 4))
 
@@ -291,6 +396,31 @@ def test_a_short_fit_then_draws_for_new_rows(
     # from the priors, whose SD is 1.5.
     for name in ("total/log_inverse_dispersion", "concentration/log_concentration"):
         assert float(draws[name].std()) < 0.5, name
+
+
+@both_forms
+def test_with_the_size_slope_a_short_fit_then_draws_for_new_rows(form: Form) -> None:
+    model = _model(form, size_slope=True)
+    guide = AutoMultivariateNormal(model, init_loc_fn=init_to_mean, init_scale=0.1)
+
+    fit = fit_svi(
+        Trace_ELBO()(model, guide),
+        StackDataset(**TRAIN_INPUTS),  # type: ignore[arg-type]
+        SVISettings(max_steps=100),
+        rng=0,
+    )
+    torch.manual_seed(0)
+    draws = Predictive(model, guide=fit.guide, num_samples=N_DRAWS)(**NEW_INPUTS)
+
+    losses = fit.negative_elbo_per_building
+    assert losses[-10:].mean() < losses[:10].mean()
+    # Each draw has its own slope.
+    slopes = draws["concentration/size_coefficient"]
+    assert slopes.numel() == N_DRAWS
+    assert len(slopes.unique()) == N_DRAWS
+    counts = draws["cohort_counts"]
+    assert counts.shape == (N_DRAWS, N_NEW_ROWS, 3)
+    torch.testing.assert_close(counts.sum(-1), draws["total/total"])
 
 
 # --- Checks ----------------------------------------------------------------------

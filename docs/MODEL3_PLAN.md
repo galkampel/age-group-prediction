@@ -227,6 +227,8 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M168 | **The calibration figure is the PIT histogram (10 bars) and, below it, the cumulative curve minus the expected share; training left, validation right.** The histogram is easy to read, but its look depends on the number of bars; the curve needs none and has one band for all of it (the plot as in Säilynoja, Bürkner and Vehtari, 2022; the band is M170's). Overall only: with 76 buildings a bar expects 8 and chance gives 3 to 13. Not chosen: either one alone; histograms by size group. | user, 2026-12-29, T2 |
 | M169 | **The calibration table holds the 50, 80 and 95% coverage read from the PIT, and the mean PIT, each with its chance range, for all buildings and by size group.** Coverage shows a wrong width, the mean PIT a shift, which coverage can miss. The interval (Winkler) score, quantile loss and WIS compare models and have no target value, so they do not say whether one model is calibrated; CRPS, in section 3, covers the comparison. Not chosen: coverage only; the interval score added. | user, 2026-12-29, T2 |
 | M170 | **The range chance gives a right model comes from scipy's distributions**: binomial for coverage and the bars, Kolmogorov-Smirnov for the curve; 0.5 ± 1.96 / √(12n) for the mean PIT. They treat the buildings as independent and leave out the fit's own error; buildings of one neighborhood err together, so the mean PIT's range is somewhat too narrow (standard error over neighborhoods 0.019 on validation against 0.017, 0.014 on training against 0.010; coverage's hardly changes). T5's rule bootstraps over neighborhoods. Not chosen: ArviZ (its 1.4 test gives a p-value, not a range, and is a new dependency); simulation from the model's draws (more code). | user, 2026-12-29, T2 |
+| M171 | **At W5: the concentration step's size slope follows the total's θ, and "no exposure" is `None`, as in Models 1 and 2.** (1) The slope is on when the step is given its center: `BayesianCohortConcentrationModel(..., log_exposure_center=None)`, the training rows' mean of log A_b (`compute_log_exposure_center`, 3.571); its prior width is `ConcentrationPriors.size_coefficient_width` (0.5); its site is `size_coefficient`, `concentration/size_coefficient` in the composite (the scope names the step). `log ξ_b = log ξ + slope (log A_b − center)`, `α_b = ξ_b p_b`; the expected shares do not change (M134). (2) `log_exposure: torch.Tensor | None = None` in the total's, the concentration step's and the composite's `forward`, as Models 1 and 2 take `exposure=None` (`modeling/base.py`). Without an exposure the total sets log A_b to 0 (every building 1 apartment), so its formula is unchanged; a step with a size term (θ or the slope) raises a `ValueError` when it is None: the one input check in the steps, an exception to M101 (the user: "raise when necessary"; Python would stop at `None − 3.571` too, without saying what to pass). A dataset without an exposure has no `log_exposure` tensor, so `fit_svi` and `Predictive` pass nothing. Zeros still give the same as None; notebook 03b's "no exposure" setting passes zeros until W3. An all-zero exposure with a size term still trades off with the intercept or log ξ silently: W7's dataset function guards it. Not chosen: `log_exposure` required in every step (recommended; the total's signature until now); no check, the TypeError; other names for the slope. | user, 2026-12-29, W5 |
+| M172 | **At W5's review: what ξ depends on is tested later, at W3b and W4b, with the neighborhood effects in place; W5's size slope is kept as built.** The user asked when ξ should be large or small and whether apartments are the right proxy. ξ sets the floor of a building's share spread, the part no number of children averages away (at ξ = 160 the kindergarten share's SD is 11.6 points at 16 children, 6.0 at 85, 3.5 at the limit). In the counts form the number of children is already in the formula; the floor follows a building's history more than its size. An observable probe by moments (`w5d_dispersion_probe.out`, out-of-fold shares, 90% intervals over neighborhoods) found ξ about 166 overall; not rising with size (ρ = 1/(1+ξ) flat or slightly rising with the children, so siblings clustering in households is not the cause; a slope would come out negative); the clearest difference by project type, new area 100 (79–138) against urban renewal 415 (196–∞); the 5–6-room share's halves overlap. New-area buildings are larger, and part of the spread is between neighborhoods, which the probe cannot remove and W6 adds to the concentration step. The gain is modest (85 children: SD 6.5 points new area, 5.3 urban renewal, 5.9 one ξ), so it would show in calibration by type and size, not in average CRPS. Hence: W3b and W4b add the cohort counts' calibration by project type beside size; a project-type term in log ξ (`log ξ_b = log ξ + z_bᵀη`) is built only if new-area buildings come out miscalibrated. Two independent Opus 5.6 checks agreed (the explanation; the probe's script before its one run). Not chosen: a precision part with chosen columns now; project type only, now; the slope removed. | user, 2026-12-29, W5 |
 
 ## 2. Probes
 
@@ -380,6 +382,9 @@ $$
 - $G_{b,k}$: one score per cohort; elementary is the reference, since only differences matter (M60: the largest cohort and the middle of the lifecycle; high school until C9).
 - $v_{j,k}$: the neighborhood's adjustment of the shares, the same three levels as $u_j$.
 - $\xi$: how closely a building follows its expected shares; a large $\xi$ is a plain multinomial.
+- The size slope (M134, M171, W5): $\log\xi_b = \log\xi + \lambda\,(\log A_b - \overline{\log A})$ and
+  $\alpha_b = \xi_b\,\mathbf p_b$: how closely a building follows its shares may change with its size; the
+  expected shares $\mathbf p_b$ do not. $\lambda = 0$ is one $\xi$ for all; the center is θ's.
 
 **Both halves.**
 $P(\text{counts}_b) = \mathrm{NB2}(C_b;\ \beta, u, \delta) \times \mathrm{DM}(\text{counts}_b \mid C_b;\ \gamma, v, \xi)$.
@@ -399,6 +404,7 @@ prior predictive check (§6, A1); "5%–95%" is the prior's own range.
 | $\theta$ | $\mathcal N(0, 0.5^2)$ | weak, centered on "proportional to size" |
 | $\delta$ | $\log(1/\delta) \sim \mathcal N(3, 1.5^2)$ | center changed from 2 to the training value by moments (0.058; $e^{-3} = 0.05$), the width left weak: 0.004–0.5 |
 | $\xi$ | $\log\xi \sim \mathcal N(3, 1.5^2)$ | weak; P1 ran with it; no training measurement to center it on |
+| $\lambda$ (W5) | $\mathcal N(0, 0.5^2)$ | weak, centered on one $\xi$ for every size: doubling the apartments multiplies $\xi$ by 0.57–1.77 (5%–95%) |
 | $\sigma_u$, $\sigma_v$ | $\text{HalfNormal}(0.5)$ | weak; P1 ran with it; Half-Cauchy's heavy tail slows NUTS |
 | $s$ | 1 | weak: about 8 times the measured 12% |
 
@@ -3152,6 +3158,45 @@ Later prompts are printed by the session before them.
   - **The user's review:** section 4 now says that a mean PIT of 0.5 rules out a shift but not a wrong width, and
     explains the curve as the running total of the bars minus a right model's, with an example. The notebook's
     checks pass again. Approved on 2026-12-29; the user commits.
+- **W5 (2026-12-29, Opus 5.5).** How closely a building's split follows its expected shares may vary with its size
+  (M134, M171): a slope on log ξ, on centered log apartments, off by default.
+  - **Shown before any question** (training numbers: 0.84 children per apartment, kindergarten 27.3%, ξ ≈ 160 from A2):
+    the SD of the kindergarten share, in points, for the 5% and 95% buildings, 19 apartments (16 children, log A − center
+    −0.627) and 101 (85 children, +1.044). Dirichlet-multinomial: 11.6 and 6.0 at one ξ; 11.8 and 5.5 at a slope of +0.5;
+    11.5 and 6.6 at −0.5 (counting alone 11.1 and 4.8). Dirichlet: 3.5 and 3.5; 4.1 and 2.7; 3.0 and 4.5. In the counts form
+    counting already makes small buildings noisier, and the slope mostly moves the large ones; in the shares form size
+    enters only through ξ_b, and the DM's spreads would need a slope of about 0.83 (1.7 prior SDs; 913 buildings outweigh
+    the prior).
+  - **The user's answers:** "no exposure" is `None`, as in Models 1 and 2, in both steps and the composite; a step raises
+    only when its size term needs the exposure; the total without an exposure sets log A_b to 0, so its formula stays.
+    The names follow the total's (`log_exposure_center`, `size_coefficient_width`, `size_coefficient`).
+  - **`concentration.py`:** the field `size_coefficient_width = 0.5`; `log_exposure_center=None` in the constructor;
+    `forward(X, log_exposure=None, neighborhood_indices=None)`, the slope added to log ξ, which becomes (n_rows,), also
+    with Predictive's (1,) draw values (sequential Predictive, `pyro/infer/predictive.py` l. 55, 109–111); the shares
+    untouched. **`total.py`:** `log_exposure=None` (zeros inside when θ is off). **`model.py`:** `log_exposure=None`,
+    passed to both steps.
+  - **Tests** (160 with the contract test): the concentration step without a center has no slope site and reads no
+    exposure; four buildings (12, 36, 140, 60 apartments) at a slope of 0.4 and a center of 3.571, unlike their own mean
+    3.78, give hand-computed ξ_b p_b, the same expected shares as without the slope, and the slope's prior term; the
+    slope's width reaches the density; a leading draw dimension gives the same concentrations; a center without an
+    exposure raises, in both steps. The composite, both forms: at a slope of 0 the log density is today's plus the
+    slope's prior, and at a slope of 0.4 the counts' likelihood uses each building's ξ_b; without an exposure the log
+    density and the draws equal those with zeros; with the slope a short `fit_svi`, then `Predictive` on new rows, each
+    draw with its own slope. The total's "no exposure" case passes None.
+  - **Review (Opus 5.6,** `w5_review/`**):** no must-fix; shapes, centering, callers and the worked example re-derived.
+    Of 15 deliberate mistakes the tests caught 12; missed were two that passed the composite's concentration step a
+    wrong exposure (zeros, or log A recentred on the rows), closed by the composite's test at a slope of 0.4, and one that
+    behaves as the code does. Applied: that test; the concentration step raises at the top of `forward`, as the total;
+    `X.new_zeros`; docstring wording ("will guard", W7); §10.4's W5 row under M171.
+  - **What ξ depends on, at the user's question** (M172): explained (ξ sets the floor of the share's spread), checked by
+    Opus 5.6; then an observable probe by moments (`w5d_dispersion_probe.py` → `.out`, its script checked by Opus 5.6
+    before its one run; 4 s, 0.4 GB): ξ about 166 (127–242); by children ∞ at ≤ 15, then 161, 272, 145, 115; by
+    apartments 354, 676, 301, 120, 117; new area 100 (79–138) against urban renewal 415 (196–∞); room-share halves 142 and
+    218, overlapping. ξ does not grow with size; project type differs most, tangled with size and neighborhoods. The
+    user: test it later, at W3b and W4b with the neighborhoods in; W5 kept as built.
+  - **Checks** (`w5_*.out`, after the review `w5b_*.out`, `w5c_format.out`): ruff and the format check on the six
+    changed files, mypy on the project's files (35), the Bayesian test files and the modeling contract test (160) pass.
+  - Approved on 2026-12-29; the user commits.
 
 ## 7. Where the plan stands
 
@@ -3164,7 +3209,7 @@ On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
 move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V11b after a structured-guide probe (M89), the trial count at V14). V3 is done: the training code was built, then set aside at the user's review (M89, M90): Model 3's classes come first (V4–V11, tested without a fit), training at V11a, the recovery cases and the guide probe at V11b. V4 is done: the total is a `PyroModule` with neighborhoods ignored, the exposure on or off, full batch or minibatches, tested without a fit (M91–M94). V5 is done: the size coefficient θ, on when the total is given the training mean of log(apartments) (M95). V6 is done: the probability step is a `PyroModule` with neighborhoods ignored, the reference by position, the shares a deterministic site, tested without a fit (M96–M98); the NUTS code is deleted. V7 is done: the hierarchical neighborhood effect, a `PyroModule` sub-module of the total, with the unseen rules error and drawn (M99) and ids turned into indices by the effect's method on its stored seen ids (M100). V8 is done: the fixed-effects level (`level="fixed_effects"`, s the setting `fixed_effects_scale=1.0`, no σ site) and the unseen rule "zero" at both levels, "drawn" refused at the fixed level (M103). V9 is done: the neighborhood effect in the probability step, one per free cohort, by the effect's setting `effects_per_neighborhood`, an unseen neighborhood under "drawn" borrowing one donor's whole row (M104). V10 is done: Model 3, `BayesianTotalTimesProbabilityModel`, with `create_step_inputs(step, X)` (one step's tensors, X's width checked), `create_log_exposure` (the `n_apartments` column, or zeros), the prior centers' helpers, and `sample_draws` (one `Predictive` per step on the rows, Pyro's Dirichlet, numpy's multinomial; the counts and both steps' draws returned) (M105, M106 at the user's review). V11 is done: the prior predictive check on the src classes, as the prior-check section of `notebooks/03b_bayesian_model.py` (after the data and the split) (M107); the src priors reproduce A1's confirmed table, and "no exposure" was checked for the first time. V11a is done (approved 2026-12-23): training by `fit_svi` through Lightning (M109–M113, M71 re-decided), `sample_draws` from trained guides, no builder functions (M115), no check of the settings' values (M117); at the user's review the guide and the loss come from the caller, the learning rates are settings, one dataloader path, `rng` optional in place of `random_state`, `max_steps` and the trainer kept (M118–M124). From now on Opus 5.6 does the complex work and the reviews (M116). V11b.1 is done: of three guides beside A2's NUTS draws, the full covariance stays the default and `LinkedBlocksGuide` is a second option, a study's setting (M125–M128); at most 20,000 steps (M129); draws in batches (M130). Next: V11b.2, the recovery cases, their pass rule first (no guide gets σ's SD right: 0.62–0.80 of NUTS's in the two kept).
-On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). W2 is done: `BayesianCompositeModel`, one `forward` that trains and predicts; the step that returns ξ p is the concentration step; the old chain and `LinkedBlocksGuide` are removed (M145, M146). W4a is done: the composite's second form, total times probability, its shares drawn inside `forward` (M147–M150). The order changed again (M151): T1, T2, W3, W4b, W5, W6, then T3–T5. T1 is done: the total alone, one fit, in notebook 03c (M152–M165). The order changed again (M166): every component first (T2, W5, W6, W7, W8), then the flow in notebook 03b (W3, W3b, W4b, T3–T6). T2 is done: the PIT and the calibration check of T1's fit (M168–M170). Next: W5. V11b.2 waits until T6 is done.
+On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). W2 is done: `BayesianCompositeModel`, one `forward` that trains and predicts; the step that returns ξ p is the concentration step; the old chain and `LinkedBlocksGuide` are removed (M145, M146). W4a is done: the composite's second form, total times probability, its shares drawn inside `forward` (M147–M150). The order changed again (M151): T1, T2, W3, W4b, W5, W6, then T3–T5. T1 is done: the total alone, one fit, in notebook 03c (M152–M165). The order changed again (M166): every component first (T2, W5, W6, W7, W8), then the flow in notebook 03b (W3, W3b, W4b, T3–T6). T2 is done: the PIT and the calibration check of T1's fit (M168–M170). W5 is done: the concentration step's size slope, off by default and on with θ's center; no exposure is `None` in both steps (M171). Next: W6. V11b.2 waits until T6 is done.
 
 ## 8. The code design (B0)
 
@@ -3781,7 +3826,8 @@ Neighborhoods are left out until W6; the components keep their support for them.
 Shared, for building b (features x_b, w_b; apartments A_b):
 
 - total: `log μ_b = log A_b + β0 + x_bᵀβ`, `C_b ~ NB2(μ_b, δ)` (`total.py`, unchanged)
-- concentration: `p_b = softmax(γ0 + w_bᵀγ)` (reference logit 0), `log ξ ~ N(3, 1.5²)`, `α_b = ξ p_b`
+- concentration: `p_b = softmax(γ0 + w_bᵀγ)` (reference logit 0), `log ξ ~ N(3, 1.5²)`, `α_b = ξ p_b`; with the size
+  option (W5, M171) `log ξ_b = log ξ + slope · (log A_b − center)`, `slope ~ N(0, 0.5²)`, `α_b = ξ_b p_b`, the center θ's
 
 They differ only in the last step:
 
@@ -3865,7 +3911,7 @@ exactly 0, so its intervals miss the real zeros of small buildings whatever ξ i
 
 ### 10.4 Sub-tasks (one stop each: the user reviews, then commits)
 
-The order (M166): W1, W2, W4a, T1, T2 (done); the components, in `src` with tests: W5, W6, W7, W8;
+The order (M166): W1, W2, W4a, T1, T2, W5 (done); the components, in `src` with tests: W6, W7, W8;
 then the flow, in notebook 03b, one step a task: W3, W3b, W4b, then T3–T6 (§10.6).
 
 | Id | What | Model |
@@ -3874,13 +3920,13 @@ then the flow, in notebook 03b, one step a task: W3, W3b, W4b, then T3–T6 (§1
 | W1 | *Done.* `distributions.py`, with tests; nothing removed yet | Opus 5.5 |
 | W2 | *Done (M145, M146).* The concentration step returns α; the composite, one class; the removals (also from both `__init__.py`), with their tests, which build their tensors directly; the notebook's prior check on `Predictive(model)`, its tensors made in the notebook (M144): site names `total/…` and `concentration/…`, its two neighborhood settings out until W4b (M166) | Opus 5.6 |
 | W4a | *Done (M147–M150).* The field `cohort_counts_form` and the total-times-probability form, its Dirichlet draw inside `forward`, with tests | Opus 5.6 |
-| W5 | How closely a building's split follows its expected shares may vary with building size: a slope on log ξ, on centered log apartments, `~ N(0, 0.5²)`, off by default. The expected shares themselves do not change (M134). The composite passes `log_exposure` to the concentration step. Without an exposure the caller passes zeros and the slope would do nothing, silently: the dataset function refuses it (W7); until then the docstring says so | Opus 5.5 |
+| W5 | *Done (M171).* How closely a building's split follows its expected shares may vary with building size: a slope on log ξ, on centered log apartments, `~ N(0, 0.5²)`, off by default. The expected shares themselves do not change (M134). The composite passes `log_exposure` to the concentration step. Without an exposure (`None`) a step with a size term raises (M171); an all-zero exposure would leave the slope doing nothing, silently: the dataset function refuses it (W7); until then the docstring says so | Opus 5.5 |
 | W6 | Neighborhoods in both forms: `neighborhood_indices` in the composite's `forward` (both steps already have the effect); predictions with `parallel=True`. **Stop first:** the guide (495 parameters with full covariance) | Opus 5.6 |
 | W7 | The composite's dataset function in `model.py`, as `create_total_children_dataset` in `total.py`: both feature sets, log apartments, cohort counts and, only when the model has the effect, neighborhood indices (`NeighborhoodEffect.create_neighborhood_indices`), with M144's checks. No dataloader of ours: `fit_svi` makes training's, and one `Predictive` call takes a whole dataset (M164), with `parallel=True` only when neighborhoods are on; its memory is measured here | Opus 5.5 |
 | W8 | The calibration correction (M167): a map of the draws' quantile levels learned from out-of-fold PIT values. **Stop first:** what is corrected (proposal: the total only, so the cohorts still sum to it, M142) and how it reaches the cohort counts, which the composite draws inside `forward` | Opus 5.6 |
 | W3 | Training: the simplest version (Dirichlet-multinomial, no size option, no neighborhoods), its first real fit; validation scores, per cohort first, beside A2's no-neighborhood RMSE (`a2.out`: composite 4.99, total 10.96). 03b's comments that name W6 for the neighborhood settings then say W4b | Opus 5.5 |
-| W3b | Calibration: T2's check on that fit, per cohort and by building size | Opus 5.5 |
-| W4b | The versions on validation at default settings, one change at a time: the two forms (with a smoothing pseudocount of 1 beside 0.5, M149); the size option; neighborhoods, where the prior check's two neighborhood settings return and what its figure shows is decided (M145). Paired differences on CRPS and RMSE, and T2's calibration check, per cohort and by building size. The size option leaves `src` unless it improves CRPS or the calibration by building size. **Stop:** which one or two versions are tuned, and what happens to the other options | Opus 5.6 |
+| W3b | Calibration: T2's check on that fit, per cohort and by building size, and by project type (M172) | Opus 5.5 |
+| W4b | The versions on validation at default settings, one change at a time: the two forms (with a smoothing pseudocount of 1 beside 0.5, M149); the size option; neighborhoods, where the prior check's two neighborhood settings return and what its figure shows is decided (M145). Paired differences on CRPS and RMSE, and T2's calibration check, per cohort, by building size and by project type (M172). The size option leaves `src` unless it improves CRPS or the calibration by building size; a project-type term in log ξ is built only if new-area buildings come out miscalibrated (M172). **Stop:** which one or two versions are tuned, and what happens to the other options | Opus 5.6 |
 
 After T6, §9.3 resumes at V11b.2 (recovery), adapted to the composites.
 

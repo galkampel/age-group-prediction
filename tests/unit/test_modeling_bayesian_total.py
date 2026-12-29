@@ -72,18 +72,18 @@ N_DRAWS = 20
 
 def _tensors(
     n_rows: int = N_ROWS, with_exposure: bool = True, log_exposure_shift: float = 0.0
-) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor]:
     """X, log A_b and the totals of the first ``n_rows`` rows, as the caller makes them.
 
-    Without an exposure log A_b is 0: every building counts as 1 apartment.
-    ``log_exposure_shift`` is added to log A_b only; the totals stay.
+    Without an exposure log A_b is None. ``log_exposure_shift`` is added to
+    log A_b only; the totals stay.
     """
-    apartments = APARTMENTS[:n_rows] if with_exposure else np.ones(n_rows)
-    return (
-        torch.tensor(FEATURES[:n_rows]),
-        torch.tensor(np.log(apartments) + log_exposure_shift),
-        torch.tensor(TOTALS[:n_rows]),
+    log_exposure = (
+        torch.tensor(np.log(APARTMENTS[:n_rows]) + log_exposure_shift)
+        if with_exposure
+        else None
     )
+    return torch.tensor(FEATURES[:n_rows]), log_exposure, torch.tensor(TOTALS[:n_rows])
 
 
 def _pyro_log_density(
@@ -187,7 +187,7 @@ def test_the_log_density_equals_section_3_written_with_scipy(
 ) -> None:
     model = BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER)
 
-    # Without an exposure every building counts as 1 apartment: log A_b = 0.
+    # Without an exposure (None) every building counts as 1 apartment: log A_b = 0.
     log_exposure = np.log(APARTMENTS) if with_exposure else 0.0
     expected = _scipy_log_priors() + _scipy_log_likelihood(log_exposure)
     assert _pyro_log_density(model, with_exposure) == pytest.approx(expected, rel=1e-10)
@@ -202,6 +202,15 @@ def test_the_size_term_equals_section_3_written_with_scipy() -> None:
         np.log(APARTMENTS), LOG_EXPOSURE_CENTER
     )
     assert _pyro_log_density(model) == pytest.approx(expected, rel=1e-10)
+
+
+def test_the_size_term_without_an_exposure_raises() -> None:
+    model = BayesianTotalModel(
+        3, INTERCEPT_PRIOR_CENTER, log_exposure_center=LOG_EXPOSURE_CENTER
+    )
+
+    with pytest.raises(ValueError, match="forward needs log_exposure"):
+        model(torch.tensor(FEATURES))
 
 
 def test_the_size_term_is_centered_on_the_training_mean_not_the_rows_own() -> None:

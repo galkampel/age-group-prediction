@@ -101,14 +101,15 @@ class BayesianTotalModel(PyroModule):
     """An NB2 total: ``log μ_b = log A_b + β0 + x_bᵀβ [+ u_j[b]]`` and ``C_b ~ NB2(μ_b, δ)``.
 
     ``Var(C_b) = μ_b (1 + δ μ_b)``: δ is what a whole building shares beyond
-    counting noise. Without an exposure the caller passes zeros for
+    counting noise. Without an exposure ``forward`` takes None for
     ``log A_b``: every building counts as 1 apartment, so the offset drops out.
 
     With ``log_exposure_center``, ``log μ_b`` gains the size term
     ``θ (log A_b - log_exposure_center)``: the size's full coefficient is
     ``1 + θ``, and θ = 0 is children proportional to apartments. The center
     is the training rows' mean of ``log A_b``
-    (``compute_log_exposure_center``); None means no θ.
+    (``compute_log_exposure_center``); None means no θ. θ needs the
+    exposure: ``forward`` raises when it is None.
 
     With ``neighborhood_effect``, ``log μ_b`` gains the building's
     neighborhood effect ``u_j[b]`` (σ_u z_j[b] at the hierarchical level, s z_j[b]
@@ -150,7 +151,7 @@ class BayesianTotalModel(PyroModule):
     def forward(
         self,
         X: torch.Tensor,
-        log_exposure: torch.Tensor,
+        log_exposure: torch.Tensor | None = None,
         totals: torch.Tensor | None = None,
         n_buildings: int | None = None,
         neighborhood_indices: torch.Tensor | None = None,
@@ -158,14 +159,15 @@ class BayesianTotalModel(PyroModule):
         """The priors and the NB2 likelihood; observed on ``totals``, or drawing them when None.
 
         ``X`` is (n_rows, n_features), ``log_exposure``, ``totals`` and
-        ``neighborhood_indices`` (n_rows,). ``n_buildings``: the number of
+        ``neighborhood_indices`` (n_rows,); ``log_exposure`` is None without
+        an exposure. ``n_buildings``: the number of
         training buildings when ``X`` is a minibatch of them; None (always at
         prediction) when ``X`` is all the rows. ``neighborhood_indices``: each
         row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
         when the model has a neighborhood effect.
 
-        No input is checked here (M101): the composite's ``forward`` checks
-        X's width; a caller of the total alone checks it itself.
+        Only a missing exposure, when θ needs it, raises here (M101): the composite's
+        ``forward`` checks X's width; a caller of the total alone checks it itself.
 
         Every parameter is sampled here, outside the buildings' plate, and may
         carry a leading draw dimension (Predictive gives β as (1, n_features)):
@@ -173,6 +175,13 @@ class BayesianTotalModel(PyroModule):
         """
         n_rows = len(X)
         n_buildings = n_rows if n_buildings is None else n_buildings
+        if log_exposure is None:
+            if self.log_exposure_center is not None:
+                raise ValueError(
+                    "log_exposure_center is set, so forward needs log_exposure"
+                )
+            # No exposure: every building counts as 1 apartment, log 1 = 0.
+            log_exposure = X.new_zeros(n_rows)
         intercept = pyro.sample(
             "intercept",
             dist.Normal(self.intercept_prior_center, self.priors.intercept_width),

@@ -1,4 +1,4 @@
-"""The Bayesian concentration step as a Pyro model, without a fit: the concentrations it returns and its priors against the equations written with scipy, with and without the neighborhood effect at both its levels, its checks, and its prior centers."""
+"""The Bayesian concentration step as a Pyro model, without a fit: the concentrations it returns and its priors against the equations written with scipy, with and without the neighborhood effect at both its levels and the size slope, its checks, and its prior centers."""
 
 from __future__ import annotations
 
@@ -28,6 +28,8 @@ RNG = np.random.default_rng(0)
 N_ROWS = 100
 # 4 features against 3 cohorts, so a swapped axis changes a shape.
 FEATURES = RNG.normal(size=(N_ROWS, 4))
+APARTMENTS = RNG.integers(13, 160, size=N_ROWS).astype(float)
+LOG_EXPOSURE = torch.tensor(np.log(APARTMENTS))
 # kg, el, hs: unequal means, every cohort with a child.
 COHORT_COUNTS = RNG.poisson([2.0, 4.0, 3.0], size=(N_ROWS, 3)).astype(float)
 # Elementary, the middle column, so a 0 appended last or first fails.
@@ -50,6 +52,12 @@ COEFFICIENTS = np.array(  # (P, K - 1)
     [[0.2, -0.1], [0.05, 0.3], [-0.4, 0.15], [0.1, -0.25]]
 )
 LOG_CONCENTRATION = 4.0
+# The size slope, read only by a model with a center.
+SIZE_COEFFICIENT = 0.4
+# The training rows' mean log A_b, as compute_log_exposure_center gives it
+# (about 35.5 apartments); unlike the test rows' own means, so a slope
+# centered on the rows' own mean changes the concentrations.
+LOG_EXPOSURE_CENTER = 3.571
 # One σ_v per free cohort, not 1 and unequal, and every z different per
 # cohort and per neighborhood, so a building reading another neighborhood's
 # effects, or the cohorts swapped, changes the concentrations. A fixed-level
@@ -63,6 +71,7 @@ PARAMETERS = {
     "intercepts": torch.tensor(INTERCEPTS),
     "coefficients": torch.tensor(COEFFICIENTS),
     "log_concentration": torch.tensor(LOG_CONCENTRATION),
+    "size_coefficient": torch.tensor(SIZE_COEFFICIENT),
     "neighborhood_scale": torch.tensor(NEIGHBORHOOD_SCALES),
     "neighborhood_standardized_effects": torch.tensor(STANDARDIZED_EFFECTS),
 }
@@ -71,11 +80,13 @@ PARAMETERS = {
 def _model(
     reference_index: int = REFERENCE_INDEX,
     neighborhood_effect: NeighborhoodEffect | None = None,
+    log_exposure_center: float | None = None,
 ) -> BayesianCohortConcentrationModel:
     return BayesianCohortConcentrationModel(
         4,
         INTERCEPT_PRIOR_CENTERS,
         reference_index,
+        log_exposure_center=log_exposure_center,
         neighborhood_effect=neighborhood_effect,
     )
 
@@ -99,7 +110,8 @@ def _concentration_and_log_priors(
 ) -> tuple[torch.Tensor, float]:
     """What ``forward`` returns at ``parameters``, and the log density of its sites: the priors alone.
 
-    The rows' neighborhood indices are passed when the model has the effect.
+    The rows' log apartments are always passed; their neighborhood indices
+    when the model has the effect.
     """
     neighborhood_indices = (
         None
@@ -107,7 +119,7 @@ def _concentration_and_log_priors(
         else torch.tensor(NEIGHBORHOOD_INDICES)
     )
     trace = poutine.trace(poutine.condition(model, data=parameters)).get_trace(
-        torch.tensor(FEATURES), neighborhood_indices=neighborhood_indices
+        torch.tensor(FEATURES), LOG_EXPOSURE, neighborhood_indices=neighborhood_indices
     )
     concentration = trace.nodes["_RETURN"]["value"]
     assert concentration is not None
@@ -159,15 +171,22 @@ def _scipy_log_priors(
     coefficient_width: float = 0.25,
     log_concentration_center: float = 3.0,
     log_concentration_width: float = 1.5,
+    size_coefficient_width: float | None = None,
 ) -> float:
-    """§3's priors at the hand-set values; the defaults are §3's numbers written out."""
-    return float(
+    """§3's priors at the hand-set values; the defaults are §3's numbers written out.
+
+    ``size_coefficient_width``: the size slope's prior width (§3: 0.5); None, no slope.
+    """
+    log_priors = (
         stats.norm.logpdf(INTERCEPTS, INTERCEPT_PRIOR_CENTERS, intercept_width).sum()
         + stats.norm.logpdf(COEFFICIENTS, 0.0, coefficient_width).sum()
         + stats.norm.logpdf(
             LOG_CONCENTRATION, log_concentration_center, log_concentration_width
         )
     )
+    if size_coefficient_width is not None:
+        log_priors += stats.norm.logpdf(SIZE_COEFFICIENT, 0.0, size_coefficient_width)
+    return float(log_priors)
 
 
 @pytest.mark.parametrize("reference_index", [0, 1, 2], ids=["first", "middle", "last"])
@@ -215,6 +234,7 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
         coefficient_width=0.5,
         log_concentration_center=2.0,
         log_concentration_width=0.7,
+        size_coefficient_width=0.9,
     )
 
     model = BayesianCohortConcentrationModel(
@@ -222,6 +242,7 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
         INTERCEPT_PRIOR_CENTERS,
         REFERENCE_INDEX,
         priors,
+        log_exposure_center=LOG_EXPOSURE_CENTER,
         neighborhood_effect=NeighborhoodEffect(
             NEIGHBORHOOD_IDS, scale_prior_width=0.8, effects_per_neighborhood=2
         ),
@@ -229,24 +250,90 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
 
     _, log_priors = _concentration_and_log_priors(model)
     assert log_priors == pytest.approx(
-        _scipy_log_priors(1.0, 0.5, 2.0, 0.7) + _scipy_neighborhood_log_priors(0.8),
+        _scipy_log_priors(1.0, 0.5, 2.0, 0.7, size_coefficient_width=0.9)
+        + _scipy_neighborhood_log_priors(0.8),
         rel=1e-10,
     )
 
 
-@pytest.mark.parametrize("with_effect", [False, True], ids=["no effect", "effect"])
+# --- The size slope ----------------------------------------------------------------
+
+
+def test_without_a_center_there_is_no_slope_and_the_exposure_is_not_read() -> None:
+    model = _model()
+
+    trace = poutine.trace(poutine.condition(model, data=PARAMETERS)).get_trace(
+        torch.tensor(FEATURES), LOG_EXPOSURE
+    )
+    without_exposure = poutine.condition(model, data=PARAMETERS)(torch.tensor(FEATURES))
+
+    assert "size_coefficient" not in trace.nodes
+    np.testing.assert_allclose(
+        trace.nodes["_RETURN"]["value"].numpy(), _scipy_concentration(), rtol=1e-12
+    )
+    torch.testing.assert_close(without_exposure, trace.nodes["_RETURN"]["value"])
+
+
+def test_the_size_slope_scales_each_buildings_concentrations_by_hand() -> None:
+    # Four buildings, small to large; 4 rows against 3 cohorts, so ξ_b put on
+    # the cohorts' axis raises. Their own mean of log A_b (3.78) is not the
+    # center (3.571).
+    apartments = np.array([12.0, 36.0, 140.0, 60.0])
+    features = FEATURES[:4]
+    model = _model(log_exposure_center=LOG_EXPOSURE_CENTER)
+
+    trace = poutine.trace(poutine.condition(model, data=PARAMETERS)).get_trace(
+        torch.tensor(features), torch.tensor(np.log(apartments))
+    )
+    without_slope = poutine.condition(_model(), data=PARAMETERS)(torch.tensor(features))
+
+    # ξ_b = exp(log ξ + slope (log A_b - center)), α_b = ξ_b p_b.
+    concentrations = np.exp(
+        LOG_CONCENTRATION + SIZE_COEFFICIENT * (np.log(apartments) - 3.571)
+    )
+    free_logits = INTERCEPTS + features @ COEFFICIENTS
+    shares = softmax(np.insert(free_logits, REFERENCE_INDEX, 0.0, axis=1), axis=1)
+    concentration = trace.nodes["_RETURN"]["value"]
+    np.testing.assert_allclose(
+        concentration.numpy(), concentrations[:, None] * shares, rtol=1e-12
+    )
+    # The expected shares are those of the model without the slope.
+    torch.testing.assert_close(
+        concentration / concentration.sum(-1, keepdim=True),
+        without_slope / without_slope.sum(-1, keepdim=True),
+    )
+    assert float(trace.log_prob_sum()) == pytest.approx(
+        _scipy_log_priors(size_coefficient_width=0.5), rel=1e-10
+    )
+
+
+def test_a_center_without_an_exposure_raises() -> None:
+    model = _model(log_exposure_center=LOG_EXPOSURE_CENTER)
+
+    with pytest.raises(ValueError, match="forward needs log_exposure"):
+        model(torch.tensor(FEATURES))
+
+
+@pytest.mark.parametrize(
+    "with_effect, log_exposure_center",
+    [(False, None), (True, None), (False, LOG_EXPOSURE_CENTER)],
+    ids=["no effect", "effect", "size slope"],
+)
 def test_a_leading_draw_dimension_gives_the_same_concentrations(
-    with_effect: bool,
+    with_effect: bool, log_exposure_center: float | None
 ) -> None:
     # Predictive on the composite feeds a guide's draw back with a size-1
-    # dimension in front: γ0 (1, 2), γ (1, 4, 2), log ξ (1,), σ_v (1, 2). z
-    # is in a plate, so it stays (J, 2).
+    # dimension in front: γ0 (1, 2), γ (1, 4, 2), log ξ (1,), the slope (1,),
+    # σ_v (1, 2). z is in a plate, so it stays (J, 2).
     in_a_plate = "neighborhood_standardized_effects"
     draw = {
         name: value if name == in_a_plate else value[None]
         for name, value in PARAMETERS.items()
     }
-    model = _model(neighborhood_effect=_neighborhood_effect() if with_effect else None)
+    model = _model(
+        neighborhood_effect=_neighborhood_effect() if with_effect else None,
+        log_exposure_center=log_exposure_center,
+    )
 
     concentration, _ = _concentration_and_log_priors(model, draw)
 
