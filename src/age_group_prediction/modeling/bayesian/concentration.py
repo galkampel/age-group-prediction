@@ -97,9 +97,13 @@ class BayesianCohortConcentrationModel(PyroModule):
     ``α_b = ξ_b p_b``; the expected shares p_b do not change. The center is
     the training rows' mean of ``log A_b`` (``compute_log_exposure_center``);
     None means one ξ for every building. ``forward`` then needs
-    ``log_exposure``; an all-zero one (every building 1 apartment) would make
-    the slope multiply a constant and trade off with log ξ, without an error
-    (the composite's dataset function will guard it, docs/MODEL3_PLAN.md §10.4, W7).
+    ``log_exposure``. Training buildings all of one size give
+    ``log A_b - log_exposure_center = 0`` on every row (the center is their
+    mean), so the slope is not learned and keeps its prior, without an error.
+    Not guarded (M177): the composite's dataset function never fills a
+    missing exposure with zeros (without an exposure it has no
+    ``log_exposure``), and one size is right at prediction, as for one new
+    building.
 
     With ``neighborhood_effect``, each free cohort's logit gains the
     building's neighborhood effect for that cohort, ``v_j[b],k`` (σ_v,k z_j[b],k
@@ -162,7 +166,7 @@ class BayesianCohortConcentrationModel(PyroModule):
         ``X`` is (n_rows, n_features). ``log_exposure`` is log A_b, (n_rows,),
         read only with ``log_exposure_center``; None without an exposure.
         ``neighborhood_indices``, (n_rows,): each row's neighborhood
-        (``NeighborhoodEffect.create_neighborhood_indices``), when the model
+        (``NeighborhoodIndexTransformer``), when the model
         has a neighborhood effect. The composite's ``forward`` checks X's
         width (M101); here only a missing exposure the size slope needs raises.
 

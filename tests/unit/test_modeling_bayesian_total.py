@@ -14,6 +14,7 @@ from scipy import stats
 from age_group_prediction.modeling.bayesian import (
     BayesianTotalModel,
     NeighborhoodEffect,
+    NeighborhoodIndexTransformer,
     TotalPriors,
     compute_log_exposure_center,
     compute_total_intercept_center,
@@ -39,9 +40,7 @@ NEIGHBORHOOD_IDS = RNG.choice(["N_40", "N_10", "N_30", "N_20"], size=N_ROWS)
 # The scipy side reads u by id in this order, independently of the effect.
 SEEN_NEIGHBORHOOD_IDS = pd.unique(NEIGHBORHOOD_IDS)
 N_NEIGHBORHOODS = len(SEEN_NEIGHBORHOOD_IDS)
-NEIGHBORHOOD_INDICES = NeighborhoodEffect(NEIGHBORHOOD_IDS).create_neighborhood_indices(
-    NEIGHBORHOOD_IDS
-)
+NEIGHBORHOOD_INDICES = NeighborhoodIndexTransformer().fit_transform(NEIGHBORHOOD_IDS)
 
 # Hand-set parameter values, none 0, and the intercept away from its prior
 # center, so a dropped term or a dropped center changes the log density.
@@ -245,7 +244,7 @@ def test_the_neighborhood_effect_equals_section_3_written_with_scipy(
     model = BayesianTotalModel(
         3,
         INTERCEPT_PRIOR_CENTER,
-        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS, level=level),
+        neighborhood_effect=NeighborhoodEffect(N_NEIGHBORHOODS, level=level),
     )
     hierarchical = level == "hierarchical"
 
@@ -267,7 +266,7 @@ def test_the_neighborhood_effect_equals_section_3_written_with_scipy(
 
 def test_an_effect_with_more_than_one_effect_per_neighborhood_raises() -> None:
     # The total would use only the first, silently.
-    effect = NeighborhoodEffect(NEIGHBORHOOD_IDS, effects_per_neighborhood=2)
+    effect = NeighborhoodEffect(N_NEIGHBORHOODS, effects_per_neighborhood=2)
 
     with pytest.raises(ValueError, match="one effect per neighborhood"):
         BayesianTotalModel(3, INTERCEPT_PRIOR_CENTER, neighborhood_effect=effect)
@@ -286,7 +285,7 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
         INTERCEPT_PRIOR_CENTER,
         priors,
         log_exposure_center=LOG_EXPOSURE_CENTER,
-        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS, scale_prior_width=0.8),
+        neighborhood_effect=NeighborhoodEffect(N_NEIGHBORHOODS, scale_prior_width=0.8),
     )
 
     expected = (
@@ -388,7 +387,7 @@ def test_prior_draws_with_the_effect_have_one_effect_per_neighborhood() -> None:
     model = BayesianTotalModel(
         3,
         INTERCEPT_PRIOR_CENTER,
-        neighborhood_effect=NeighborhoodEffect(NEIGHBORHOOD_IDS),
+        neighborhood_effect=NeighborhoodEffect(N_NEIGHBORHOODS),
     )
     X, log_exposure, _ = _tensors()
 
@@ -442,7 +441,7 @@ def test_parameter_draws_fed_back_with_the_effect_give_one_total_per_row(
         3,
         INTERCEPT_PRIOR_CENTER,
         neighborhood_effect=NeighborhoodEffect(
-            NEIGHBORHOOD_IDS,
+            N_NEIGHBORHOODS,
             level=level,
             handle_unseen_neighborhoods=handle_unseen_neighborhoods,
         ),

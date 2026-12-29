@@ -15,6 +15,7 @@ from scipy.special import softmax
 from age_group_prediction.modeling.bayesian import (
     BayesianCohortConcentrationModel,
     NeighborhoodEffect,
+    NeighborhoodIndexTransformer,
     ConcentrationPriors,
     compute_cohort_intercept_centers,
 )
@@ -39,9 +40,7 @@ NEIGHBORHOOD_IDS = RNG.choice(["N_40", "N_10", "N_30", "N_20"], size=N_ROWS)
 # The scipy side reads v by id in this order, independently of the effect.
 SEEN_NEIGHBORHOOD_IDS = pd.unique(NEIGHBORHOOD_IDS)
 N_NEIGHBORHOODS = len(SEEN_NEIGHBORHOOD_IDS)
-NEIGHBORHOOD_INDICES = NeighborhoodEffect(NEIGHBORHOOD_IDS).create_neighborhood_indices(
-    NEIGHBORHOOD_IDS
-)
+NEIGHBORHOOD_INDICES = NeighborhoodIndexTransformer().fit_transform(NEIGHBORHOOD_IDS)
 
 # Hand-set parameter values, none 0, every coefficient different, and the
 # intercepts away from their unequal prior centers, so a dropped term, a
@@ -97,7 +96,7 @@ def _neighborhood_effect(
 ) -> NeighborhoodEffect:
     """The rows' neighborhood effect with one effect per free cohort."""
     return NeighborhoodEffect(
-        NEIGHBORHOOD_IDS,
+        N_NEIGHBORHOODS,
         level=level,
         handle_unseen_neighborhoods=handle_unseen_neighborhoods,
         effects_per_neighborhood=2,
@@ -244,7 +243,7 @@ def test_the_prior_numbers_reach_the_log_density() -> None:
         priors,
         log_exposure_center=LOG_EXPOSURE_CENTER,
         neighborhood_effect=NeighborhoodEffect(
-            NEIGHBORHOOD_IDS, scale_prior_width=0.8, effects_per_neighborhood=2
+            N_NEIGHBORHOODS, scale_prior_width=0.8, effects_per_neighborhood=2
         ),
     )
 
@@ -355,7 +354,7 @@ def test_an_effect_without_one_effect_per_free_cohort_raises(
 ) -> None:
     # 1 would spread one effect over both free cohorts silently.
     effect = NeighborhoodEffect(
-        NEIGHBORHOOD_IDS, effects_per_neighborhood=effects_per_neighborhood
+        N_NEIGHBORHOODS, effects_per_neighborhood=effects_per_neighborhood
     )
 
     with pytest.raises(ValueError, match="one effect per free cohort"):

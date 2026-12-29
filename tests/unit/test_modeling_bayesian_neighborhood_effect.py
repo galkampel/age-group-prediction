@@ -1,16 +1,22 @@
-"""The neighborhood effect as a Pyro sub-module, without a fit: ids to indices, each building's effect and its log density against scipy at both levels (hierarchical, fixed effects), one effect or one per cohort, the unseen rules."""
+"""The neighborhood effect as a Pyro sub-module, without a fit: ids to indices (the fitted transformer), each building's effect and its log density against scipy at both levels (hierarchical, fixed effects), one effect or one per cohort, the unseen rules."""
 
 from __future__ import annotations
 
 from typing import Literal
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats
+from sklearn.base import clone
+from sklearn.exceptions import NotFittedError
 
 # The project before torch and Pyro: it loads LightGBM first and sets float64.
 # isort: off
-from age_group_prediction.modeling.bayesian import NeighborhoodEffect
+from age_group_prediction.modeling.bayesian import (
+    NeighborhoodEffect,
+    NeighborhoodIndexTransformer,
+)
 
 import torch
 from pyro import poutine
@@ -34,8 +40,6 @@ COHORT_STANDARDIZED_EFFECTS = np.array(  # z: (J, 2)
     [[0.5, -0.3], [-1.2, 0.9], [0.8, 1.6], [2.0, -0.4]]
 )
 COHORT_EFFECTS = COHORT_SCALES * COHORT_STANDARDIZED_EFFECTS  # v_j,k: (J, 2)
-# The training rows' ids, repeated and not in index order: J = 4 seen neighborhoods.
-TRAINING_NEIGHBORHOOD_IDS = ["N_40", "N_10", "N_40", "N_30", "N_20", "N_10"]
 
 
 def _conditioned_trace(
@@ -71,57 +75,92 @@ def _returned_effects(trace: poutine.Trace) -> np.ndarray:
 def test_the_seen_ids_are_the_training_ids_once_each_in_order_of_first_appearance() -> (
     None
 ):
-    effect = NeighborhoodEffect(["N_20", "N_10", "N_20", "N_30"])
+    transformer = NeighborhoodIndexTransformer().fit(["N_20", "N_10", "N_20", "N_30"])
 
-    assert effect.seen_neighborhood_ids.tolist() == ["N_20", "N_10", "N_30"]
-    assert effect.n_neighborhoods == 3
+    assert transformer.seen_neighborhood_ids_.tolist() == ["N_20", "N_10", "N_30"]
+    assert transformer.n_neighborhoods_ == 3
 
 
 def test_seen_ids_get_their_position_and_unseen_ids_the_next_numbers() -> None:
     training_ids = ["N_20", "N_10", "N_20", "N_30"]
-    effect = NeighborhoodEffect(training_ids)
+    transformer = NeighborhoodIndexTransformer().fit(training_ids)
 
-    assert effect.create_neighborhood_indices(training_ids).tolist() == [0, 1, 0, 2]
+    assert transformer.transform(training_ids).tolist() == [0, 1, 0, 2]
     # Each unseen id one number from J = 3 on, in order of first appearance,
     # shared by its rows.
-    assert effect.create_neighborhood_indices(
-        ["N_30", "N_99", "N_05", "N_99"]
-    ).tolist() == [2, 3, 4, 3]
+    assert transformer.transform(["N_30", "N_99", "N_05", "N_99"]).tolist() == [
+        2,
+        3,
+        4,
+        3,
+    ]
 
 
 def test_a_missing_id_is_an_unseen_neighborhood_of_its_own() -> None:
     # Not -1, which would land on the last seen neighborhood, J - 1 = 2.
-    effect = NeighborhoodEffect([1.0, 2.0, 3.0])
+    transformer = NeighborhoodIndexTransformer().fit([1.0, 2.0, 3.0])
 
-    assert effect.create_neighborhood_indices([1.0, np.nan, 7.0]).tolist() == [0, 3, 4]
+    assert transformer.transform([1.0, np.nan, 7.0]).tolist() == [0, 3, 4]
 
 
 def test_missing_training_ids_are_one_seen_neighborhood() -> None:
     # None and NaN mixed are one missing neighborhood, so the stored ids stay
     # unique and a missing id finds it.
-    effect = NeighborhoodEffect(["N_10", None, np.nan, "N_20", None])
+    transformer = NeighborhoodIndexTransformer().fit(
+        ["N_10", None, np.nan, "N_20", None]
+    )
 
-    assert effect.n_neighborhoods == 3
-    assert effect.create_neighborhood_indices([np.nan, "N_20", None]).tolist() == [
-        1,
-        2,
-        1,
-    ]
+    assert transformer.n_neighborhoods_ == 3
+    assert transformer.transform([np.nan, "N_20", None]).tolist() == [1, 2, 1]
 
 
 def test_a_training_nan_is_not_the_string_nan() -> None:
     # np.asarray would turn a list's NaN into the string 'nan' (no None to
     # keep the array of objects), matching the wrong id on either side.
-    effect = NeighborhoodEffect(["N_10", np.nan])
+    transformer = NeighborhoodIndexTransformer().fit(["N_10", np.nan])
 
-    assert effect.create_neighborhood_indices(["nan", np.nan]).tolist() == [2, 1]
+    assert transformer.transform(["nan", np.nan]).tolist() == [2, 1]
+
+
+def test_the_indices_follow_the_rows_order_not_a_series_index() -> None:
+    transformer = NeighborhoodIndexTransformer().fit(["N_20", "N_10", "N_30"])
+    # Sorted by its index, the Series would read N_99, N_20, N_30.
+    rows = pd.Series(["N_30", "N_99", "N_20"], index=[12, 10, 11])
+
+    indices = transformer.transform(rows)
+
+    assert indices.dtype == np.int64
+    assert indices.tolist() == [2, 3, 0]
+
+
+def test_fit_transform_fits_on_the_rows_and_gives_their_indices() -> None:
+    training_ids = pd.Series(["N_20", "N_10", "N_20"], index=[5, 3, 4])
+
+    assert NeighborhoodIndexTransformer().fit_transform(training_ids).tolist() == [
+        0,
+        1,
+        0,
+    ]
+
+
+def test_transform_before_fit_raises() -> None:
+    with pytest.raises(NotFittedError):
+        NeighborhoodIndexTransformer().transform(["N_10"])
+
+
+def test_a_clone_of_a_fitted_transformer_is_unfitted() -> None:
+    # Each tuning fold clones the transformer and fits it on its own rows.
+    fitted = NeighborhoodIndexTransformer().fit(["N_10", "N_20"])
+
+    with pytest.raises(NotFittedError):
+        clone(fitted).transform(["N_10"])
 
 
 def test_each_building_gets_its_neighborhoods_effect() -> None:
     # Indices repeated and out of order. fixed_effects_scale is ignored at the
     # hierarchical level: u = σ_u z, not σ_u s z.
     trace = _conditioned_trace(
-        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS, fixed_effects_scale=2.0),
+        NeighborhoodEffect(J, fixed_effects_scale=2.0),
         [2, 0, 2, 3, 1],
     )
 
@@ -136,7 +175,7 @@ def test_the_fixed_level_gives_s_z_with_no_scale_site_and_normal_effects(
 ) -> None:
     # Indices repeated and out of order. At 2.0 a dropped s fails too.
     effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS,
+        J,
         level="fixed_effects",
         fixed_effects_scale=fixed_effects_scale,
     )
@@ -157,9 +196,7 @@ def test_the_fixed_level_gives_s_z_with_no_scale_site_and_normal_effects(
 def test_the_log_density_is_the_half_normal_spread_and_the_normal_effects(
     scale_prior_width: float,
 ) -> None:
-    effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, scale_prior_width=scale_prior_width
-    )
+    effect = NeighborhoodEffect(J, scale_prior_width=scale_prior_width)
 
     trace = _conditioned_trace(effect, [0, 1, 2, 3])
 
@@ -178,7 +215,7 @@ def test_each_building_gets_a_row_of_its_neighborhoods_effects_per_cohort(
     # cohort its own scale; fixed effects: s z_j,k with s = 2.0, no σ site
     # (the conditioned σ_v unused).
     effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS,
+        J,
         level=level,
         fixed_effects_scale=2.0,
         effects_per_neighborhood=2,
@@ -209,7 +246,7 @@ def test_an_unseen_neighborhood_gets_a_whole_row_per_cohort(
     handle_unseen_neighborhoods: Literal["zero", "drawn"],
 ) -> None:
     effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS,
+        J,
         handle_unseen_neighborhoods=handle_unseen_neighborhoods,
         effects_per_neighborhood=2,
     )
@@ -242,19 +279,23 @@ def test_an_unseen_neighborhood_gets_a_whole_row_per_cohort(
     assert _returned_effects(trace) == pytest.approx(expected, rel=1e-12)
 
 
+def test_no_seen_neighborhood_raises() -> None:
+    # With J = 0 every index would read as unseen.
+    with pytest.raises(ValueError, match="n_neighborhoods must be 1 or more; got 0"):
+        NeighborhoodEffect(0)
+
+
 def test_a_negative_index_raises() -> None:
     # torch would read -1 as the last neighborhood.
     with pytest.raises(ValueError, match="neighborhood_indices must be 0 or more"):
-        NeighborhoodEffect(TRAINING_NEIGHBORHOOD_IDS)(torch.tensor([0, -1]))
+        NeighborhoodEffect(J)(torch.tensor([0, -1]))
 
 
 @pytest.mark.parametrize("effects_per_neighborhood", [1, 2])
 def test_an_unseen_neighborhood_raises_under_error_naming_the_rows(
     effects_per_neighborhood: int,
 ) -> None:
-    effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, effects_per_neighborhood=effects_per_neighborhood
-    )
+    effect = NeighborhoodEffect(J, effects_per_neighborhood=effects_per_neighborhood)
 
     with pytest.raises(ValueError, match=r"2 rows .* not seen in training.*\[1, 3\]"):
         effect(torch.tensor([0, J, 2, J + 1]))
@@ -263,7 +304,7 @@ def test_an_unseen_neighborhood_raises_under_error_naming_the_rows(
 def test_an_unknown_unseen_rule_raises() -> None:
     with pytest.raises(ValueError, match="handle_unseen_neighborhoods must be"):
         NeighborhoodEffect(
-            TRAINING_NEIGHBORHOOD_IDS,
+            J,
             handle_unseen_neighborhoods="nearest",  # type: ignore[arg-type]
         )
 
@@ -272,7 +313,7 @@ def test_an_unknown_level_raises() -> None:
     # forward would read it as fixed effects.
     with pytest.raises(ValueError, match="level must be"):
         NeighborhoodEffect(
-            TRAINING_NEIGHBORHOOD_IDS,
+            J,
             level="fixed",  # type: ignore[arg-type]
         )
 
@@ -280,7 +321,7 @@ def test_an_unknown_level_raises() -> None:
 def test_drawn_at_the_fixed_level_raises_when_built() -> None:
     with pytest.raises(ValueError, match="'drawn' needs the hierarchical level"):
         NeighborhoodEffect(
-            TRAINING_NEIGHBORHOOD_IDS,
+            J,
             level="fixed_effects",
             handle_unseen_neighborhoods="drawn",
         )
@@ -293,9 +334,7 @@ def test_drawn_at_the_fixed_level_raises_when_built() -> None:
 def test_zero_gives_unseen_rows_no_effect_and_keeps_the_seen_rows(
     level: Literal["hierarchical", "fixed_effects"], effects: np.ndarray
 ) -> None:
-    effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, level=level, handle_unseen_neighborhoods="zero"
-    )
+    effect = NeighborhoodEffect(J, level=level, handle_unseen_neighborhoods="zero")
     # Two unseen neighborhoods, J and J + 1, the first on two rows.
     trace = _conditioned_trace(effect, [J, 1, J + 1, J, 3])
 
@@ -306,9 +345,7 @@ def test_zero_gives_unseen_rows_no_effect_and_keeps_the_seen_rows(
 
 
 def test_drawn_gives_each_unseen_neighborhood_its_donors_effect() -> None:
-    effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
-    )
+    effect = NeighborhoodEffect(J, handle_unseen_neighborhoods="drawn")
     # Two unseen neighborhoods, J and J + 1, the first on two rows. Their
     # donors 3 and 0 differ from each other and from their own positions.
     trace = _conditioned_trace(effect, [J, 1, J + 1, J], donors=[3, 0])
@@ -342,7 +379,7 @@ def test_each_draw_reads_its_own_effects(
     )  # (3, J, k)
     donors = np.array([[2, 0], [1, 3], [3, 2]])  # (3, U)
     effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS,
+        J,
         handle_unseen_neighborhoods=handle_unseen_neighborhoods,
         effects_per_neighborhood=effects_per_neighborhood,
     )
@@ -374,9 +411,7 @@ def test_each_draw_reads_its_own_effects(
 
 def test_drawn_adds_no_donor_site_when_every_neighborhood_is_seen() -> None:
     # As in training: a discrete site there would break the autoguide.
-    effect = NeighborhoodEffect(
-        TRAINING_NEIGHBORHOOD_IDS, handle_unseen_neighborhoods="drawn"
-    )
+    effect = NeighborhoodEffect(J, handle_unseen_neighborhoods="drawn")
 
     trace = poutine.trace(effect).get_trace(torch.tensor([0, 3, 1]))
 

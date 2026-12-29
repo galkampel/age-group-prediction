@@ -12,6 +12,10 @@ the hierarchical level.
 
 The equations are written out in docs/MODEL3_PLAN.md §3.
 
+The effect reads each building's neighborhood as an index, made outside the
+model by ``NeighborhoodIndexTransformer``, fitted on the training buildings'
+ids, as a feature transformer is fitted on their features.
+
 Dimensions: J neighborhoods seen in training, n buildings (rows), U unseen
 neighborhoods among the rows, k effects per neighborhood; a leading draw
 dimension ``...`` may come first.
@@ -28,8 +32,56 @@ import pyro
 import pyro.distributions as dist
 import torch
 from pyro.nn import PyroModule
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.utils.validation import check_is_fitted
 
-__all__ = ["NeighborhoodEffect"]
+__all__ = ["NeighborhoodEffect", "NeighborhoodIndexTransformer"]
+
+
+class NeighborhoodIndexTransformer(TransformerMixin, BaseEstimator):
+    """Turns neighborhood ids into the indices ``NeighborhoodEffect`` reads, learned from the training ids.
+
+    ``fit`` keeps the training rows' ids once each, in order of first
+    appearance, as ``seen_neighborhood_ids_`` (J of them, ``n_neighborhoods_``).
+    ``transform`` gives a seen id its position, 0 … J - 1, and each distinct
+    unseen id the next number, J, J + 1, … in order of first appearance, shared
+    by its rows. The effect's unseen rules (``"zero"``, ``"drawn"``) need one
+    number per unseen neighborhood, which sklearn's ``OrdinalEncoder`` does not
+    give (one code for every unknown).
+
+    All missing ids (None or NaN) together are one neighborhood, for ids of
+    one type (strings, numbers).
+    """
+
+    def fit(
+        self, neighborhood_ids: Iterable[Hashable], y: object = None
+    ) -> NeighborhoodIndexTransformer:
+        """Keeps the training ids, duplicates allowed, once each in order of first appearance."""
+        # (J,). pd.Index, not np.asarray: a list's NaN would become the string 'nan'.
+        self.seen_neighborhood_ids_ = pd.Index(neighborhood_ids).unique()
+        self.n_neighborhoods_ = len(self.seen_neighborhood_ids_)  # J
+        return self
+
+    def transform(self, neighborhood_ids: Iterable[Hashable]) -> np.ndarray:
+        """Each row's neighborhood index, (n,), int64: 0 … J - 1 if seen, J, J + 1, … if not.
+
+        A pandas index on the ids is dropped: the indices follow the rows' order.
+        """
+        check_is_fitted(self, "seen_neighborhood_ids_")
+        row_neighborhood_ids = pd.Index(neighborhood_ids)  # (n,)
+        # (n,): 0 … J - 1, or -1 if unseen
+        neighborhood_indices = self.seen_neighborhood_ids_.get_indexer(
+            row_neighborhood_ids
+        )
+        is_unseen = neighborhood_indices == -1  # (n,)
+        # Each unseen row's position among the distinct unseen ids, (n_unseen,):
+        # 0 … U - 1. use_na_sentinel=False: a missing id gets a code of its own,
+        # where the default -1 would make it J - 1, the last seen neighborhood.
+        unseen_codes, _ = pd.factorize(
+            row_neighborhood_ids[is_unseen], use_na_sentinel=False
+        )
+        neighborhood_indices[is_unseen] = self.n_neighborhoods_ + unseen_codes
+        return neighborhood_indices
 
 
 class NeighborhoodEffect(PyroModule):
@@ -58,9 +110,9 @@ class NeighborhoodEffect(PyroModule):
     building, (n, k). The total uses 1 and takes its one column; the
     concentration step uses its free cohorts.
 
-    ``training_neighborhood_ids`` are the training rows' neighborhood ids,
-    duplicates allowed; the effect keeps them once each, in order of first
-    appearance, as ``seen_neighborhood_ids`` (J of them).
+    ``n_neighborhoods`` is J, the neighborhoods seen in training: the fitted
+    ``NeighborhoodIndexTransformer``'s ``n_neighborhoods_``. ``forward``
+    reads an index of J or above as an unseen neighborhood.
 
     ``handle_unseen_neighborhoods`` says what a building in a neighborhood not
     seen in training gets:
@@ -74,12 +126,13 @@ class NeighborhoodEffect(PyroModule):
       estimation noise, so a borrowed one would give an unseen neighborhood
       too wide an interval.
 
-    The caller turns ids into indices with ``create_neighborhood_indices``.
+    The caller turns ids into indices with the transformer fitted on the
+    training ids, the same one that gave J.
     """
 
     def __init__(
         self,
-        training_neighborhood_ids: Iterable[Hashable],
+        n_neighborhoods: int,
         level: Literal["hierarchical", "fixed_effects"] = "hierarchical",
         scale_prior_width: float = 0.5,
         fixed_effects_scale: float = 1.0,
@@ -87,6 +140,11 @@ class NeighborhoodEffect(PyroModule):
         effects_per_neighborhood: int = 1,
     ) -> None:
         super().__init__()
+        # With J = 0 every index would read as unseen.
+        if n_neighborhoods < 1:
+            raise ValueError(
+                f"n_neighborhoods must be 1 or more; got {n_neighborhoods}"
+            )
         # forward reads any level but "hierarchical" as fixed effects, and any
         # rule but "zero" as "drawn": a misspelled setting must raise here.
         if level not in ("hierarchical", "fixed_effects"):
@@ -104,9 +162,7 @@ class NeighborhoodEffect(PyroModule):
                 "fixed effects carry their estimation noise, so an unseen "
                 "neighborhood would borrow too wide an effect; use 'error' or 'zero'"
             )
-        # (J,): each training neighborhood once, in order of first appearance.
-        # pd.Index, not np.asarray: a list's NaN would become the string 'nan'.
-        self.seen_neighborhood_ids = pd.Index(training_neighborhood_ids).unique()
+        self.n_neighborhoods = n_neighborhoods  # J
         self.level = level
         self.scale_prior_width = scale_prior_width
         self.fixed_effects_scale = fixed_effects_scale
@@ -115,40 +171,10 @@ class NeighborhoodEffect(PyroModule):
         # the concentration step its free cohorts).
         self.effects_per_neighborhood = effects_per_neighborhood
 
-    @property
-    def n_neighborhoods(self) -> int:
-        """J, the neighborhoods seen in training."""
-        return len(self.seen_neighborhood_ids)
-
-    def create_neighborhood_indices(
-        self, neighborhood_ids: Iterable[Hashable]
-    ) -> np.ndarray:
-        """Each row's neighborhood index, (n,): 0 … J - 1 if seen, J, J + 1, … if not.
-
-        A seen id gets its position in ``seen_neighborhood_ids``; the unseen
-        ids get J, J + 1, … in order of first appearance, one number per
-        neighborhood, shared by its rows. All missing ids (None or NaN)
-        together are one neighborhood, for ids of one type (strings, numbers).
-        """
-        row_neighborhood_ids = pd.Index(neighborhood_ids)  # (n,)
-        # (n,): 0 … J - 1, or -1 if unseen
-        neighborhood_indices = self.seen_neighborhood_ids.get_indexer(
-            row_neighborhood_ids
-        )
-        is_unseen = neighborhood_indices == -1  # (n,)
-        # Each unseen row's position among the distinct unseen ids, (n_unseen,):
-        # 0 … U - 1. use_na_sentinel=False: a missing id gets a code of its own,
-        # where the default -1 would make it J - 1, the last seen neighborhood.
-        unseen_codes, _ = pd.factorize(
-            row_neighborhood_ids[is_unseen], use_na_sentinel=False
-        )
-        neighborhood_indices[is_unseen] = self.n_neighborhoods + unseen_codes
-        return neighborhood_indices
-
     def forward(self, neighborhood_indices: torch.Tensor | None) -> torch.Tensor:
         """σ_u (hierarchical only) and z sampled; returns each building's row of effects ``u_j[b]``, (..., n, k).
 
-        ``neighborhood_indices``, (n,), from ``create_neighborhood_indices``:
+        ``neighborhood_indices``, (n,), from ``NeighborhoodIndexTransformer``:
         0 … J - 1 for a seen neighborhood, J and above for an unseen one. Call
         it outside the buildings' plate: the effects are shared by buildings,
         so on a minibatch their priors count once. None raises: a step whose
@@ -163,13 +189,13 @@ class NeighborhoodEffect(PyroModule):
         if neighborhood_indices is None:
             raise ValueError(
                 "the model has a neighborhood effect, so forward needs "
-                "neighborhood_indices (NeighborhoodEffect.create_neighborhood_indices)"
+                "neighborhood_indices (NeighborhoodIndexTransformer)"
             )
         # torch would read -1 as the last neighborhood, silently.
         if (neighborhood_indices < 0).any():
             raise ValueError(
                 "neighborhood_indices must be 0 or more: number unseen ids with "
-                "NeighborhoodEffect.create_neighborhood_indices"
+                "NeighborhoodIndexTransformer"
             )
         is_unseen = neighborhood_indices >= self.n_neighborhoods  # (n,)
         if self.handle_unseen_neighborhoods == "error" and is_unseen.any():

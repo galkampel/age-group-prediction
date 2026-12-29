@@ -51,7 +51,7 @@ from .inference import (
     fit_svi,
 )
 from .model import BayesianCompositeModel
-from .neighborhood_effect import NeighborhoodEffect
+from .neighborhood_effect import NeighborhoodEffect, NeighborhoodIndexTransformer
 from .total import (
     BayesianTotalModel,
     TotalPriors,
@@ -73,6 +73,7 @@ __all__ = [
     "ConcentrationPriors",
     "DirichletMultinomial",
     "NeighborhoodEffect",
+    "NeighborhoodIndexTransformer",
     "SVIFit",
     "SVISettings",
     "SVITrainingPlan",

@@ -39,11 +39,12 @@ class BayesianCompositeModel(PyroModule):
     added to every count first: with 0.5, the counts 0 / 3 / 1 give the shares
     0.5 / 5.5, 3.5 / 5.5 and 1.5 / 5.5. The other form does not use it.
 
-    Each step may have a ``NeighborhoodEffect``, both built from the same
-    training ids; ``forward`` then takes each building's
-    ``neighborhood_indices``. The caller gives the guide one full covariance
-    per step: with the total observed, no parameter is in both steps'
-    likelihoods, so the posterior has no correlation between them::
+    Each step may have a ``NeighborhoodEffect``, both with the same J;
+    ``forward`` then takes each building's ``neighborhood_indices``, from the
+    ``NeighborhoodIndexTransformer`` fitted on the training ids. The caller
+    gives the guide one full covariance per step: with the total observed, no
+    parameter is in both steps' likelihoods, so the posterior has no
+    correlation between them::
 
         guide = AutoGuideList(model)
         for other_step in ("concentration/", "total/"):
@@ -85,21 +86,20 @@ class BayesianCompositeModel(PyroModule):
             raise ValueError(
                 f"smoothing_pseudocount must be above 0; got {smoothing_pseudocount}"
             )
-        # One neighborhood_indices serves both steps: with other ids, or the
-        # same in another order, a building would read another neighborhood's
-        # effect, silently.
+        # One neighborhood_indices serves both steps: with another J, the step
+        # with the smaller one would read the other's last seen neighborhoods
+        # as unseen, silently under "zero" and "drawn".
         total_effect = total_model.neighborhood_effect
         concentration_effect = concentration_model.neighborhood_effect
         if (
             total_effect is not None
             and concentration_effect is not None
-            and not total_effect.seen_neighborhood_ids.equals(
-                concentration_effect.seen_neighborhood_ids
-            )
+            and total_effect.n_neighborhoods != concentration_effect.n_neighborhoods
         ):
             raise ValueError(
-                "both steps' neighborhood effects must be built from the same "
-                "training_neighborhood_ids, in the same order"
+                "both steps' neighborhood effects must have the same "
+                f"n_neighborhoods; got {total_effect.n_neighborhoods} and "
+                f"{concentration_effect.n_neighborhoods}"
             )
         self.total_model = total_model
         self.concentration_model = concentration_model
@@ -124,7 +124,7 @@ class BayesianCompositeModel(PyroModule):
         raises when it is None. ``n_buildings``: the number of training buildings
         when the rows are a minibatch of them; None when they are all the rows.
         ``neighborhood_indices``: each row's neighborhood, (n_rows,), from
-        either effect's ``create_neighborhood_indices``; a step with a
+        the fitted ``NeighborhoodIndexTransformer``; a step with a
         neighborhood effect raises when it is None, one without does not read it.
 
         The sites are ``total/...``, ``concentration/...`` and

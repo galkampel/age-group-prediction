@@ -87,11 +87,9 @@ PARAMETERS = {
 }
 
 
-# Each row's neighborhood, J = 4, the ids not in the order of their indices.
-SEEN_NEIGHBORHOOD_IDS = ["N_40", "N_10", "N_30", "N_20"]
-J = len(SEEN_NEIGHBORHOOD_IDS)
+# Each row's neighborhood index among J = 4 seen neighborhoods, each on a row.
+J = 4
 NEIGHBORHOOD_INDICES = np.concatenate(([0, 1, 2, 3], RNG.integers(J, size=N_ROWS - 4)))
-NEIGHBORHOOD_IDS = np.array(SEEN_NEIGHBORHOOD_IDS)[NEIGHBORHOOD_INDICES]
 NEIGHBORHOODS = {"neighborhood_indices": torch.tensor(NEIGHBORHOOD_INDICES)}
 # Two unseen neighborhoods, J and J + 1, the first on two rows.
 NEW_NEIGHBORHOODS = {"neighborhood_indices": torch.tensor([J, 1, 3, J + 1, 0, J, 1])}
@@ -118,7 +116,7 @@ def _effects(
     """A neighborhood effect for each of ``steps``."""
     return {
         step: NeighborhoodEffect(
-            NEIGHBORHOOD_IDS,
+            J,
             level=level,
             handle_unseen_neighborhoods=handle_unseen_neighborhoods,
             effects_per_neighborhood=EFFECTS_PER_NEIGHBORHOOD[step],
@@ -749,17 +747,15 @@ def test_the_same_torch_seed_gives_the_same_parallel_draws(form: Form) -> None:
 # --- Checks ----------------------------------------------------------------------
 
 
-def test_effects_built_from_other_ids_raise() -> None:
-    # The same ids in another order: index 0 would be N_40 in one step and
-    # N_20 in the other.
+def test_effects_with_different_numbers_of_neighborhoods_raise() -> None:
+    # One index vector serves both steps: with J = 3 in one step, index 3 would
+    # be a seen neighborhood in the other step and an unseen one here.
     effects = {
         **_effects(steps=("total",)),
-        "concentration": NeighborhoodEffect(
-            SEEN_NEIGHBORHOOD_IDS[::-1], effects_per_neighborhood=2
-        ),
+        "concentration": NeighborhoodEffect(J - 1, effects_per_neighborhood=2),
     }
 
-    with pytest.raises(ValueError, match="same training_neighborhood_ids"):
+    with pytest.raises(ValueError, match="the same n_neighborhoods; got 4 and 3"):
         _model("dirichlet_multinomial", effects=effects)
 
 

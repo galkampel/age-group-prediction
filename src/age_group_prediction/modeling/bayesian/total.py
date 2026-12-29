@@ -163,7 +163,7 @@ class BayesianTotalModel(PyroModule):
         an exposure. ``n_buildings``: the number of
         training buildings when ``X`` is a minibatch of them; None (always at
         prediction) when ``X`` is all the rows. ``neighborhood_indices``: each
-        row's neighborhood (``NeighborhoodEffect.create_neighborhood_indices``),
+        row's neighborhood (``NeighborhoodIndexTransformer``),
         when the model has a neighborhood effect.
 
         Only a missing exposure, when θ needs it, raises here (M101): the composite's
