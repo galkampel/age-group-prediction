@@ -19,6 +19,7 @@ from age_group_prediction.scoring import (
     mean_interval_width,
     mean_poisson_deviance_loss,
     multinomial_log_loss,
+    randomized_pit,
     root_mean_squared_error_loss,
     wmape_loss,
 )
@@ -521,6 +522,81 @@ def test_fewer_than_two_draws_are_rejected(function: Callable[..., float]) -> No
     for n_draws in [0, 1]:
         with pytest.raises(ValueError, match="at least two draws"):
             function(DRAW_COUNTS, DRAWS[:n_draws])
+
+
+# --- randomized_pit ------------------------------------------------------
+
+
+def test_the_pit_splits_a_tie_at_random_by_hand() -> None:
+    # The draws 1, 2, 2, 3 against 2: a quarter below, half equal. Against 2.5
+    # nothing ties: three quarters below, whatever the random number.
+    draws = np.array([[1.0, 1.0], [2.0, 2.0], [2.0, 2.0], [3.0, 3.0]])
+    tie_fraction = np.random.default_rng(0).random(2)[0]
+
+    pit = randomized_pit([2.0, 2.5], draws, np.random.default_rng(0))
+
+    assert pit == pytest.approx([0.25 + 0.5 * tie_fraction, 0.75])
+
+
+def test_the_pit_of_the_cohort_matrix_is_one_value_per_cell() -> None:
+    # Half a child added, so nothing ties: each cell's share of draws below,
+    # counted by hand in DRAWS_3D. Catches cells pooled or paired wrongly.
+    pit = randomized_pit(DRAW_COHORT_COUNTS + 0.5, DRAWS_3D, np.random.default_rng(0))
+
+    assert pit == pytest.approx(np.array([[1, 3], [2, 2], [2, 2]]) / 3)
+
+
+def _pit_shares_by_tenth(draw_dispersion: float) -> np.ndarray:
+    """The share of 2,000 cells in each tenth of the PIT; the counts' true dispersion is 0.1."""
+    rng = np.random.default_rng(0)
+    means = rng.uniform(5, 60, size=2_000)
+
+    def draw_nb2(dispersion: float, size: tuple[int, ...]) -> np.ndarray:
+        # NB2 as a Poisson whose mean varies by a gamma of mean 1.
+        return rng.poisson(means * rng.gamma(1 / dispersion, dispersion, size))
+
+    counts = draw_nb2(0.1, (2_000,))
+    draws = draw_nb2(draw_dispersion, (1_000, 2_000))
+    pit = randomized_pit(counts, draws, rng)
+    return np.histogram(pit, bins=10, range=(0, 1))[0] / len(pit)
+
+
+def test_draws_from_the_true_distribution_give_a_flat_pit() -> None:
+    # 0.025 is 3.7 standard errors of a tenth's share, sqrt(0.1 * 0.9 / 2000).
+    assert _pit_shares_by_tenth(draw_dispersion=0.1) == pytest.approx(0.1, abs=0.025)
+
+
+def test_draws_too_narrow_give_a_u_shaped_pit() -> None:
+    shares = _pit_shares_by_tenth(draw_dispersion=0.02)
+
+    assert min(shares[0], shares[-1]) > 0.15
+    assert max(shares[3:7]) < 0.09
+
+
+def test_the_same_rng_seed_gives_the_same_pit() -> None:
+    counts, draws = np.full((2, 2), 2.0), np.full((3, 2, 2), 2.0)  # every draw ties
+    first = randomized_pit(counts, draws, np.random.default_rng(1))
+
+    # Each cell has its own random number, not one for all or for a row.
+    assert len(np.unique(first)) == 4
+    assert (first == randomized_pit(counts, draws, np.random.default_rng(1))).all()
+    assert (first != randomized_pit(counts, draws, np.random.default_rng(2))).all()
+
+
+@pytest.mark.parametrize(
+    ("y_draws", "message"),
+    [
+        (DRAWS.T, "draws first"),
+        (DRAWS[:1], "at least two draws"),
+        (np.where(DRAWS == 5, np.nan, DRAWS), "must be finite"),
+    ],
+    ids=["draws-last", "one-draw", "nan"],
+)
+def test_the_pit_checks_its_draws_as_the_draw_metrics_do(
+    y_draws: np.ndarray, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        randomized_pit(DRAW_COUNTS, y_draws, np.random.default_rng(0))
 
 
 # --- compute_metrics -------------------------------------------------------

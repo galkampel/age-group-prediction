@@ -83,7 +83,7 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M24 | **Joint against separate is settled first, on a small subset** (A2; the planner's choice of subset: no neighborhoods, and hierarchical on both halves). Expected: the same scores and parameters up to sampling noise (M7), so the probe mainly measures time and code. If one way dominates (faster, the paired interval of the score difference holds 0, the parameters agree within Monte Carlo error), only that way is built in `src/` and fits every variation. Otherwise the user decides on the numbers. | user, 2026-12-12, round 5 |
 | M25 | **Features: 2–5 sensible candidate sets per half, Model 2's best among them; the exact shortlist is decided later, on results** (D3). The start: `count__log_excess_household` and `probability__room_share_x_daycare`. A new interaction or transformation is used if it improves the predictions; a clearly inferior naive set may be skipped. Proposed additions: `glm_base` as the reference; `count__room_share_x_ses`; `probability__room_share_x_median_age`. | user, 2026-12-12, round 6 |
 | M26 | *Refined by M68: CRPS chooses.* **Model 3 reports the existing metrics unchanged (RMSE chooses) and four Bayesian measures on validation, per cohort and for the total, reported only**: the 95% predictive interval's coverage and mean width; a posterior predictive check figure; CRPS; the log predictive density. | user, 2026-12-12, round 7 |
-| M27 | **No PIT histogram**: the four measures of M26 are enough. | user, 2026-12-12, round 7 |
+| M27 | *Replaced by M142 and M168.* **No PIT histogram**: the four measures of M26 are enough. | user, 2026-12-12, round 7 |
 | M28 | *Since M139 the total alone has a notebook of its own, `03c_bayesian_total_model.py`.* **A dedicated notebook holds everything specific to Model 3** and logs each variation as an MLflow run; notebook 04 reads Model 3's best run for the shared views and the test look. | user, 2026-12-12, round 8 |
 | M29 | **Notebook 04 refits Model 3's best variation and requires its logged scores bit for bit**, as for Models 1 and 2. No saved posterior draws. | user, 2026-12-12, round 8 |
 | M30 | **Permutation importance and SHAP for Model 3 are decided after a cost measurement** (E1). | user, 2026-12-12, round 8 |
@@ -224,6 +224,9 @@ over buildings into 913 train / 305 validation / 305 test. Best validation compo
 | M165 | **A ridge plot takes the bias figure's place: a row per size group (by the predicted total), the buildings' true totals against all their drawn totals, a mark at each mean, training left and validation right.** The bias by the true total was hard to read, since even a right model is off there. All the draws, not each building's mean, which leaves out chance and looks too narrow (validation's second group: SD 8.7 true, 7.7 drawn, 2.4 for the means). Both curves are smoothed by the same number of children. The bias stays a column of the size table; the chance range is no longer shown. Not chosen: the bias by the predicted total kept beside it; the ridge plot of the means. | user, 2026-12-28, T1 |
 | M166 | **Every component first, then the flow. The order after T1: T2, W5, W6, W7, W8 (components in `src`, with tests), then W3, W3b, W4b, T3, T4, T5, T6 (the flow, in notebook 03b, one step a task: training, calibration, the versions compared, tuning, evaluation, the comparison with Models 1 and 2).** The user prefers whole implementations before the notebook and its checks. The composite's dataset function (W7) comes after the size option and neighborhoods, so it is written once, for every input `forward` takes. The versions (two forms, the size option, neighborhoods) are compared at default settings before the tuning, so only one or two are tuned. The cost: the size option is built before a comparison supports it, and problems of real data show later; each component keeps a short test fit. Replaces M151's order. Not chosen: the tuning code among the components, since the comparison decides what it tunes; all the versions tuned and compared only at the end. | user, 2026-12-28 |
 | M167 | **The calibration correction is built with the components (W8), before it is known to be needed.** Its use is unchanged: only if §10.6's rule asks for it and no cause is found in the model (T5). It may stay unused: at default priors the PIT coverage was 50.1 / 79.0 / 95.3%. Not chosen: built only if the check fails (recommended). | user, 2026-12-28 |
+| M168 | **The calibration figure is the PIT histogram (10 bars) and, below it, the cumulative curve minus the expected share; training left, validation right.** The histogram is easy to read, but its look depends on the number of bars; the curve needs none and has one band for all of it (the plot as in Säilynoja, Bürkner and Vehtari, 2022; the band is M170's). Overall only: with 76 buildings a bar expects 8 and chance gives 3 to 13. Not chosen: either one alone; histograms by size group. | user, 2026-12-29, T2 |
+| M169 | **The calibration table holds the 50, 80 and 95% coverage read from the PIT, and the mean PIT, each with its chance range, for all buildings and by size group.** Coverage shows a wrong width, the mean PIT a shift, which coverage can miss. The interval (Winkler) score, quantile loss and WIS compare models and have no target value, so they do not say whether one model is calibrated; CRPS, in section 3, covers the comparison. Not chosen: coverage only; the interval score added. | user, 2026-12-29, T2 |
+| M170 | **The range chance gives a right model comes from scipy's distributions**: binomial for coverage and the bars, Kolmogorov-Smirnov for the curve; 0.5 ± 1.96 / √(12n) for the mean PIT. They treat the buildings as independent and leave out the fit's own error; buildings of one neighborhood err together, so the mean PIT's range is somewhat too narrow (standard error over neighborhoods 0.019 on validation against 0.017, 0.014 on training against 0.010; coverage's hardly changes). T5's rule bootstraps over neighborhoods. Not chosen: ArviZ (its 1.4 test gives a p-value, not a range, and is a new dependency); simulation from the model's draws (more code). | user, 2026-12-29, T2 |
 
 ## 2. Probes
 
@@ -3124,6 +3127,31 @@ Later prompts are printed by the session before them.
   - **Reviews (Opus 5.6), one a round:** the first's own formulas gave the same overall scores, and a
     maximum-likelihood NB2 agreed with the fit; its one must-fix, a caption, is applied. The fifth's one must-fix, a
     caption that read a dot outside its 95% bar as a sure error, is applied too.
+- **T2 (2026-12-29, Opus 5.6).** The calibration check of T1's fit (M168–M170). It only looks: §10.6's rule is applied
+  at T5, on out-of-fold draws.
+  - **`scoring.py`:** `randomized_pit(y_true, y_draws, rng)`, one value per cell: the share of draws below the count plus
+    a random part of the share equal to it. No `cohort=`: the result keeps the cohort columns. Tests: a tie by hand, the
+    cohort matrix, a flat PIT for draws from the true distribution, a U for too narrow ones, the seed, the draws' checks.
+  - **Notebook 03c, section 4:** what the PIT is, the table, the figure. Sections 1–3 print what T1's last run printed, but
+    for the seconds (`t2_notebook.out`).
+  - **All validation buildings:** coverage 49.8 / 80.0 / 94.4%: no sign of a wrong width. Mean PIT 0.470, just inside its
+    chance range (0.468–0.532): a slight lean toward predictions too high, as the bias of +1.1. The curve's largest gap is
+    6.2 points of the 7.7 allowed. Training: 50.4 / 79.1 / 95.5%, mean 0.498.
+  - **Validation's largest quarter:** mean PIT 0.442 (0.435–0.565), 80% coverage 85.5% (71.1–88.2%): the same lean as T1's
+    two signs, too high and too wide, both inside their ranges. So no clear error, but these are the same 76 buildings:
+    not an independent check. To read again at T5.
+  - **By size:** of 40 values one is outside its range, about 2 expected by chance: validation's smallest quarter, mean PIT
+    0.433 against 0.436, inside in 14% of 200 other random splits of the ties.
+  - **Checks** (`t2_*.out`): ruff on `scoring.py` and its tests (the notebook has only its three accepted rules), the format
+    check, mypy on the project's configured files and `marimo check` pass; `tests/unit/test_scoring.py` (131) and the
+    shared-setup test pass.
+  - **Review (Opus 5.6,** `t2_review/`**):** its own PIT equals the notebook's exactly, and no conclusion depends on the
+    random split. Applied: the captions and M170 now say that buildings of one neighborhood err together (a bootstrap over
+    neighborhoods puts validation's mean PIT at 0.432–0.508); a test that each cell has its own random number, the only
+    kind of its 14 deliberate mistakes the tests missed; softer wording of the captions.
+  - **The user's review:** section 4 now says that a mean PIT of 0.5 rules out a shift but not a wrong width, and
+    explains the curve as the running total of the bars minus a right model's, with an example. The notebook's
+    checks pass again. Approved on 2026-12-29; the user commits.
 
 ## 7. Where the plan stands
 
@@ -3136,7 +3164,7 @@ On 2026-12-18 the user chose SVI through PyroModule and LightningModule in place
 Optuna tuning (M62–M76). C1–C10's equations, priors' values, recovery data and tests' true values
 are kept; their NUTS wrappers are rewritten by §9's sub-tasks. V0 is done: this plan records the
 move. V1 is done: `scoring.py` scores draws (CRPS, the 95% interval's coverage and width; M77, M78). V2 is done: the SVI probe through Lightning ran once (`v2.out`, §6), and its choices are M79–M84 (the guide re-decided at V11b after a structured-guide probe (M89), the trial count at V14). V3 is done: the training code was built, then set aside at the user's review (M89, M90): Model 3's classes come first (V4–V11, tested without a fit), training at V11a, the recovery cases and the guide probe at V11b. V4 is done: the total is a `PyroModule` with neighborhoods ignored, the exposure on or off, full batch or minibatches, tested without a fit (M91–M94). V5 is done: the size coefficient θ, on when the total is given the training mean of log(apartments) (M95). V6 is done: the probability step is a `PyroModule` with neighborhoods ignored, the reference by position, the shares a deterministic site, tested without a fit (M96–M98); the NUTS code is deleted. V7 is done: the hierarchical neighborhood effect, a `PyroModule` sub-module of the total, with the unseen rules error and drawn (M99) and ids turned into indices by the effect's method on its stored seen ids (M100). V8 is done: the fixed-effects level (`level="fixed_effects"`, s the setting `fixed_effects_scale=1.0`, no σ site) and the unseen rule "zero" at both levels, "drawn" refused at the fixed level (M103). V9 is done: the neighborhood effect in the probability step, one per free cohort, by the effect's setting `effects_per_neighborhood`, an unseen neighborhood under "drawn" borrowing one donor's whole row (M104). V10 is done: Model 3, `BayesianTotalTimesProbabilityModel`, with `create_step_inputs(step, X)` (one step's tensors, X's width checked), `create_log_exposure` (the `n_apartments` column, or zeros), the prior centers' helpers, and `sample_draws` (one `Predictive` per step on the rows, Pyro's Dirichlet, numpy's multinomial; the counts and both steps' draws returned) (M105, M106 at the user's review). V11 is done: the prior predictive check on the src classes, as the prior-check section of `notebooks/03b_bayesian_model.py` (after the data and the split) (M107); the src priors reproduce A1's confirmed table, and "no exposure" was checked for the first time. V11a is done (approved 2026-12-23): training by `fit_svi` through Lightning (M109–M113, M71 re-decided), `sample_draws` from trained guides, no builder functions (M115), no check of the settings' values (M117); at the user's review the guide and the loss come from the caller, the learning rates are settings, one dataloader path, `rng` optional in place of `random_state`, `max_steps` and the trainer kept (M118–M124). From now on Opus 5.6 does the complex work and the reviews (M116). V11b.1 is done: of three guides beside A2's NUTS draws, the full covariance stays the default and `LinkedBlocksGuide` is a second option, a study's setting (M125–M128); at most 20,000 steps (M129); draws in batches (M130). Next: V11b.2, the recovery cases, their pass rule first (no guide gets σ's SD right: 0.62–0.80 of NUTS's in the two kept).
-On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). W2 is done: `BayesianCompositeModel`, one `forward` that trains and predicts; the step that returns ξ p is the concentration step; the old chain and `LinkedBlocksGuide` are removed (M145, M146). W4a is done: the composite's second form, total times probability, its shares drawn inside `forward` (M147–M150). The order changed again (M151): T1, T2, W3, W4b, W5, W6, then T3–T5. T1 is done: the total alone, one fit, in notebook 03c (M152–M165). The order changed again (M166): every component first (T2, W5, W6, W7, W8), then the flow in notebook 03b (W3, W3b, W4b, T3–T6). Next: T2 (its prompt in §9.5). V11b.2 waits until T6 is done.
+On 2026-12-27 the user changed the composite (M131–M138, §10): a `PyroModule` whose `forward` trains and predicts, in two forms, neighborhoods left out at first. W0 is done: this plan records it. The same day the user put the total alone first (M139–M142, §10.6): T0 is done, this plan records it. The order then changed (M143): W1, W2, W4a, then T1–T5, W3, W4b, then W5, W6. W1 is done: `DirichletMultinomial`, which draws when totals differ per row; the data is prepared in the notebook first (M144). W2 is done: `BayesianCompositeModel`, one `forward` that trains and predicts; the step that returns ξ p is the concentration step; the old chain and `LinkedBlocksGuide` are removed (M145, M146). W4a is done: the composite's second form, total times probability, its shares drawn inside `forward` (M147–M150). The order changed again (M151): T1, T2, W3, W4b, W5, W6, then T3–T5. T1 is done: the total alone, one fit, in notebook 03c (M152–M165). The order changed again (M166): every component first (T2, W5, W6, W7, W8), then the flow in notebook 03b (W3, W3b, W4b, T3–T6). T2 is done: the PIT and the calibration check of T1's fit (M168–M170). Next: W5. V11b.2 waits until T6 is done.
 
 ## 8. The code design (B0)
 
@@ -3665,7 +3693,7 @@ Opening (every session; joined with the sub-task text into one block; since 2026
 message and the next prompt come only after the user's final approval):
 
 ```
-Read docs/MODEL3_PLAN.md (§1 decisions, M62–M76 for the move to SVI and M131–M167; §3 the model; §6
+Read docs/MODEL3_PLAN.md (§1 decisions, M62–M76 for the move to SVI and M131–M170; §3 the model; §6
 record; §10 the composite and sub-tasks W0–W8 and T0–T6, in M166's order, which supersedes §9 where
 they differ; §9 the SVI design, not §8) and the files your sub-task names.
 First: find src tests notebooks configs checks docs .mlflow-check/model3 -type f -flags +dataless
@@ -3745,7 +3773,7 @@ Later prompts are printed by the session before them.
 
 ## 10. The composite as one Pyro model, in two forms (2026-12-27)
 
-Decided with the user on 2026-12-27 (M131–M167). Where this section and §9 differ, this section holds.
+Decided with the user from 2026-12-27 (M131–M170). Where this section and §9 differ, this section holds.
 Neighborhoods are left out until W6; the components keep their support for them.
 
 ### 10.1 The two models
@@ -3837,7 +3865,7 @@ exactly 0, so its intervals miss the real zeros of small buildings whatever ξ i
 
 ### 10.4 Sub-tasks (one stop each: the user reviews, then commits)
 
-The order (M166): W1, W2, W4a, T1 (done); the components, in `src` with tests: T2 (§10.6), W5, W6, W7, W8;
+The order (M166): W1, W2, W4a, T1, T2 (done); the components, in `src` with tests: W5, W6, W7, W8;
 then the flow, in notebook 03b, one step a task: W3, W3b, W4b, then T3–T6 (§10.6).
 
 | Id | What | Model |
@@ -3913,7 +3941,7 @@ Exposure off is expected to lose clearly (RMSE about 21 against 12 in the review
    - from the draws: CRPS; coverage and mean width of the 50%, 80% and 95% intervals
    - by size group (4 groups by predicted total), with a ridge plot of true against drawn totals; observed
      against predicted, with intervals
-4. **Calibration check**: the PIT histogram and the coverage table, overall and by size group.
+4. **Calibration check**: the PIT's histogram and cumulative curve, and the table of coverage and mean PIT, overall and by size group.
 5. **Tuning**, behind a run button: the three studies, each logged to MLflow as it finishes.
 6. **The best run**: sections 3 and 4 on it, bootstrapped, beside Models 1 and 2's saved validation
    scores for the total (RMSE 10.70 and 10.62, MAE 7.65 and 7.62; intervals in the "best runs" run). Shown side by
@@ -3960,7 +3988,7 @@ Exposure off is expected to lose clearly (RMSE about 21 against 12 in the review
 |---|---|---|
 | T0 | *Done.* This section, M139–M142, the T rows before W1 (the order since changed by M143, M151, M166), calibration in W3–W5 | Opus 5.6 |
 | T1 | *Done (M152–M165).* The notebook's sections 1–3 on one fit; the total's dataset made by `create_total_children_dataset` in `total.py`, trained by `fit_svi` | Opus 5.6 |
-| T2 | `randomized_pit`; section 4 on that fit | Opus 5.5 |
+| T2 | *Done (M168–M170).* `randomized_pit`; section 4 on that fit | Opus 5.6 |
 | T3 | **Stop first:** what is tuned (W4b's one or two versions; the total alone too, or not) and the time of a fit. The component, the search space and the tuner, with tests; the prior check (M18) at β's prior widths 0.05 and 1 | Opus 5.6 |
 | T4 | The studies, with MLflow logging; a 3-trial study on a scratch store. Then the user clicks the run. For the total alone: about 40 minutes per study (24–28 s per trial, measured), 2 hours in all; the full model's time comes from T3 | Opus 5.5; the user clicks |
 | T5 | Evaluation of the best run, per cohort first, bootstrapped; the calibration rule on out-of-fold draws. **Stop**, if the rule asks for a correction: a cause in the model first, then W8's correction | Opus 5.6 |

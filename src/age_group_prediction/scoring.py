@@ -14,6 +14,8 @@ The draw metrics, ``crps_loss``, ``interval_coverage`` and
 ``mean_interval_width``, score a Bayesian model's predictive draws: they take
 ``y_draws``, the draws first, ``(n_draws, *y_true.shape)``, in place of
 ``y_pred``, and pool every cell or score one cohort as the count metrics do.
+``randomized_pit`` takes the same draws and gives a value per cell, not a
+score: whether the predictive distributions are calibrated is read from them all.
 ``compute_metrics`` scores a list of metrics for each cohort asked for, and
 the composite; it passes the second argument on by position, so draws too.
 Shared by :mod:`~age_group_prediction.modeling`,
@@ -52,6 +54,7 @@ __all__ = [
     "mean_interval_width",
     "mean_poisson_deviance_loss",
     "multinomial_log_loss",
+    "randomized_pit",
     "root_mean_squared_error_loss",
     "wmape_loss",
 ]
@@ -285,6 +288,23 @@ def mean_interval_width(
         draws = draws[:, :, position]
     lower, upper = np.quantile(draws, [lower_quantile, upper_quantile], axis=0)
     return float(np.mean(upper - lower))
+
+
+def randomized_pit(
+    y_true: ArrayLike, y_draws: ArrayLike, rng: np.random.Generator
+) -> np.ndarray:
+    """Where each cell's count falls among its draws, from 0 to 1, in ``y_true``'s shape.
+
+    The probability integral transform (PIT): the share of the draws below the
+    count, plus a random part of the share equal to it, since counts tie with
+    their draws. Over many cells, calibrated draws give values spread evenly
+    from 0 to 1; draws too narrow pile them up at both ends, draws too wide in
+    the middle, and draws too high near 0.
+    """
+    counts, draws = check_paired_draws(y_true, y_draws)
+    n_below = (draws < counts).sum(axis=0)
+    n_equal = (draws == counts).sum(axis=0)
+    return (n_below + rng.random(counts.shape) * n_equal) / len(draws)
 
 
 def compute_metrics(

@@ -33,8 +33,9 @@ def _(mo):
        `03_hyperparameter_tuning.py`.
     2. One fit, step by step, with the default priors.
     3. Its evaluation on the training and the validation buildings.
+    4. The calibration check: whether the predicted distributions can be trusted.
 
-    The calibration check and the tuning follow. The test part is not read here.
+    The tuning follows. The test part is not read here.
     """)
     return
 
@@ -963,6 +964,7 @@ def _():
         mean_bias_error,
         mean_interval_width,
         mean_poisson_deviance_loss,
+        randomized_pit,
         root_mean_squared_error_loss,
         wmape_loss,
     )
@@ -988,7 +990,15 @@ def _():
         Metric("width_80", partial(mean_interval_width, **INTERVAL_80)),
         Metric("width_95", partial(mean_interval_width, **INTERVAL_95)),
     )
-    return DISTRIBUTION_METRICS, INTERVAL_95, POINT_METRICS, compute_metrics
+    return (
+        DISTRIBUTION_METRICS,
+        INTERVAL_50,
+        INTERVAL_80,
+        INTERVAL_95,
+        POINT_METRICS,
+        compute_metrics,
+        randomized_pit,
+    )
 
 
 @app.cell
@@ -1345,6 +1355,237 @@ def _(
                 "coverage above is a first check of it."
             ),
             totals_figure,
+        ]
+    )
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## 4) Calibration check
+
+    Can the predicted distributions be trusted: does an 80% interval hold 80% of
+    the buildings?
+
+    Each building gets one number, its **PIT** (probability integral transform):
+    where its true total falls among its 1,000 drawn totals. If 600 draws are
+    below the true total and 40 equal it, the PIT is a random number between 0.60
+    and 0.64. A total is a whole number, so ties are common, and they are split at
+    random.
+
+    If the predicted distributions are right, the PITs are spread evenly from 0
+    to 1. Otherwise their shape shows what is wrong:
+
+    - many near 0 **and** near 1 (a U): the intervals are too narrow;
+    - many in the middle (a hump): the intervals are too wide;
+    - many near 0: the predictions are too high; many near 1: too low.
+
+    A mean PIT of 0.5 rules out predictions that are too high or too low overall,
+    but not a wrong width: a U and a hump have a mean of 0.5 too. So read it with
+    the coverage and the figure.
+    """)
+    return
+
+
+@app.cell
+def _(
+    INTERVAL_50,
+    INTERVAL_80,
+    INTERVAL_95,
+    SIZE_GROUPS,
+    assign_size_groups,
+    mo,
+    np,
+    observed_totals,
+    pd,
+    predicted_total_draws,
+    predicted_totals,
+    randomized_pit,
+    seed,
+):
+    from scipy.stats import binom
+
+    # One generator for both datasets, so each gets its own random numbers.
+    _rng = np.random.default_rng(seed)
+    pit_values = {
+        dataset_name: randomized_pit(observed_totals[dataset_name], total_draws, _rng)
+        for dataset_name, total_draws in predicted_total_draws.items()
+    }
+
+    _rows = []
+    for _dataset_name, _dataset_pit in pit_values.items():
+        _size_groups = assign_size_groups(predicted_totals[_dataset_name])
+        for _group in ("all", *SIZE_GROUPS):
+            _pit = (
+                _dataset_pit
+                if _group == "all"
+                else _dataset_pit[_size_groups == _group]
+            )
+            _n = len(_pit)
+            # The mean of n even values from 0 to 1 has the SD 1 / sqrt(12 n).
+            _margin = 1.96 / np.sqrt(12 * _n)
+            _row = {
+                "dataset": _dataset_name,
+                "group": str(_group),
+                "n": _n,
+                "mean_pit": f"{_pit.mean():.3f}",
+                "mean_pit_chance": f"{0.5 - _margin:.3f} to {0.5 + _margin:.3f}",
+            }
+            for _level, _interval in (
+                (0.50, INTERVAL_50),
+                (0.80, INTERVAL_80),
+                (0.95, INTERVAL_95),
+            ):
+                _inside = (_interval["lower_quantile"] <= _pit) & (
+                    _pit <= _interval["upper_quantile"]
+                )
+                # Each building is inside with probability _level: a binomial count.
+                _low, _high = binom.ppf([0.025, 0.975], _n, _level) / _n
+                _row[f"coverage_{_level:.0%}"] = f"{_inside.mean():.1%}"
+                _row[f"chance_{_level:.0%}"] = f"{_low:.1%} to {_high:.1%}"
+            _rows.append(_row)
+    calibration_df = pd.DataFrame(_rows)
+    print(f"\ncalibration\n{calibration_df.to_string(index=False)}")
+    mo.vstack(
+        [
+            mo.md(
+                "**Coverage and mean PIT**, for all buildings and by size (the groups "
+                "of section 3, by predicted total; 1 the smallest). Beside each value "
+                "is its chance range: where a right model's value falls 95% of the "
+                "time. A mean PIT below its range means predictions too high, above it "
+                "too low. Coverage above its range means intervals too wide, below it "
+                "usually too narrow; shifted predictions lower it too, so read the "
+                "mean PIT with it.\n\n"
+                "On all validation buildings the 50, 80 and 95% intervals hold 50, 80 "
+                "and 94%: no sign of a wrong width. The mean PIT, 0.470, is just "
+                "inside its range, a slight lean toward predictions too high, as the "
+                "bias of +1.1 children in section 3.\n\n"
+                "The largest validation group, the one to watch, leans as in section "
+                "3: predictions a little too high (mean PIT 0.442), and 50 and 80% "
+                "intervals that hold a little more than they should (57 and 86%). All "
+                "are inside their ranges: no clear sign of an error. These are the "
+                "same 76 buildings, so this is not a second, independent check.\n\n"
+                "Of the 40 values about 2 fall outside by chance; here 1 does, barely: "
+                "the smallest validation group's mean PIT, 0.433 against 0.436 "
+                "(another random split of the ties can move it inside). The ranges "
+                "treat the buildings as independent and leave out the fit's own "
+                "error. Buildings of one neighborhood err together, so the mean PIT's "
+                "range is somewhat too narrow, in training too. Training also looks "
+                "better than new buildings would, since the fit has seen it."
+            ),
+            mo.ui.table(calibration_df),
+        ]
+    )
+    return binom, pit_values
+
+
+@app.cell
+def _(binom, go, make_subplots, mo, np, pit_values):
+    from scipy.stats import kstwo
+
+    N_BARS = 10
+    pit_figure = make_subplots(
+        rows=2,
+        cols=len(pit_values),
+        subplot_titles=[
+            f"{dataset_name} ({len(pit)} buildings)"
+            for dataset_name, pit in pit_values.items()
+        ],
+        shared_xaxes=True,
+        shared_yaxes=True,
+        horizontal_spacing=0.03,
+        vertical_spacing=0.06,
+    )
+    _levels = np.linspace(0, 1, 201)
+    for _panel, _pit in enumerate(pit_values.values(), start=1):
+        _n = len(_pit)
+        _bar_shares = np.histogram(_pit, bins=N_BARS, range=(0, 1))[0] / _n
+        _bar_low, _bar_high = binom.ppf([0.025, 0.975], _n, 1 / N_BARS) / _n
+        _share_up_to_level = (_pit[:, None] <= _levels).mean(axis=0)
+        # Kolmogorov-Smirnov: a right model's whole curve stays inside 95% of the time.
+        _curve_limit = kstwo.ppf(0.95, _n)
+        pit_figure.add_trace(
+            go.Bar(
+                x=(np.arange(N_BARS) + 0.5) / N_BARS,
+                y=_bar_shares,
+                width=0.9 / N_BARS,
+                marker={"color": "rgba(31, 119, 180, 0.6)"},
+                hovertemplate="PIT around %{x:.2f}: %{y:.1%}<extra></extra>",
+            ),
+            row=1,
+            col=_panel,
+        )
+        pit_figure.add_trace(
+            go.Scatter(
+                x=_levels,
+                y=_share_up_to_level - _levels,
+                mode="lines",
+                line={"color": "#1f77b4", "width": 2},
+                hovertemplate="PIT up to %{x:.2f}: %{y:+.1%}<extra></extra>",
+            ),
+            row=2,
+            col=_panel,
+        )
+        # After the data: plotly draws no band on an empty panel.
+        for _row, _low, _high, _expected in (
+            (1, _bar_low, _bar_high, 1 / N_BARS),
+            (2, -_curve_limit, _curve_limit, 0),
+        ):
+            pit_figure.add_hrect(
+                y0=_low,
+                y1=_high,
+                fillcolor="rgba(154, 165, 177, 0.35)",
+                line_width=0,
+                row=_row,
+                col=_panel,
+            )
+            pit_figure.add_hline(
+                y=_expected,
+                line={"color": "#52514e", "width": 1, "dash": "dash"},
+                row=_row,
+                col=_panel,
+            )
+        _largest_gap = np.abs(_share_up_to_level - _levels).max()
+        print(
+            f"pit {list(pit_values)[_panel - 1]}: "
+            f"bars {np.round(100 * _bar_shares, 1).tolist()} % "
+            f"(chance {_bar_low:.1%} to {_bar_high:.1%}); "
+            f"curve's largest gap {_largest_gap:.1%} (chance up to {_curve_limit:.1%})"
+        )
+    pit_figure.update_xaxes(range=[0, 1])
+    pit_figure.update_xaxes(title_text="PIT", row=2)
+    pit_figure.update_yaxes(tickformat=".0%")
+    # Fixed ranges: the bands would otherwise stretch or leave the axes.
+    pit_figure.update_yaxes(range=[0, 0.16], row=1)
+    pit_figure.update_yaxes(range=[-0.1, 0.1], row=2)
+    pit_figure.update_yaxes(title_text="share of buildings", row=1, col=1)
+    pit_figure.update_yaxes(
+        title_text="running total of the bars,<br>minus a right model's", row=2, col=1
+    )
+    pit_figure.update_layout(template="plotly_white", height=650, showlegend=False)
+    mo.vstack(
+        [
+            mo.md(
+                "**The shape of the PIT.** Each building is counted once, at its PIT. "
+                "Top: the share of buildings in each tenth; a right model gives about "
+                "10% in each (dashed). Bottom: the running total of the bars, minus "
+                "what a right model would have by then. On validation, 23% of the "
+                "buildings have a PIT up to 0.2, where a right model has 20%, so the "
+                "curve is at +3%. It ends at 0, when every building is counted. Gray "
+                "is the chance range.\n\n"
+                "Judge by the curve: its band holds for the whole curve at once, while "
+                "each bar has a band of its own, so even a right model has a bar "
+                "outside in about 1 case in 3. A curve above zero means predictions "
+                "too high, below zero too low; above and then below, intervals too "
+                "narrow; below and then above, too wide. The band says little near 0 "
+                "and 1: for the 95% interval read the table.\n\n"
+                "Both curves stay inside. Training's stays near zero. Validation's is "
+                "above zero from about 0.1 to 0.9, by up to 6 points of the 8 allowed: "
+                "the slight lean toward predictions too high of the table above, not "
+                "enough to call an error."
+            ),
+            pit_figure,
         ]
     )
     return
