@@ -50,7 +50,7 @@ from .inference import (
     SVITrainingPlan,
     fit_svi,
 )
-from .model import BayesianCompositeModel
+from .model import BayesianCompositeModel, create_cohort_counts_dataset
 from .neighborhood_effect import NeighborhoodEffect, NeighborhoodIndexTransformer
 from .total import (
     BayesianTotalModel,
@@ -81,6 +81,7 @@ __all__ = [
     "compute_cohort_intercept_centers",
     "compute_log_exposure_center",
     "compute_total_intercept_center",
+    "create_cohort_counts_dataset",
     "create_total_children_dataset",
     "fit_svi",
 ]

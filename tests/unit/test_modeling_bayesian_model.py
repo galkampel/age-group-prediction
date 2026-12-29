@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 import numpy as np
+import pandas as pd
 import pytest
 from scipy import stats
 from scipy.special import softmax
@@ -16,10 +17,12 @@ from age_group_prediction.modeling.bayesian import (
     BayesianCompositeModel,
     BayesianTotalModel,
     NeighborhoodEffect,
+    NeighborhoodIndexTransformer,
     SVISettings,
     compute_cohort_intercept_centers,
     compute_log_exposure_center,
     compute_total_intercept_center,
+    create_cohort_counts_dataset,
     fit_svi,
 )
 
@@ -30,6 +33,9 @@ from pyro.infer.autoguide import AutoGuideList, AutoMultivariateNormal, init_to_
 from torch.utils.data import StackDataset
 
 # isort: on
+
+from age_group_prediction.feature_engineering import FeatureTransformer, Plan
+from age_group_prediction.utils import AgeGroupDataset
 
 Form = Literal["dirichlet_multinomial", "total_times_probability"]
 Level = Literal["hierarchical", "fixed_effects"]
@@ -805,3 +811,178 @@ def test_the_pseudocount_reaches_the_shares_it_trains_on() -> None:
         trace.nodes["probabilities"]["value"],
         torch.tensor((COHORT_COUNTS + 1.0) / (TOTALS[:, None] + 3.0)),
     )
+
+
+# --- The dataset -----------------------------------------------------------------
+
+TOTAL_COLUMNS = ["t0", "t1", "t2"]
+CONCENTRATION_COLUMNS = ["c0", "c1", "c2", "c3"]
+
+
+def _buildings(
+    inputs: dict[str, torch.Tensor],
+    cohort_counts: np.ndarray,
+    apartments: np.ndarray,
+    neighborhood_ids: list[str],
+    first_index: int,
+) -> AgeGroupDataset:
+    """A table of the rows whose features are ``inputs``', its pandas index from ``first_index``, not 0."""
+    index = pd.RangeIndex(first_index, first_index + len(neighborhood_ids))
+    X = pd.DataFrame(
+        torch.cat((inputs["X_total"], inputs["X_concentration"]), dim=1).numpy(),
+        columns=[*TOTAL_COLUMNS, *CONCENTRATION_COLUMNS],
+        index=index,
+    )
+    return AgeGroupDataset(
+        X=X,
+        Y=pd.DataFrame(cohort_counts, columns=["kg", "el", "hs"], index=index),
+        exposure=pd.Series(apartments, index=index),
+        groups=pd.Series(neighborhood_ids, index=index),
+        ids=pd.Series([f"B_{i}" for i in index], index=index),
+    )
+
+
+# The training ids by NEIGHBORHOOD_INDICES: rows 0-3 are neighborhoods 0, 1, 2, 3
+# in order, so the fitted transformer gives each id its index and J = 4.
+TRAIN_BUILDINGS = _buildings(
+    TRAIN_INPUTS,
+    COHORT_COUNTS,
+    APARTMENTS,
+    [f"N_{index}" for index in NEIGHBORHOOD_INDICES],
+    first_index=100,
+)
+# Ids whose indices are NEW_NEIGHBORHOODS: new_a and new_b unseen, J and J + 1.
+NEW_BUILDINGS = _buildings(
+    NEW_INPUTS,
+    np.zeros((N_NEW_ROWS, 3)),  # popped before the draws
+    np.exp(NEW_INPUTS["log_exposure"].numpy()),
+    ["new_a", "N_1", "N_3", "new_b", "N_0", "new_a", "N_1"],
+    first_index=500,
+)
+# One plan without a transform: each step's columns pass through.
+TOTAL_FEATURES = FeatureTransformer(
+    column_plans=((Plan(name="passthrough"), TOTAL_COLUMNS),)
+).fit(TRAIN_BUILDINGS.X)
+CONCENTRATION_FEATURES = FeatureTransformer(
+    column_plans=((Plan(name="passthrough"), CONCENTRATION_COLUMNS),)
+).fit(TRAIN_BUILDINGS.X)
+NEIGHBORHOOD_INDEX_TRANSFORMER = NeighborhoodIndexTransformer().fit(
+    TRAIN_BUILDINGS.groups
+)
+
+
+def _dataset(
+    buildings: AgeGroupDataset,
+    use_exposure: bool = True,
+    neighborhood_index_transformer: NeighborhoodIndexTransformer
+    | None = NEIGHBORHOOD_INDEX_TRANSFORMER,
+) -> dict[str, torch.Tensor]:
+    """All of ``create_cohort_counts_dataset``'s rows, by name."""
+    return create_cohort_counts_dataset(
+        buildings,
+        TOTAL_FEATURES,
+        CONCENTRATION_FEATURES,
+        use_exposure=use_exposure,
+        neighborhood_index_transformer=neighborhood_index_transformer,
+    )[:]
+
+
+def test_the_dataset_holds_the_composites_inputs_row_by_row() -> None:
+    tensors = _dataset(TRAIN_BUILDINGS)
+
+    expected = {**TRAIN_INPUTS, **NEIGHBORHOODS}
+    assert tensors.keys() == expected.keys()
+    for name, values in expected.items():
+        assert torch.equal(tensors[name], values), name
+    for name in ("X_total", "X_concentration", "log_exposure", "cohort_counts"):
+        assert tensors[name].dtype == torch.float64, name
+    assert tensors["neighborhood_indices"].dtype == torch.int64
+    # One-dimensional: a column would give a wrong density without an error.
+    assert tensors["log_exposure"].shape == (N_ROWS,)
+    assert tensors["neighborhood_indices"].shape == (N_ROWS,)
+    assert NEIGHBORHOOD_INDEX_TRANSFORMER.n_neighborhoods_ == J
+    # The names are the arguments of the composite's forward.
+    model = _model("dirichlet_multinomial", effects=_effects())
+    trace = poutine.trace(model).get_trace(**tensors)
+    assert torch.equal(trace.nodes["cohort_counts"]["value"], tensors["cohort_counts"])
+
+
+@pytest.mark.parametrize(
+    "use_exposure, neighborhood_index_transformer, left_out",
+    [
+        (False, NEIGHBORHOOD_INDEX_TRANSFORMER, "log_exposure"),
+        (True, None, "neighborhood_indices"),
+    ],
+    ids=["without the exposure", "without the neighborhoods"],
+)
+def test_the_dataset_leaves_out_what_it_is_not_given(
+    use_exposure: bool,
+    neighborhood_index_transformer: NeighborhoodIndexTransformer | None,
+    left_out: str,
+) -> None:
+    tensors = _dataset(TRAIN_BUILDINGS, use_exposure, neighborhood_index_transformer)
+
+    assert tensors.keys() == {*TRAIN_INPUTS, *NEIGHBORHOODS} - {left_out}
+
+
+def test_the_dataset_gives_new_rows_the_training_indices_and_unseen_ones_the_next() -> (
+    None
+):
+    tensors = _dataset(NEW_BUILDINGS)
+
+    # Seen ids keep their training index; new_a gets J on both its rows, new_b J + 1.
+    assert torch.equal(
+        tensors["neighborhood_indices"], NEW_NEIGHBORHOODS["neighborhood_indices"]
+    )
+
+
+def test_a_size_term_with_a_dataset_made_without_the_exposure_raises() -> None:
+    tensors = _dataset(
+        TRAIN_BUILDINGS, use_exposure=False, neighborhood_index_transformer=None
+    )
+    model = _model("dirichlet_multinomial")  # with θ
+
+    with pytest.raises(ValueError, match="forward needs log_exposure"):
+        model(**tensors)
+
+
+@pytest.mark.parametrize(
+    "with_neighborhoods", [False, True], ids=["no neighborhoods", "both effects"]
+)
+def test_a_short_fit_on_the_dataset_then_draws_for_new_rows(
+    with_neighborhoods: bool,
+) -> None:
+    if with_neighborhoods:
+        model = _model(
+            "dirichlet_multinomial",
+            effects=_effects(handle_unseen_neighborhoods="drawn"),
+        )
+        guide = _guide_per_step(model)
+        index_transformer = NEIGHBORHOOD_INDEX_TRANSFORMER
+    else:
+        model = _model("dirichlet_multinomial")
+        guide = AutoMultivariateNormal(model, init_loc_fn=init_to_mean, init_scale=0.1)
+        index_transformer = None
+    train_dataset = create_cohort_counts_dataset(
+        TRAIN_BUILDINGS,
+        TOTAL_FEATURES,
+        CONCENTRATION_FEATURES,
+        neighborhood_index_transformer=index_transformer,
+    )
+
+    fit = fit_svi(
+        Trace_ELBO()(model, guide), train_dataset, SVISettings(max_steps=100), rng=0
+    )
+    inputs = _dataset(NEW_BUILDINGS, neighborhood_index_transformer=index_transformer)
+    inputs.pop("cohort_counts")
+    torch.manual_seed(0)
+    # parallel=True only with a neighborhood effect (the composite's docstring).
+    draws = Predictive(
+        model, guide=fit.guide, num_samples=N_DRAWS, parallel=with_neighborhoods
+    )(**inputs)
+
+    losses = fit.negative_elbo_per_building
+    assert losses[-10:].mean() < losses[:10].mean()
+    counts = draws["cohort_counts"]
+    assert counts.shape == (N_DRAWS, N_NEW_ROWS, 3)
+    torch.testing.assert_close(counts.sum(-1), draws["total/total"])

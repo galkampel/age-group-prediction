@@ -2,24 +2,86 @@
 
 The equations are written out in docs/MODEL3_PLAN.md §10.1. One ``forward``
 trains and predicts: ``fit_svi`` trains a guide on it, and Pyro's
-``Predictive(model, guide=guide)`` draws from it. The caller makes the tensors.
+``Predictive(model, guide=guide)`` draws from it. ``create_cohort_counts_dataset``
+makes the tensors it takes.
 """
 
 from __future__ import annotations
 
 from typing import Literal
 
+import numpy as np
 import pyro
 import pyro.distributions as dist
 import torch
 from pyro.contrib.autoname import scope
 from pyro.nn import PyroModule
+from torch.utils.data import StackDataset
 
+from ...feature_engineering import FeatureTransformer
+from ...utils import AgeGroupDataset
 from .concentration import BayesianCohortConcentrationModel
 from .distributions import DirichletMultinomial
+from .neighborhood_effect import NeighborhoodIndexTransformer
 from .total import BayesianTotalModel
 
-__all__ = ["BayesianCompositeModel"]
+__all__ = ["BayesianCompositeModel", "create_cohort_counts_dataset"]
+
+
+def create_cohort_counts_dataset(
+    age_group_dataset: AgeGroupDataset,
+    total_feature_transformer: FeatureTransformer,
+    concentration_feature_transformer: FeatureTransformer,
+    *,
+    use_exposure: bool = True,
+    neighborhood_index_transformer: NeighborhoodIndexTransformer | None = None,
+) -> StackDataset:
+    """The composite's tensors, a row per building, named as ``BayesianCompositeModel.forward``'s arguments.
+
+    Always each step's features, ``X_total`` and ``X_concentration``, and the
+    observed ``cohort_counts``; ``log_exposure`` (log apartments) only with
+    ``use_exposure``; ``neighborhood_indices`` (int64) only with
+    ``neighborhood_index_transformer``. The transformers are already fitted:
+    the feature transformers on the training buildings, the index transformer
+    on their neighborhood ids (``groups``).
+
+    For prediction the caller takes the counts out::
+
+        inputs = dataset[:]
+        observed_counts = inputs.pop("cohort_counts")
+        draws = Predictive(model, guide=guide, num_samples=1_000)(**inputs)
+
+    with ``parallel=True`` only when the model has a neighborhood effect.
+
+    No checks here (M177): the rows come from one table, and
+    ``ExposureTransformer`` and the model's steps already raise on bad or
+    missing inputs.
+    """
+    X = age_group_dataset.X
+    X_total = total_feature_transformer.transform(X).to_numpy(dtype=float)
+    X_concentration = concentration_feature_transformer.transform(X).to_numpy(
+        dtype=float
+    )
+    tensors = {
+        # (n_buildings, each step's n_features)
+        "X_total": torch.tensor(X_total),
+        "X_concentration": torch.tensor(X_concentration),
+        # (n_buildings, n_cohorts)
+        "cohort_counts": torch.tensor(age_group_dataset.Y.to_numpy(dtype=float)),
+    }
+    # Without the exposure there is no tensor: forward takes None (M171).
+    if use_exposure:
+        log_exposure = np.log(age_group_dataset.exposure.to_numpy(dtype=float))
+        # (n_buildings,): as (n_buildings, 1) the density would be wrong,
+        # without an error.
+        tensors["log_exposure"] = torch.tensor(log_exposure)
+    if neighborhood_index_transformer is not None:
+        neighborhood_indices = neighborhood_index_transformer.transform(
+            age_group_dataset.groups
+        )
+        # (n_buildings,), int64 from the transformer
+        tensors["neighborhood_indices"] = torch.tensor(neighborhood_indices)
+    return StackDataset(**tensors)  # type: ignore[arg-type]  # typed for Datasets
 
 
 class BayesianCompositeModel(PyroModule):
